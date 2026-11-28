@@ -10,8 +10,12 @@ let package = Package(
     targets: [
         // Everything that is not UI: hub and Usage Keeper clients, models, forecasting.
         .target(name: "HubbarCore"),
+        // The views, drawn from plain values so the app and the look tool show the same thing.
+        .target(name: "HubbarUI", dependencies: ["HubbarCore"]),
         // The menu bar app.
-        .executableTarget(name: "Hubbar", dependencies: ["HubbarCore"]),
+        .executableTarget(name: "Hubbar", dependencies: ["HubbarCore", "HubbarUI"]),
+        // Draws the views from fixed sample data into PNG stills for Fearlezz to compare.
+        .executableTarget(name: "HubbarLook", dependencies: ["HubbarCore", "HubbarUI"]),
         .testTarget(
             name: "HubbarCoreTests",
             dependencies: ["HubbarCore"],

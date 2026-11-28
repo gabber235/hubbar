@@ -1,22 +1,20 @@
 import Foundation
 import HubbarCore
+import HubbarUI
 import Observation
 
 /// The app's live state: what the hub reports and how fresh it is. Owns the polling loop.
 @MainActor
 @Observable
 final class AppModel {
-    enum Connection: Equatable {
-        case notConfigured
-        case connecting
-        case live
-        case failed(String)
-    }
+    typealias Connection = MenuContent.Connection
 
     private(set) var connection = Connection.notConfigured
     private(set) var activity = Activity()
     private(set) var quotas: [AccountID: [QuotaWindow]] = [:]
     private(set) var hubURL: URL?
+    /// When the last poll finished; relative times in the menu count from it.
+    private(set) var lastPoll = Date()
 
     private var quotaFetchedAt: [AccountID: Date] = [:]
     private var client: HubClient?
@@ -29,8 +27,8 @@ final class AppModel {
     private static let quotaInterval: TimeInterval = 300
     private static let busyQuotaInterval: TimeInterval = 60
 
-    var busyAccount: Account? {
-        activity.ordered.first { $0.id == activity.busy }
+    var content: MenuContent {
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll)
     }
 
     func start() {
@@ -75,6 +73,7 @@ final class AppModel {
         do {
             activity.observe(try await client.snapshot())
             connection = .live
+            lastPoll = Date()
         } catch {
             connection = .failed(Self.describe(error))
             return
