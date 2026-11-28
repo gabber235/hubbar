@@ -16,7 +16,13 @@ final class AppModel {
     private(set) var usageKeeperURL: URL?
     private(set) var history: HistorySync?
     private(set) var outlooks: [String: PoolOutlook] = [:]
-    private(set) var layout = Layout.standard
+    /// What the menu bar and menu show. The layout editor binds to it directly; every change
+    /// that differs from the file is written back to it.
+    var layout = Layout.standard {
+        didSet { saveLayoutIfChanged() }
+    }
+    /// The layout as the file holds it, so loading it does not write it back.
+    private var savedLayout = Layout.standard
     private(set) var layoutProblem: String?
     private var poolConfig: [Config.Pool] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
@@ -49,7 +55,8 @@ final class AppModel {
             let config = try configStore.load()
             hubURL = config.hub?.url
             usageKeeperURL = config.usageKeeper?.url
-            layout = try LayoutStore().load()
+            savedLayout = try LayoutStore().load()
+            layout = savedLayout
             poolConfig = config.pools ?? []
             accountSettings = config.accounts ?? [:]
             outlooks = [:]
@@ -65,11 +72,11 @@ final class AppModel {
         }
     }
 
-    /// Every edit in the layout editor lands here: the menu redraws and the file is rewritten.
-    func setLayout(_ layout: Layout) {
-        self.layout = layout
+    private func saveLayoutIfChanged() {
+        guard layout != savedLayout else { return }
         do {
             try LayoutStore().save(layout)
+            savedLayout = layout
             layoutProblem = nil
         } catch {
             layoutProblem = "Could not save the layout: \(error.localizedDescription)"

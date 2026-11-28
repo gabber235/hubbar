@@ -22,6 +22,7 @@ struct BlockView: View {
 
 /// The menu bar draws only text and symbols, so each block there is a piece of text, and the
 /// pieces are joined into one label.
+@MainActor
 enum MenuBarText {
     static func text(_ block: Block, _ content: MenuContent) -> Text? {
         switch block.kind {

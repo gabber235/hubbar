@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The settings window: the layout editor, and where the services are.
 struct SettingsView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
 
     var body: some View {
         TabView {
@@ -13,7 +13,7 @@ struct SettingsView: View {
                     if let problem = model.layoutProblem {
                         Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
                     }
-                    LayoutEditor(layout: Binding(get: { model.layout }, set: model.setLayout), content: model.content)
+                    LayoutEditor(layout: $model.layout, content: model.content)
                 }
                 .frame(minWidth: 900, minHeight: 640)
             }
