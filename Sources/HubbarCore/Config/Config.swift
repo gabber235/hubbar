@@ -6,10 +6,45 @@ public struct Config: Codable, Equatable, Sendable {
     public var hub: Service?
     /// CPA Usage Keeper, where the usage history comes from.
     public var usageKeeper: Service?
+    /// Groups of accounts that act as one budget. Accounts in none get a pool of their own.
+    public var pools: [Pool]?
+    /// Settings per account, keyed by the hub's account id (`auth_index`).
+    public var accounts: [String: AccountSettings]?
 
-    public init(hub: Service? = nil, usageKeeper: Service? = nil) {
+    public init(hub: Service? = nil, usageKeeper: Service? = nil, pools: [Pool]? = nil, accounts: [String: AccountSettings]? = nil) {
         self.hub = hub
         self.usageKeeper = usageKeeper
+        self.pools = pools
+        self.accounts = accounts
+    }
+
+    public struct Pool: Codable, Equatable, Sendable {
+        public var id: String
+        public var name: String
+        /// Account ids (`auth_index`).
+        public var accounts: [String]
+        /// The id of the pool that takes over once this one is out of room.
+        public var overflow: String?
+        /// Whether this machine's local logs are this pool's history.
+        public var localLogs: Bool?
+
+        public init(id: String, name: String, accounts: [String], overflow: String? = nil, localLogs: Bool? = nil) {
+            self.id = id
+            self.name = name
+            self.accounts = accounts
+            self.overflow = overflow
+            self.localLogs = localLogs
+        }
+    }
+
+    public struct AccountSettings: Codable, Equatable, Sendable {
+        /// The account is also used without the hub (by someone else, or another tool), so the hub
+        /// sees only part of its use. hubbar then estimates the rest from its quota readings.
+        public var usedOutsideHub: Bool?
+
+        public init(usedOutsideHub: Bool? = nil) {
+            self.usedOutsideHub = usedOutsideHub
+        }
     }
 
     public struct Service: Codable, Equatable, Sendable {

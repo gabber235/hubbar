@@ -209,6 +209,19 @@ decided:
       other statistics, also customizable.
     why: would make it the best menu window ever
 
+  - id: pools
+    what: >
+      Pools are set up properly now, generic, never encoding one person's
+      setup: a pool is any set of accounts that acts as one budget, with an
+      optional overflow pool it spills into. Any account can be marked as also
+      used outside the hub; its unseen use is estimated from quota readings.
+      Local logs feed the pools a person chooses. Accounts in no pool get one
+      of their own.
+    why: >
+      one person's own accounts should act as one even when the hub routes
+      between them; a shared account only gives partial data while its percent
+      still changes; other people will set this up their own way
+
 open: []
 
 slices:
@@ -228,8 +241,15 @@ slices:
       learn the shape from all events and the scale from the 29 dollars per
       percent probe. Usage Keeper refuses a day range that ends in the future.
   - id: forecaster
-    tests: []
-    status: todo
+    tests: [PoolTests, TypicalDaysTests, PoolSimulationTests, CalibrationTests, CalibrationPartialWindowTests, OutlookTests]
+    status: done
+    taught: >
+      Live on 2026-11-28: the busy Claude account calibrates to 25.6 list
+      price dollars per percent from its first day; its pool shows 20% to spare
+      with a 17% chance to run out, the overflow pool 84% to spare, Codex still
+      learning (no 2% rise yet). Anthropic's usage query can answer 429 for a
+      while, so the outlook falls back to the latest reading of a window that
+      has not reset. One outlook takes about a second off the main actor.
   - id: blocks-and-popover
     tests: []
     status: todo
@@ -243,4 +263,4 @@ slices:
     tests: []
     status: todo
 
-next: Build the forecaster slice (typical days, weekly first) on the history store.
+next: Build the blocks and popover slice (Layout JSON, block per Swift file, width variants) on top of pools and outlooks.

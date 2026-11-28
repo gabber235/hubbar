@@ -40,3 +40,8 @@ public struct QuotaWindow: Hashable, Sendable {
         self.resetsAt = resetsAt
     }
 }
+
+/// The window that budgets an account: the weekly one, else the longest.
+public func mainWindow(_ windows: [QuotaWindow]) -> QuotaWindow? {
+    windows.first { $0.length == .weekly } ?? windows.max { $0.length.seconds < $1.length.seconds }
+}

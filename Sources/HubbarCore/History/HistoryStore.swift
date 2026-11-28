@@ -14,10 +14,12 @@ public struct QuotaSample: Hashable, Sendable {
     }
 }
 
-/// Usage spent in one hour, by one account (nil for local logs that do not know the account).
+/// Usage spent in one hour, by one account (nil for local logs that do not know the account), on
+/// one provider's models.
 public struct HourUsage: Hashable, Sendable {
     public var hour: Date
     public var account: AccountID?
+    public var provider: Provider
     public var dollars: Double
 }
 
@@ -129,18 +131,34 @@ public struct HistoryStore: Sendable {
         }
         var totals: [HourKey: Double] = [:]
         for row in rows {
-            let key = HourKey(hour: row["hour"], account: row["account"])
-            let tokens = TokenCounts(input: row["input"], output: row["output"], cacheRead: row["cacheRead"], cacheWrite: row["cacheWrite"])
-            totals[key, default: 0] += ListPrice.of(model: row["model"]).dollars(tokens)
+            let model: String = row["model"]
+            let key = HourKey(hour: row["hour"], account: row["account"], provider: Provider(model: model))
+            totals[key, default: 0] += ListPrice.of(model: model).dollars(Self.tokens(row))
         }
         return totals
-            .map { HourUsage(hour: Date(timeIntervalSince1970: Double($0.key.hour)), account: $0.key.account.map(AccountID.init(rawValue:)), dollars: $0.value) }
-            .sorted { ($0.hour, $0.account?.rawValue ?? "") < ($1.hour, $1.account?.rawValue ?? "") }
+            .map { HourUsage(hour: Date(timeIntervalSince1970: Double($0.key.hour)), account: $0.key.account.map(AccountID.init(rawValue:)), provider: $0.key.provider, dollars: $0.value) }
+            .sorted { ($0.hour, $0.account?.rawValue ?? "", $0.provider.displayName) < ($1.hour, $1.account?.rawValue ?? "", $1.provider.displayName) }
+    }
+
+    /// List price dollars one account spent between two moments.
+    public func dollars(account: AccountID, from start: Date, to end: Date) throws -> Double {
+        let rows = try db.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT model, SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
+                FROM event WHERE account = ? AND timestamp >= ? AND timestamp < ? GROUP BY model
+                """, arguments: [account.rawValue, start.timeIntervalSince1970, end.timeIntervalSince1970])
+        }
+        return rows.reduce(0) { $0 + ListPrice.of(model: $1["model"]).dollars(Self.tokens($1)) }
+    }
+
+    private static func tokens(_ row: Row) -> TokenCounts {
+        TokenCounts(input: row["input"], output: row["output"], cacheRead: row["cacheRead"], cacheWrite: row["cacheWrite"])
     }
 
     private struct HourKey: Hashable {
         let hour: Int
         let account: String?
+        let provider: Provider
     }
 
     // MARK: Meta

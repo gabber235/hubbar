@@ -20,8 +20,13 @@ public struct MenuContent: Sendable {
     public var now: Date
     /// Why the usage history is not current, when it is not.
     public var historyProblem: String?
+    public var pools: [Pool]
+    /// By pool id; a pool is missing while hubbar is still learning it.
+    public var outlooks: [String: PoolOutlook]
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil) {
+    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:]) {
+        self.pools = pools
+        self.outlooks = outlooks
         self.connection = connection
         self.accounts = accounts
         self.busy = busy
@@ -35,14 +40,3 @@ public struct MenuContent: Sendable {
     }
 }
 
-/// The window a quick glance should show: the weekly one, else the longest.
-public func mainWindow(_ windows: [QuotaWindow]) -> QuotaWindow? {
-    windows.first { $0.length == .weekly } ?? windows.max { $0.length.duration < $1.length.duration }
-}
-
-public extension Account {
-    /// The part of the label before "@", capped so the menu bar stays narrow.
-    var shortName: String {
-        String((label.split(separator: "@").first.map(String.init) ?? label).prefix(10))
-    }
-}

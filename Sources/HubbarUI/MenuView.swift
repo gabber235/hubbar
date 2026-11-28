@@ -44,6 +44,16 @@ public struct MenuView: View {
                 EmptyView()
             }
 
+            let forecast = content.pools.compactMap { pool in content.outlooks[pool.id].map { (pool, $0) } }
+            if !forecast.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(forecast, id: \.0.id) { pool, outlook in
+                        PoolOutlookRow(pool: pool, outlook: outlook, now: content.now)
+                    }
+                }
+                Divider()
+            }
+
             ForEach(content.accounts) { account in
                 AccountRow(
                     account: account,
@@ -138,5 +148,33 @@ struct WindowBar: View {
         case .weekly: "Week"
         case let .other(seconds): "\(seconds / 86_400) days"
         }
+    }
+}
+
+/// "If the rest goes like usual": when the pool runs out, or how much of it goes unused.
+struct PoolOutlookRow: View {
+    let pool: Pool
+    let outlook: PoolOutlook
+    let now: Date
+
+    var body: some View {
+        HStack {
+            Text(pool.name).font(.headline)
+            Spacer()
+            if let runsOut = outlook.runsOutAt {
+                Text("runs out \(runsOut, format: runsOut.timeIntervalSince(now) < 86_400 ? .dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute())")
+                    .foregroundStyle(.orange)
+            } else {
+                Text("\(Int(spare.rounded()))% to spare")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .monospacedDigit()
+    }
+
+    /// The members' unused room at their resets, as a share of the whole pool.
+    private var spare: Double {
+        let values = outlook.spareAtReset.values
+        return values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
     }
 }

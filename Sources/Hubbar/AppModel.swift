@@ -15,6 +15,11 @@ final class AppModel {
     private(set) var hubURL: URL?
     private(set) var usageKeeperURL: URL?
     private(set) var history: HistorySync?
+    private(set) var outlooks: [String: PoolOutlook] = [:]
+    private var poolConfig: [Config.Pool] = []
+    private var accountSettings: [String: Config.AccountSettings] = [:]
+    private var outlookAt: Date?
+    private var computingOutlook = false
     /// When the last poll finished; relative times in the menu count from it.
     private(set) var lastPoll = Date()
 
@@ -28,9 +33,13 @@ final class AppModel {
     private static let accountsInterval = Duration.seconds(15)
     private static let quotaInterval: TimeInterval = 300
     private static let busyQuotaInterval: TimeInterval = 60
+    /// The forecast moves slowly; replaying the history every few minutes is plenty.
+    private static let outlookInterval: TimeInterval = 300
+
+    var pools: [Pool] { Pool.resolve(poolConfig, accounts: activity.ordered) }
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem)
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks)
     }
 
     func start() {
@@ -38,6 +47,10 @@ final class AppModel {
             let config = try configStore.load()
             hubURL = config.hub?.url
             usageKeeperURL = config.usageKeeper?.url
+            poolConfig = config.pools ?? []
+            accountSettings = config.accounts ?? [:]
+            outlooks = [:]
+            outlookAt = nil
             startHistory()
             guard let url = hubURL, let key = try KeychainItem.managementKey.read() else {
                 connection = .notConfigured
@@ -109,6 +122,25 @@ final class AppModel {
             if let windows = try? await client.quota(for: account) {
                 quotas[account.id] = windows
                 history?.record(windows, account: account.id, at: now)
+            }
+        }
+        refreshOutlook(now: now)
+    }
+
+    /// Replays the history off the main actor; the menu keeps the last outlook meanwhile.
+    private func refreshOutlook(now: Date) {
+        guard let store = history?.store, !computingOutlook else { return }
+        if let outlookAt, now.timeIntervalSince(outlookAt) < Self.outlookInterval { return }
+        computingOutlook = true
+        let outlook = Outlook(pools: pools, accounts: activity.ordered, quotas: quotas, settings: accountSettings, calendar: .current)
+        Task.detached(priority: .utility) {
+            let result = Result { try outlook.compute(store: store, now: now) }
+            await MainActor.run {
+                self.computingOutlook = false
+                if case let .success(outlooks) = result {
+                    self.outlooks = outlooks
+                    self.outlookAt = now
+                }
             }
         }
     }
