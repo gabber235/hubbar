@@ -6,7 +6,11 @@ import SwiftUI
 /// controls below.
 public struct MenuView: View {
     let content: MenuContent
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
+
+    /// The id of the window that holds the layout editor and the rest of the settings.
+    public static let settingsWindow = "settings"
+    @Environment(\.dismiss) private var dismiss
 
     public init(content: MenuContent) {
         self.content = content
@@ -46,8 +50,9 @@ public struct MenuView: View {
                     // and Settings would open behind the active app's windows. Activating hubbar is
                     // not enough on its own: the window opens at its old place in the stack, so it is
                     // brought to the front once it is there.
+                    dismiss()
                     NSApplication.shared.activate()
-                    openSettings()
+                    openWindow(id: Self.settingsWindow)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(100))
                         for window in NSApplication.shared.windows where window.isVisible && window.canBecomeMain {

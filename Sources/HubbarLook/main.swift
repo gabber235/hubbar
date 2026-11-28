@@ -81,6 +81,8 @@ let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: n
 @MainActor
 func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throws {
     let host = NSHostingView(rootView: view
+        // A still shows where things end up, never a frame partway through an animation.
+        .transaction { $0.disablesAnimations = true }
         .environment(\.locale, locale)
         .environment(\.timeZone, utc)
         .environment(\.calendar, calendar)

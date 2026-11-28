@@ -5,61 +5,37 @@ import SwiftUI
 /// The settings window: the layout editor, the pools' names, and where the services are.
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @State private var page: Page? = .layout
-
-    enum Page: String, CaseIterable, Identifiable {
-        case layout = "Layout", pools = "Pools", connection = "Connection"
-        var id: Self { self }
-        var symbol: String {
-            switch self {
-            case .layout: "rectangle.3.group"
-            case .pools: "square.stack.3d.up"
-            case .connection: "network"
-            }
-        }
-    }
+    @State private var connecting = false
 
     var body: some View {
-        // A sidebar, the way System Settings does it, since the layout editor needs a large window
-        // that a row of toolbar tabs looks lost in.
-        NavigationSplitView {
-            List(Page.allCases, selection: $page) { page in
-                Label(page.rawValue, systemImage: page.symbol)
+        // The window is the layout editor. Pools are renamed from the blocks that show them, and
+        // the connection opens as a sheet.
+        VStack(spacing: 0) {
+            ForEach([model.layoutProblem, model.poolProblem].compactMap(\.self), id: \.self) { problem in
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
             }
-            .navigationSplitViewColumnWidth(170)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            Group {
-                switch page ?? .layout {
-                case .layout:
-                    VStack(spacing: 0) {
-                        if let problem = model.layoutProblem {
-                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
-                        }
-                        LayoutEditor(layout: $model.layout, content: model.content)
-                    }
-                case .pools:
-                    VStack(spacing: 0) {
-                        if let problem = model.poolProblem {
-                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
-                        }
-                        PoolNamesEditor(pools: model.pools) { pool, name, short in
-                            model.rename(pool, name: name, short: short)
-                        }
-                    }
-                case .connection:
-                    ConnectionSettings(model: model)
-                }
+            LayoutEditor(layout: $model.layout, content: model.content) { pool, name, short in
+                model.rename(pool, name: name, short: short)
             }
-            .navigationTitle((page ?? .layout).rawValue)
         }
-        .frame(minWidth: 1180, minHeight: 720)
+        .navigationTitle("hubbar")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Connection", systemImage: "network") { connecting = true }
+                    .help("The hub and Usage Keeper addresses and keys")
+            }
+        }
+        .sheet(isPresented: $connecting) {
+            ConnectionSettings(model: model)
+        }
+        .frame(minWidth: 1000, minHeight: 700)
     }
 }
 
 /// Where the hub and Usage Keeper are, and the secrets that open them.
 struct ConnectionSettings: View {
     let model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var url = ""
     @State private var key = ""
     @State private var keeperURL = ""
@@ -79,12 +55,17 @@ struct ConnectionSettings: View {
             if let error {
                 Text(error).foregroundStyle(.red).font(.caption)
             }
-            HStack {
-                Spacer()
-                Button("Save", action: save).keyboardShortcut(.defaultAction)
-            }
         }
         .formStyle(.grouped)
+        .frame(width: 460)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save", action: save)
+            }
+        }
         .onAppear {
             url = model.hubURL?.absoluteString ?? ""
             keeperURL = model.usageKeeperURL?.absoluteString ?? ""
@@ -107,6 +88,7 @@ struct ConnectionSettings: View {
             key = ""
             keeperPassword = ""
             error = nil
+            dismiss()
         } catch {
             self.error = String(describing: error)
         }

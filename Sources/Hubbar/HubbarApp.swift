@@ -20,8 +20,12 @@ struct HubbarApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Settings {
+        // A plain window rather than a Settings scene: a Settings window centers its toolbar under
+        // the title, the way preference panes with tabs look, and this window is an editor.
+        Window("hubbar", id: MenuView.settingsWindow) {
             SettingsView(model: model)
         }
+        .windowToolbarStyle(.unified)
+        .windowResizability(.contentMinSize)
     }
 }
