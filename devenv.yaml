@@ -8,3 +8,6 @@ inputs:
         follows: nixpkgs
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
+  # Runs the project's checks (fearlezz.toml) and reports only what fails.
+  fearlezz:
+    url: github:fearlezz-dev/fearlezz

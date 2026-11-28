@@ -1,8 +1,10 @@
-{ pkgs, lib, config, ... }:
+{ pkgs, lib, config, inputs, ... }:
 
 {
   packages = [
-    # Scans staged changes for leaked secrets (the management key must never land here).
+    # Runs the checks fearlezz.toml lists, on this machine and in CI, and reports only what fails.
+    inputs.fearlezz.packages.${pkgs.stdenv.system}.default
+    # Fearlezz's safety check scans each change with it, so the management key never lands here.
     pkgs.gitleaks
   ];
 
@@ -10,17 +12,6 @@
   # PATH and in CC, LD and NIX_LDFLAGS, and Swift's link step fails with them.
   apple.sdk = null;
   stdenv = pkgs.stdenvNoCC;
-
-  git-hooks.hooks.gitleaks = {
-    enable = true;
-    name = "gitleaks";
-    # prek hands a multi word entry to gitleaks as separate positional arguments, which its
-    # subcommand parser rejects, so the scan runs from a one word script.
-    entry = toString (pkgs.writeShellScript "gitleaks-staged" ''
-      exec ${pkgs.gitleaks}/bin/gitleaks git --pre-commit --staged --redact --no-banner
-    '');
-    pass_filenames = false;
-  };
 
   scripts = {
     # Runs the unit tests, printing only failures and the summary.

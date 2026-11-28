@@ -1,0 +1,24 @@
+# The proof this project's changes need. `fearlezz --plan` shows where each check stands;
+# the agent skill (`fearlezz setup sync` writes it) explains the rest.
+#
+# Every check runs inside `devenv shell` (the devenv piece), which builds with the installed Xcode.
+
+# The lowest Fearlezz this config needs; an older one refuses it. Raise it when the
+# config uses something a newer Fearlezz added.
+fearlezz = "0.5.3"
+
+# Built in pieces; override any field below, or drop a check with `off = true`.
+# `safety` scans for leaked secrets with gitleaks.
+use = ["devenv", "safety"]
+
+no_proof = ["*.md", "docs/**"]
+
+# The core's unit tests: hub and Usage Keeper parsing, activity, config, Keychain.
+[check.tests]
+run = "swift test --quiet --xunit-output \"$FEARLEZZ_OUT/junit.xml\""
+stage = "working"
+
+# The menu bar app itself, which no test target depends on.
+[check.build]
+run = "swift build --product Hubbar"
+stage = "working"
