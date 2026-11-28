@@ -17,6 +17,7 @@ final class AppModel {
     private(set) var history: HistorySync?
     private(set) var outlooks: [String: PoolOutlook] = [:]
     private(set) var layout = Layout.standard
+    private(set) var layoutProblem: String?
     private var poolConfig: [Config.Pool] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
     private var outlookAt: Date?
@@ -61,6 +62,17 @@ final class AppModel {
             connect(HubClient(api: HubAPI(baseURL: url, managementKey: key)))
         } catch {
             connection = .failed(String(describing: error))
+        }
+    }
+
+    /// Every edit in the layout editor lands here: the menu redraws and the file is rewritten.
+    func setLayout(_ layout: Layout) {
+        self.layout = layout
+        do {
+            try LayoutStore().save(layout)
+            layoutProblem = nil
+        } catch {
+            layoutProblem = "Could not save the layout: \(error.localizedDescription)"
         }
     }
 

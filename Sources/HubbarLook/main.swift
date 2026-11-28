@@ -89,6 +89,10 @@ MainActor.assumeIsolated {
                 content.layout.menuBar = [Block.Kind.gauge, .name, .used, .outlook].map { Block(id: $0.rawValue, kind: $0, width: width) }
                 try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-\(width.rawValue).png"))
             }
+            // The layout editor, with nothing selected (the palette) and with a block selected.
+            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {
+                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 900, height: 820), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            }
             // A pool that runs out, as the headline.
             var runningOut = live
             runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]

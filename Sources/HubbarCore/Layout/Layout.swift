@@ -89,7 +89,7 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Which pool a block is about.
-    public enum Subject: Codable, Equatable, Sendable {
+    public enum Subject: Codable, Hashable, Sendable {
         /// The pool of the account the hub is using right now, so the block follows it.
         case inUse
         case pool(String)

@@ -1,8 +1,31 @@
 import HubbarCore
+import HubbarUI
 import SwiftUI
 
-/// Where the hub and Usage Keeper are, and the secrets that open them.
+/// The settings window: the layout editor, and where the services are.
 struct SettingsView: View {
+    let model: AppModel
+
+    var body: some View {
+        TabView {
+            Tab("Layout", systemImage: "rectangle.3.group") {
+                VStack(spacing: 0) {
+                    if let problem = model.layoutProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
+                    }
+                    LayoutEditor(layout: Binding(get: { model.layout }, set: model.setLayout), content: model.content)
+                }
+                .frame(minWidth: 900, minHeight: 640)
+            }
+            Tab("Connection", systemImage: "network") {
+                ConnectionSettings(model: model)
+            }
+        }
+    }
+}
+
+/// Where the hub and Usage Keeper are, and the secrets that open them.
+struct ConnectionSettings: View {
     let model: AppModel
     @State private var url = ""
     @State private var key = ""

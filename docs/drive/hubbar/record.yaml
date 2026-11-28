@@ -264,8 +264,16 @@ slices:
       limits the quota query. Hover blocks are stored but drawn in the hover
       slice.
   - id: settings-editor
-    tests: []
-    status: todo
+    tests: [LayoutEditingTests]
+    status: done
+    taught: >
+      Settings has a Layout tab: menu bar, menu and hover pop-up drawn live
+      from real data on the left; the palette, or the selected block's pool
+      and width, on the right. Blocks drag in from the palette or a plus
+      menu, move between gaps and surfaces, and delete with the delete key;
+      each surface refuses kinds it cannot draw. Every edit saves
+      layout.json and redraws the real menu. Drag and drop itself was
+      checked by pictures and the editing tests, not by driving the window.
   - id: hover-and-stats
     tests: []
     status: todo
@@ -273,4 +281,4 @@ slices:
     tests: []
     status: todo
 
-next: Build the settings editor slice (fake live menu on the left, palette or the selected block's settings on the right, drag and drop).
+next: Build the hover and stats slice (hover pop-ups per pool from the hover blocks, more statistic kinds).
