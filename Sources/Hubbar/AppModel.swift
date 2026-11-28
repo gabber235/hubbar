@@ -16,6 +16,7 @@ final class AppModel {
     private(set) var usageKeeperURL: URL?
     private(set) var history: HistorySync?
     private(set) var outlooks: [String: PoolOutlook] = [:]
+    private(set) var layout = Layout.standard
     private var poolConfig: [Config.Pool] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
     private var outlookAt: Date?
@@ -39,7 +40,7 @@ final class AppModel {
     var pools: [Pool] { Pool.resolve(poolConfig, accounts: activity.ordered) }
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks)
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, layout: layout)
     }
 
     func start() {
@@ -47,6 +48,7 @@ final class AppModel {
             let config = try configStore.load()
             hubURL = config.hub?.url
             usageKeeperURL = config.usageKeeper?.url
+            layout = try LayoutStore().load()
             poolConfig = config.pools ?? []
             accountSettings = config.accounts ?? [:]
             outlooks = [:]
@@ -122,6 +124,10 @@ final class AppModel {
             if let windows = try? await client.quota(for: account) {
                 quotas[account.id] = windows
                 history?.record(windows, account: account.id, at: now)
+            } else if quotas[account.id] == nil, let stored = try? history?.store.lastKnownWindows(account: account.id, now: now), !stored.isEmpty {
+                // The provider refuses the query for now (often a rate limit); until it answers,
+                // the latest stored reading of each window still holds.
+                quotas[account.id] = stored
             }
         }
         refreshOutlook(now: now)

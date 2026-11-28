@@ -187,6 +187,13 @@ public struct HistoryStore: Sendable {
         }
     }
 
+    /// The latest reading of each window length that has not reset by `now`.
+    public func lastKnownWindows(account: AccountID, now: Date) throws -> [QuotaWindow] {
+        let open = try quotaSamples(account: account).filter { ($0.window.resetsAt ?? .distantPast) > now }
+        return Dictionary(grouping: open, by: \.window.length).values.compactMap { $0.last?.window }
+            .sorted { $0.length.seconds < $1.length.seconds }
+    }
+
     public func quotaSamples(account: AccountID) throws -> [QuotaSample] {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map { row in

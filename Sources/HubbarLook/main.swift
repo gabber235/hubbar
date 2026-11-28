@@ -12,6 +12,9 @@ let output = URL(filePath: CommandLine.arguments.dropFirst().first ?? "stills", 
 let utc = TimeZone(identifier: "UTC")!
 NSTimeZone.default = utc
 let locale = Locale(identifier: "en_US")
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = utc
+calendar.locale = locale
 let now = Date(timeIntervalSince1970: 1_795_854_660) // Sat 28 Nov 2026 08:31 UTC
 
 // Two Claude accounts and two Codex accounts, the way a hub with fill-first routing looks: one
@@ -36,8 +39,10 @@ let pools = Pool.resolve([
     Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
     Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
 ], accounts: accounts)
+let today = calendar.startOfDay(for: now)
+let week = [9.0, 14, 13, 4, 3, 12].enumerated().map { DayOutlook(start: today.addingTimeInterval(Double($0.offset) * 86_400), usualPercent: $0.element) }
 let outlooks = [
-    "claude": PoolOutlook(pool: "claude", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "b"): 38]),
+    "claude": PoolOutlook(pool: "claude", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "b"): 38], days: week, usedToday: 3),
     "claude-spare": PoolOutlook(pool: "claude-spare", runOutChance: 0.8, runsOutAt: now.addingTimeInterval(3 * 86_400 + 5_400), spareAtReset: [AccountID(rawValue: "a"): 0]),
     "c": PoolOutlook(pool: "c", runOutChance: 0, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "c"): 91]),
 ]
@@ -50,6 +55,7 @@ func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throw
     let host = NSHostingView(rootView: view
         .environment(\.locale, locale)
         .environment(\.timeZone, utc)
+        .environment(\.calendar, calendar)
         .background(Color(nsColor: .windowBackgroundColor)))
     host.appearance = NSAppearance(named: appearance)
     host.frame = CGRect(origin: .zero, size: host.fittingSize)
@@ -77,6 +83,16 @@ MainActor.assumeIsolated {
             try still(MenuView(content: live), appearance: appearance, to: folder.appending(path: "menu.png"))
             try still(MenuView(content: unconfigured), appearance: appearance, to: folder.appending(path: "menu-not-configured.png"))
             try still(MenuBarLabel(content: live).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar.png"))
+            // Every menu bar block at every width, one line each.
+            for width in Block.Width.allCases {
+                var content = live
+                content.layout.menuBar = [Block.Kind.gauge, .name, .used, .outlook].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-\(width.rawValue).png"))
+            }
+            // A pool that runs out, as the headline.
+            var runningOut = live
+            runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]
+            try still(MenuView(content: runningOut), appearance: appearance, to: folder.appending(path: "menu-running-out.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

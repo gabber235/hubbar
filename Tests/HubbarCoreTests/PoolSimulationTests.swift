@@ -47,6 +47,18 @@ struct PoolSimulationTests {
         #expect(outlook.spareAtReset[a] == 100)
     }
 
+    @Test func eachDayCarriesTheShareOfThePoolItTakes() {
+        let utc: Calendar = {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            return calendar
+        }()
+        // Two accounts at 1 dollar per percent: 2 dollars is 1% of the pool. 30 hours at 1 dollar.
+        let pool = [budget(a, used: 0, resetsIn: 100), budget(b, used: 0, resetsIn: 100)]
+        let outlook = PoolSimulation.run(chain: [("p", pool)], demand: flat(1, hours: 30), calendar: utc)[0]
+        #expect(outlook.days == [DayOutlook(start: start, usualPercent: 12), DayOutlook(start: start + 86_400, usualPercent: 3)])
+    }
+
     @Test func unseenUseTakesRoomEveryHour() {
         let outlook = PoolSimulation.run(chain: [("p", [budget(a, used: 0, resetsIn: 10, unseen: 3)])], demand: flat(0, hours: 12))[0]
         #expect(outlook.spareAtReset[a] == 70)

@@ -31,12 +31,36 @@ public struct PoolOutlook: Hashable, Sendable {
     /// Per member, the median percent still unused just before its window resets: room that use
     /// could have taken.
     public var spareAtReset: [AccountID: Double]
+    /// The days ahead, each with the median share of the pool that usual demand takes from it.
+    public var days: [DayOutlook]
+    /// Share of the pool used since the start of today.
+    public var usedToday: Double
 
-    public init(pool: String, runOutChance: Double, runsOutAt: Date?, spareAtReset: [AccountID: Double]) {
+    public init(pool: String, runOutChance: Double, runsOutAt: Date?, spareAtReset: [AccountID: Double], days: [DayOutlook] = [], usedToday: Double = 0) {
         self.pool = pool
         self.runOutChance = runOutChance
         self.runsOutAt = runsOutAt
         self.spareAtReset = spareAtReset
+        self.days = days
+        self.usedToday = usedToday
+    }
+
+    /// The members' unused room at their resets, as a share of the whole pool.
+    public var spare: Double {
+        spareAtReset.isEmpty ? 0 : spareAtReset.values.reduce(0, +) / Double(spareAtReset.count)
+    }
+}
+
+/// One day ahead in a pool's outlook. "Percent" is a share of the whole pool: for a pool of two
+/// accounts, 100% is both accounts' windows.
+public struct DayOutlook: Hashable, Sendable {
+    public var start: Date
+    /// For today, only the part still ahead.
+    public var usualPercent: Double
+
+    public init(start: Date, usualPercent: Double) {
+        self.start = start
+        self.usualPercent = usualPercent
     }
 }
 
@@ -44,12 +68,21 @@ public struct PoolOutlook: Hashable, Sendable {
 /// cannot serve goes on to its overflow. Inside a pool, demand takes the account that resets
 /// soonest first, which wastes the least room; the hub's own order is not known.
 public enum PoolSimulation {
-    public static func run(chain: [(pool: String, accounts: [AccountBudget])], demand: DemandPaths) -> [PoolOutlook] {
+    public static func run(chain: [(pool: String, accounts: [AccountBudget])], demand: DemandPaths, calendar: Calendar = .current) -> [PoolOutlook] {
         let paths = demand.paths
         var runOuts: [[Date]] = Array(repeating: [], count: chain.count)
         var spares: [AccountID: [Double]] = [:]
+        // Which day each hour falls on, and per pool and day the dollars each path served.
+        var dayStarts: [Date] = []
+        let dayOfSlot = demand.slots.map { slot in
+            let day = calendar.startOfDay(for: slot)
+            if dayStarts.last != day { dayStarts.append(day) }
+            return dayStarts.count - 1
+        }
+        var served = Array(repeating: Array(repeating: [Double](), count: dayStarts.count), count: chain.count)
 
         for path in paths {
+            var servedToday = Array(repeating: Array(repeating: 0.0, count: dayStarts.count), count: chain.count)
             var pools = chain.map { $0.accounts }
             var resetPassed = pools.map { $0.map { _ in false } }
             var room = pools.map { $0.map { ($0.usedPercent < 100 ? 100 - $0.usedPercent : 0) * $0.dollarsPerPercent } }
@@ -75,12 +108,16 @@ public enum PoolSimulation {
                         let take = min(room[p][a], left)
                         room[p][a] -= take
                         left -= take
+                        servedToday[p][dayOfSlot[hour]] += take
                     }
                     if !ranOut[p], !pools[p].isEmpty, room[p].allSatisfy({ $0 <= 0 }) {
                         ranOut[p] = true
                         runOuts[p].append(slot)
                     }
                 }
+            }
+            for p in chain.indices {
+                for d in dayStarts.indices { served[p][d].append(servedToday[p][d]) }
             }
             // Members whose reset lies past the horizon report the room they end with.
             for p in pools.indices {
@@ -97,7 +134,11 @@ public enum PoolSimulation {
                 pool: chain[p].pool,
                 runOutChance: chance,
                 runsOutAt: chance >= 0.5 ? times[times.count / 2] : nil,
-                spareAtReset: Dictionary(uniqueKeysWithValues: chain[p].accounts.map { ($0.id, median(spares[$0.id] ?? [])) })
+                spareAtReset: Dictionary(uniqueKeysWithValues: chain[p].accounts.map { ($0.id, median(spares[$0.id] ?? [])) }),
+                days: dayStarts.indices.map { d in
+                    let perPercent = chain[p].accounts.reduce(0) { $0 + $1.dollarsPerPercent }
+                    return DayOutlook(start: dayStarts[d], usualPercent: perPercent > 0 ? median(served[p][d]) / perPercent : 0)
+                }
             )
         }
     }

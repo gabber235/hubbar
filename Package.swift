@@ -22,7 +22,7 @@ let package = Package(
         .executableTarget(name: "HubbarLook", dependencies: ["HubbarCore", "HubbarUI"]),
         .testTarget(
             name: "HubbarCoreTests",
-            dependencies: ["HubbarCore"],
+            dependencies: ["HubbarCore", "HubbarUI"],
             resources: [.copy("Fixtures")]
         ),
     ]
