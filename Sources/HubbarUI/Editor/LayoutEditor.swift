@@ -16,24 +16,22 @@ public struct LayoutEditor: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    MenuBarPreview(layout: $layout, content: preview, selection: $selection)
-                    HStack(alignment: .top, spacing: 28) {
-                        BlockColumn(surface: .menu, width: 320, layout: $layout, content: preview, selection: $selection)
-                        BlockColumn(surface: .hover, width: 300, layout: $layout, content: preview, selection: $selection)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                MenuBarPreview(layout: $layout, content: preview, selection: $selection)
+                HStack(alignment: .top, spacing: 28) {
+                    BlockColumn(surface: .menu, width: 320, layout: $layout, content: preview, selection: $selection)
+                    BlockColumn(surface: .hover, width: 300, layout: $layout, content: preview, selection: $selection)
                 }
-                .padding(28)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(nsColor: .windowBackgroundColor))
-            .contentShape(Rectangle())
-            .onTapGesture { selection = nil }
-
-            Divider()
-
+            .padding(28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { selection = nil }
+        // The blocks to add, or the selected block's settings, in the window's inspector column, so
+        // the window's toolbar runs over it the way it does in other Mac apps.
+        .inspector(isPresented: .constant(true)) {
             Group {
                 if let id = selection, let block = layout.block(id), let surface = layout.locate(id)?.surface {
                     BlockInspector(block: block, surface: surface, content: preview, layout: $layout, selection: $selection)
@@ -41,8 +39,7 @@ public struct LayoutEditor: View {
                     BlockPalette(content: preview, layout: $layout, selection: $selection)
                 }
             }
-            .frame(width: 300)
-            .background(Color(nsColor: .controlBackgroundColor))
+            .inspectorColumnWidth(300)
         }
         .onDeleteCommand {
             if let selection { layout.remove(selection) }

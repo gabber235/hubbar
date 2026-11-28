@@ -58,12 +58,38 @@ public struct MenuView: View {
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .buttonStyle(FooterButtonStyle())
+            .padding(.horizontal, -8)
         }
         .padding(.horizontal, 18)
         .padding(.top, 16)
         .padding(.bottom, 10)
         .frame(width: 320)
+    }
+}
+
+/// The menu's own controls: quiet until the pointer is on one, then lit like a menu item, so they
+/// read as buttons without competing with the numbers above.
+private struct FooterButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration: configuration)
+    }
+
+    private struct Label: View {
+        let configuration: Configuration
+        @State private var hovering = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(hovering ? .primary : .secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0)))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+                .onHover { inside in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { hovering = inside }
+                }
+        }
     }
 }

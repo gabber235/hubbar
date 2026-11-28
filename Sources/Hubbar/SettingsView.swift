@@ -5,33 +5,55 @@ import SwiftUI
 /// The settings window: the layout editor, the pools' names, and where the services are.
 struct SettingsView: View {
     @Bindable var model: AppModel
+    @State private var page: Page? = .layout
 
-    var body: some View {
-        TabView {
-            Tab("Layout", systemImage: "rectangle.3.group") {
-                VStack(spacing: 0) {
-                    if let problem = model.layoutProblem {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
-                    }
-                    LayoutEditor(layout: $model.layout, content: model.content)
-                }
-                .frame(minWidth: 1000, minHeight: 680)
-            }
-            Tab("Pools", systemImage: "square.stack.3d.up") {
-                VStack(spacing: 0) {
-                    if let problem = model.poolProblem {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
-                    }
-                    PoolNamesEditor(pools: model.pools) { pool, name, short in
-                        model.rename(pool, name: name, short: short)
-                    }
-                }
-                .frame(width: 440)
-            }
-            Tab("Connection", systemImage: "network") {
-                ConnectionSettings(model: model)
+    enum Page: String, CaseIterable, Identifiable {
+        case layout = "Layout", pools = "Pools", connection = "Connection"
+        var id: Self { self }
+        var symbol: String {
+            switch self {
+            case .layout: "rectangle.3.group"
+            case .pools: "square.stack.3d.up"
+            case .connection: "network"
             }
         }
+    }
+
+    var body: some View {
+        // A sidebar, the way System Settings does it, since the layout editor needs a large window
+        // that a row of toolbar tabs looks lost in.
+        NavigationSplitView {
+            List(Page.allCases, selection: $page) { page in
+                Label(page.rawValue, systemImage: page.symbol)
+            }
+            .navigationSplitViewColumnWidth(170)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch page ?? .layout {
+                case .layout:
+                    VStack(spacing: 0) {
+                        if let problem = model.layoutProblem {
+                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
+                        }
+                        LayoutEditor(layout: $model.layout, content: model.content)
+                    }
+                case .pools:
+                    VStack(spacing: 0) {
+                        if let problem = model.poolProblem {
+                            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
+                        }
+                        PoolNamesEditor(pools: model.pools) { pool, name, short in
+                            model.rename(pool, name: name, short: short)
+                        }
+                    }
+                case .connection:
+                    ConnectionSettings(model: model)
+                }
+            }
+            .navigationTitle((page ?? .layout).rawValue)
+        }
+        .frame(minWidth: 1180, minHeight: 720)
     }
 }
 
@@ -63,7 +85,6 @@ struct ConnectionSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 440)
         .onAppear {
             url = model.hubURL?.absoluteString ?? ""
             keeperURL = model.usageKeeperURL?.absoluteString ?? ""
