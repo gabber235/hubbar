@@ -27,6 +27,8 @@ jobs:
           # The proof compares the change with its base branch.
           fetch-depth: 0
           persist-credentials: false
-      - uses: fearlezz-dev/fearlezz@v0
+      # The same Fearlezz release as devenv.yaml pins, so CI writes the same skill files.
+      - uses: fearlezz-dev/fearlezz@dc1c497e6a55c1fbde8155c7f7a696b0dfa83c75 # v0.5.3
         with:
+          version: v0.5.3
           devenv: true

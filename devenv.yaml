@@ -1,13 +1,8 @@
 # yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
 require_version: '>=2.2'
 inputs:
-  git-hooks:
-    url: github:cachix/git-hooks.nix
-    inputs:
-      nixpkgs:
-        follows: nixpkgs
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
   # Runs the project's checks (fearlezz.toml) and reports only what fails.
   fearlezz:
-    url: github:fearlezz-dev/fearlezz
+    url: github:fearlezz-dev/fearlezz/v0.5.3
