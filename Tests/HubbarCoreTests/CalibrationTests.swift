@@ -42,3 +42,36 @@ struct CalibrationTests {
         #expect(Calibration.dollarsPerPercent(samples: samples, historyStart: historyStart, spent: hourlyDollar) == nil)
     }
 }
+
+struct CalibrationPartialWindowTests {
+    let a = AccountID(rawValue: "a")
+    let historyStart = date("2026-11-20T00:00:00Z")
+
+    func weekly(_ observed: String, _ percent: Double) -> QuotaSample {
+        QuotaSample(account: a, observedAt: date(observed), window: QuotaWindow(length: .weekly, usedPercent: percent, resetsAt: date("2026-11-22T00:00:00Z")))
+    }
+
+    func hourlyDollar(_ from: Date, _ to: Date) -> Double {
+        to.timeIntervalSince(from) / 3600
+    }
+
+    @Test func learnsFromTheRiseSinceTheFirstReadingWhenTheStartIsNotCovered() {
+        // The window began 15 Nov, before the history; between the two readings 24 dollars rose 12%.
+        let samples = [weekly("2026-11-20T06:00:00Z", 30), weekly("2026-11-21T06:00:00Z", 42)]
+        #expect(Calibration.dollarsPerPercent(samples: samples, historyStart: historyStart, spent: hourlyDollar) == 2)
+    }
+
+    @Test func unseenUseIsTheRiseTheSeenSpendDoesNotExplain() {
+        // 24 hours, 12% rise, 2 dollars per percent: 24 dollars expected. Half was seen.
+        let samples = [weekly("2026-11-20T06:00:00Z", 30), weekly("2026-11-21T06:00:00Z", 42)]
+        let unseen = Calibration.unseenPerHour(samples: samples, historyStart: historyStart, dollarsPerPercent: 2) { from, to in
+            to.timeIntervalSince(from) / 3600 / 2
+        }
+        #expect(unseen == 0.5)
+    }
+
+    @Test func noUnseenUseWhenTheHubSawItAll() {
+        let samples = [weekly("2026-11-20T06:00:00Z", 30), weekly("2026-11-21T06:00:00Z", 42)]
+        #expect(Calibration.unseenPerHour(samples: samples, historyStart: historyStart, dollarsPerPercent: 2, spent: hourlyDollar) == 0)
+    }
+}

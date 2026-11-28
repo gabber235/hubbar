@@ -42,10 +42,20 @@ struct HistoryStoreTests {
         ])
         let hours = try store.hourly(from: date("2026-11-28T00:00:00Z"), to: date("2026-11-29T00:00:00Z"))
         #expect(hours == [
-            HourUsage(hour: date("2026-11-28T08:00:00Z"), account: nil, dollars: 20),
-            HourUsage(hour: date("2026-11-28T08:00:00Z"), account: a, dollars: 30),
-            HourUsage(hour: date("2026-11-28T09:00:00Z"), account: a, dollars: 20),
+            HourUsage(hour: date("2026-11-28T08:00:00Z"), account: nil, provider: .claude, dollars: 20),
+            HourUsage(hour: date("2026-11-28T08:00:00Z"), account: a, provider: .claude, dollars: 30),
+            HourUsage(hour: date("2026-11-28T09:00:00Z"), account: a, provider: .claude, dollars: 20),
         ])
+    }
+
+    @Test func dollarsAddsOneAccountsSpendBetweenTwoMoments() throws {
+        try store.insert([
+            event("keeper:1", "2026-11-28T08:05:00Z", account: a),
+            event("keeper:2", "2026-11-28T08:55:00Z", account: a, model: "claude-sonnet-5-5"),
+            event("keeper:3", "2026-11-28T09:10:00Z", account: AccountID(rawValue: "b")),
+            event("keeper:4", "2026-11-28T10:00:00Z", account: a),
+        ])
+        #expect(try store.dollars(account: a, from: date("2026-11-28T08:00:00Z"), to: date("2026-11-28T10:00:00Z")) == 30)
     }
 
     @Test func quotaSamplesRoundTripPerAccount() throws {

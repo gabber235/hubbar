@@ -31,7 +31,17 @@ let quotas: [AccountID: [QuotaWindow]] = [
     AccountID(rawValue: "c"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 4, resetsAt: now.addingTimeInterval(27 * 86_400))],
     AccountID(rawValue: "d"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 0, resetsAt: nil)],
 ]
-let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now)
+// Claude accounts pooled with an overflow; Codex accounts in pools of their own, one still learning.
+let pools = Pool.resolve([
+    Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
+    Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
+], accounts: accounts)
+let outlooks = [
+    "claude": PoolOutlook(pool: "claude", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "b"): 38]),
+    "claude-spare": PoolOutlook(pool: "claude-spare", runOutChance: 0.8, runsOutAt: now.addingTimeInterval(3 * 86_400 + 5_400), spareAtReset: [AccountID(rawValue: "a"): 0]),
+    "c": PoolOutlook(pool: "c", runOutChance: 0, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "c"): 91]),
+]
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks)
 let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now)
 
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.

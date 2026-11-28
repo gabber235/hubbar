@@ -1,0 +1,60 @@
+import Foundation
+
+/// A set of accounts that act as one budget: their room adds up, and demand goes to whichever
+/// member still has some. A pool may name another pool that takes over what it cannot serve.
+public struct Pool: Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var accounts: [AccountID]
+    /// The pool that serves demand once this one is out of room.
+    public var overflow: String?
+    /// Whether this machine's Claude Code and Codex logs belong to this pool's demand. They fill in
+    /// the history from before Usage Keeper, and know no account, so a person says whose they are.
+    public var localLogs: Bool
+
+    public init(id: String, name: String, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false) {
+        self.id = id
+        self.name = name
+        self.accounts = accounts
+        self.overflow = overflow
+        self.localLogs = localLogs
+    }
+
+    /// The configured pools, plus a pool of its own for every account no pool names, so a new
+    /// account shows up without any setup. Members the hub no longer lists are dropped, an overflow
+    /// to an unknown pool is ignored, and an account in two pools stays in the first.
+    public static func resolve(_ configured: [Config.Pool], accounts: [Account]) -> [Pool] {
+        let known = Set(accounts.map(\.id))
+        var claimed: Set<AccountID> = []
+        var pools: [Pool] = configured.map { pool in
+            let members = pool.accounts.map(AccountID.init(rawValue:)).filter { known.contains($0) && claimed.insert($0).inserted }
+            return Pool(id: pool.id, name: pool.name, accounts: members, overflow: pool.overflow, localLogs: pool.localLogs ?? false)
+        }
+        for account in accounts where !claimed.contains(account.id) {
+            pools.append(Pool(id: account.id.rawValue, name: account.shortName, accounts: [account.id]))
+        }
+        let ids = Set(pools.map(\.id))
+        return pools.map { pool in
+            var pool = pool
+            if let overflow = pool.overflow, !ids.contains(overflow) || overflow == pool.id { pool.overflow = nil }
+            return pool
+        }
+    }
+
+    /// This pool followed by the pools it overflows into, in order, stopping at a loop.
+    public static func chain(from start: Pool, in pools: [Pool]) -> [Pool] {
+        var chain = [start]
+        var seen: Set<String> = [start.id]
+        while let next = chain.last?.overflow, seen.insert(next).inserted, let pool = pools.first(where: { $0.id == next }) {
+            chain.append(pool)
+        }
+        return chain
+    }
+}
+
+public extension Account {
+    /// The part of the label before "@", capped so the menu bar stays narrow.
+    var shortName: String {
+        String((label.split(separator: "@").first.map(String.init) ?? label).prefix(10))
+    }
+}
