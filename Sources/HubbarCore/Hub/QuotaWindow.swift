@@ -15,13 +15,15 @@ public enum WindowLength: Hashable, Sendable {
         }
     }
 
-    public var duration: Duration {
+    public var seconds: Int {
         switch self {
-        case .fiveHours: .seconds(18_000)
-        case .weekly: .seconds(604_800)
-        case let .other(seconds): .seconds(seconds)
+        case .fiveHours: 18_000
+        case .weekly: 604_800
+        case let .other(seconds): seconds
         }
     }
+
+    public var duration: Duration { .seconds(seconds) }
 }
 
 /// One rate limit window of an account, as the provider reports it.

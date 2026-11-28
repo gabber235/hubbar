@@ -53,6 +53,12 @@ public struct MenuView: View {
                 )
             }
 
+            if let problem = content.historyProblem {
+                Label(problem, systemImage: "clock.badge.exclamationmark")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
             Divider()
             HStack {
                 SettingsLink { Text("Settings…") }

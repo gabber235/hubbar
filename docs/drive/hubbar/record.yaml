@@ -216,8 +216,17 @@ slices:
     tests: [HubAPITests, UsageProbeTests, ConfigTests, KeychainTests, ActivityTests]
     status: done
   - id: history
-    tests: []
-    status: todo
+    tests: [UsageKeeperAPITests, UsageKeeperClientTests, LocalLogsTests, LocalLogImportTests, HistoryStoreTests, ListPriceTests, CalibrationTests]
+    status: done
+    taught: >
+      Live: 3.2k Usage Keeper events, 184k Claude Code and 34k Codex events
+      imported (logs carry no account). Every Usage Keeper event so far comes
+      from one client key (Claude Code and Codex), so hub traffic is treated
+      as the developer's own demand. Calibration per account needs a whole
+      window inside Usage Keeper's history, so the first per account factor
+      arrives about a week after 2026-11-27; until then the forecaster can
+      learn the shape from all events and the scale from the 29 dollars per
+      percent probe. Usage Keeper refuses a day range that ends in the future.
   - id: forecaster
     tests: []
     status: todo
@@ -234,4 +243,4 @@ slices:
     tests: []
     status: todo
 
-next: Build the history slice (Usage Keeper sync, local store, log import, percent calibration).
+next: Build the forecaster slice (typical days, weekly first) on the history store.

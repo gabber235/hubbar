@@ -1,0 +1,187 @@
+import Foundation
+import GRDB
+
+/// A quota reading for one account, kept so `Calibration` can learn what a percent is worth.
+public struct QuotaSample: Hashable, Sendable {
+    public var account: AccountID
+    public var observedAt: Date
+    public var window: QuotaWindow
+
+    public init(account: AccountID, observedAt: Date, window: QuotaWindow) {
+        self.account = account
+        self.observedAt = observedAt
+        self.window = window
+    }
+}
+
+/// Usage spent in one hour, by one account (nil for local logs that do not know the account).
+public struct HourUsage: Hashable, Sendable {
+    public var hour: Date
+    public var account: AccountID?
+    public var dollars: Double
+}
+
+/// hubbar's own copy of the usage history: every request it has seen, and quota readings over
+/// time. Raw requests are kept (not hourly totals), so a change in `ListPrice` reweighs the past
+/// and importing the same request twice is harmless.
+public struct HistoryStore: Sendable {
+    let db: DatabaseQueue
+
+    public static func defaultFile(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appending(path: "Library/Application Support/hubbar/history.sqlite")
+    }
+
+    /// Opens the store at `file`, or an in-memory one when nil.
+    public init(file: URL?) throws {
+        if let file {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            db = try DatabaseQueue(path: file.path)
+        } else {
+            db = try DatabaseQueue()
+        }
+        try Self.migrator.migrate(db)
+    }
+
+    private static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("v1") { db in
+            try db.create(table: "event") { t in
+                t.primaryKey("id", .text)
+                t.column("timestamp", .double).notNull().indexed()
+                t.column("account", .text)
+                t.column("model", .text).notNull()
+                t.column("input", .integer).notNull()
+                t.column("output", .integer).notNull()
+                t.column("cacheRead", .integer).notNull()
+                t.column("cacheWrite", .integer).notNull()
+            }
+            try db.create(table: "quotaSample") { t in
+                t.column("account", .text).notNull()
+                t.column("windowSeconds", .integer).notNull()
+                t.column("observedAt", .double).notNull()
+                t.column("usedPercent", .double).notNull()
+                t.column("resetsAt", .double)
+                t.primaryKey(["account", "windowSeconds", "observedAt"])
+            }
+            // One-off facts about the store, like whether the local logs were imported.
+            try db.create(table: "meta") { t in
+                t.primaryKey("key", .text)
+                t.column("value", .text).notNull()
+            }
+        }
+        return migrator
+    }
+
+    // MARK: Events
+
+    /// Adds the events not stored yet and returns how many were new.
+    @discardableResult
+    public func insert(_ events: [UsageEvent]) throws -> Int {
+        try db.write { db in
+            let statement = try db.makeStatement(sql: """
+                INSERT OR IGNORE INTO event (id, timestamp, account, model, input, output, cacheRead, cacheWrite)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """)
+            var added = 0
+            for event in events {
+                try statement.execute(arguments: [
+                    event.id, event.timestamp.timeIntervalSince1970, event.account?.rawValue, event.model,
+                    event.tokens.input, event.tokens.output, event.tokens.cacheRead, event.tokens.cacheWrite,
+                ])
+                added += db.changesCount
+            }
+            return added
+        }
+    }
+
+    /// The newest and oldest stored event whose id starts with `source` (like `keeper:`).
+    public func span(of source: String) throws -> ClosedRange<Date>? {
+        try db.read { db in
+            let row = try Row.fetchOne(db, sql: "SELECT MIN(timestamp), MAX(timestamp) FROM event WHERE id LIKE ? || '%'", arguments: [source])
+            guard let low = row?[0] as Double?, let high = row?[1] as Double? else { return nil }
+            return Date(timeIntervalSince1970: low) ... Date(timeIntervalSince1970: high)
+        }
+    }
+
+    public func events(from start: Date, to end: Date) throws -> [UsageEvent] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM event WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp", arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970]).map { row in
+                UsageEvent(
+                    id: row["id"],
+                    timestamp: Date(timeIntervalSince1970: row["timestamp"]),
+                    account: (row["account"] as String?).map(AccountID.init(rawValue:)),
+                    model: row["model"],
+                    tokens: TokenCounts(input: row["input"], output: row["output"], cacheRead: row["cacheRead"], cacheWrite: row["cacheWrite"])
+                )
+            }
+        }
+    }
+
+    /// List price dollars spent per hour and account, for hours that saw any use.
+    public func hourly(from start: Date, to end: Date) throws -> [HourUsage] {
+        let rows = try db.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT CAST(timestamp / 3600 AS INTEGER) * 3600 AS hour, account, model,
+                       SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
+                FROM event WHERE timestamp >= ? AND timestamp < ?
+                GROUP BY hour, account, model
+                """, arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970])
+        }
+        var totals: [HourKey: Double] = [:]
+        for row in rows {
+            let key = HourKey(hour: row["hour"], account: row["account"])
+            let tokens = TokenCounts(input: row["input"], output: row["output"], cacheRead: row["cacheRead"], cacheWrite: row["cacheWrite"])
+            totals[key, default: 0] += ListPrice.of(model: row["model"]).dollars(tokens)
+        }
+        return totals
+            .map { HourUsage(hour: Date(timeIntervalSince1970: Double($0.key.hour)), account: $0.key.account.map(AccountID.init(rawValue:)), dollars: $0.value) }
+            .sorted { ($0.hour, $0.account?.rawValue ?? "") < ($1.hour, $1.account?.rawValue ?? "") }
+    }
+
+    private struct HourKey: Hashable {
+        let hour: Int
+        let account: String?
+    }
+
+    // MARK: Meta
+
+    public func meta(_ key: String) throws -> String? {
+        try db.read { db in try String.fetchOne(db, sql: "SELECT value FROM meta WHERE key = ?", arguments: [key]) }
+    }
+
+    public func setMeta(_ key: String, _ value: String) throws {
+        try db.write { db in try db.execute(sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", arguments: [key, value]) }
+    }
+
+    // MARK: Quota samples
+
+    public func record(_ samples: [QuotaSample]) throws {
+        try db.write { db in
+            for sample in samples {
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO quotaSample (account, windowSeconds, observedAt, usedPercent, resetsAt)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, arguments: [
+                        sample.account.rawValue, sample.window.length.seconds, sample.observedAt.timeIntervalSince1970,
+                        sample.window.usedPercent, sample.window.resetsAt?.timeIntervalSince1970,
+                    ])
+            }
+        }
+    }
+
+    public func quotaSamples(account: AccountID) throws -> [QuotaSample] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map { row in
+                QuotaSample(
+                    account: account,
+                    observedAt: Date(timeIntervalSince1970: row["observedAt"]),
+                    window: QuotaWindow(
+                        length: WindowLength.seconds(row["windowSeconds"]),
+                        usedPercent: row["usedPercent"],
+                        resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
+                    )
+                )
+            }
+        }
+    }
+}

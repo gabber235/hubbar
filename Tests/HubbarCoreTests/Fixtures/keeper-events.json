@@ -1,0 +1,10 @@
+{
+  "events": [
+    {"id": "12", "timestamp": "2026-11-28T09:30:00.123456789+01:00", "api_key": "sk-***abc", "model": "claude-opus-5-5", "source": "claude", "auth_index": "aaaa1111bbbb2222", "failed": false, "latency_ms": 900,
+     "tokens": {"input_tokens": 1500, "output_tokens": 300, "reasoning_tokens": 50, "cache_read_tokens": 1000, "cache_creation_tokens": 400, "total_tokens": 1800}, "cost_usd": 0, "cost_available": false},
+    {"id": "11", "timestamp": "2026-11-28T08:10:00Z", "model": "gpt-6.1-sol", "source": "codex", "auth_index": "", "failed": true, "latency_ms": 20,
+     "tokens": {"input_tokens": 0, "output_tokens": 0}, "cost_usd": 0, "cost_available": false}
+  ],
+  "total_count": 0, "page": 1, "page_size": 100, "total_pages": 0,
+  "next_cursor": "older-page", "has_more": true
+}

@@ -7,9 +7,13 @@ let package = Package(
     products: [
         .executable(name: "Hubbar", targets: ["Hubbar"]),
     ],
+    dependencies: [
+        // SQLite for the local usage history.
+        .package(url: "https://github.com/groue/GRDB.swift", from: "7.12.0"),
+    ],
     targets: [
-        // Everything that is not UI: hub and Usage Keeper clients, models, forecasting.
-        .target(name: "HubbarCore"),
+        // Everything that is not UI: hub and Usage Keeper clients, models, history, forecasting.
+        .target(name: "HubbarCore", dependencies: [.product(name: "GRDB", package: "GRDB.swift")]),
         // The views, drawn from plain values so the app and the look tool show the same thing.
         .target(name: "HubbarUI", dependencies: ["HubbarCore"]),
         // The menu bar app.

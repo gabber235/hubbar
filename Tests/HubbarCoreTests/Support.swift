@@ -1,8 +1,8 @@
 import Foundation
 
-/// Reads a JSON fixture shipped with the test bundle.
-func fixture(_ name: String) throws -> Data {
-    guard let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures") else {
+/// Reads a fixture shipped with the test bundle.
+func fixture(_ name: String, extension ext: String = "json") throws -> Data {
+    guard let url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Fixtures") else {
         throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: name])
     }
     return try Data(contentsOf: url)
