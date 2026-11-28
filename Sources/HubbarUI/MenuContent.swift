@@ -18,13 +18,16 @@ public struct MenuContent: Sendable {
     public var quotas: [AccountID: [QuotaWindow]]
     /// The moment relative times ("resets in 4 days") are measured from.
     public var now: Date
+    /// Why the usage history is not current, when it is not.
+    public var historyProblem: String?
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date) {
+    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil) {
         self.connection = connection
         self.accounts = accounts
         self.busy = busy
         self.quotas = quotas
         self.now = now
+        self.historyProblem = historyProblem
     }
 
     public var busyAccount: Account? {

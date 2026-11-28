@@ -4,7 +4,7 @@ import Testing
 
 struct KeychainTests {
     @Test func storesReplacesAndDeletesASecret() throws {
-        let item = KeychainItem(service: "net.seamlezz.hubbar.tests.\(UUID().uuidString)", account: "management-key")
+        let item = KeychainItem(service: "com.seamlezz.hubbar.tests.\(UUID().uuidString)", account: "management-key")
         defer { try? item.delete() }
 
         #expect(try item.read() == nil)

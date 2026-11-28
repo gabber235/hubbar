@@ -3,13 +3,16 @@ import Foundation
 /// Everything hubbar keeps in `~/.config/hubbar/hubbar.json`. Secrets are never here; they live in
 /// the Keychain.
 public struct Config: Codable, Equatable, Sendable {
-    public var hub: Hub?
+    public var hub: Service?
+    /// CPA Usage Keeper, where the usage history comes from.
+    public var usageKeeper: Service?
 
-    public init(hub: Hub? = nil) {
+    public init(hub: Service? = nil, usageKeeper: Service? = nil) {
         self.hub = hub
+        self.usageKeeper = usageKeeper
     }
 
-    public struct Hub: Codable, Equatable, Sendable {
+    public struct Service: Codable, Equatable, Sendable {
         public var url: URL
         public init(url: URL) { self.url = url }
     }

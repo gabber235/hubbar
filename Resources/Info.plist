@@ -5,7 +5,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Hubbar</string>
 	<key>CFBundleIdentifier</key>
-	<string>net.seamlezz.hubbar</string>
+	<string>com.seamlezz.hubbar</string>
 	<key>CFBundleName</key>
 	<string>Hubbar</string>
 	<key>CFBundleDisplayName</key>

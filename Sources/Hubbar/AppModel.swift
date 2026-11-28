@@ -13,6 +13,8 @@ final class AppModel {
     private(set) var activity = Activity()
     private(set) var quotas: [AccountID: [QuotaWindow]] = [:]
     private(set) var hubURL: URL?
+    private(set) var usageKeeperURL: URL?
+    private(set) var history: HistorySync?
     /// When the last poll finished; relative times in the menu count from it.
     private(set) var lastPoll = Date()
 
@@ -28,13 +30,15 @@ final class AppModel {
     private static let busyQuotaInterval: TimeInterval = 60
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll)
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem)
     }
 
     func start() {
         do {
             let config = try configStore.load()
             hubURL = config.hub?.url
+            usageKeeperURL = config.usageKeeper?.url
+            startHistory()
             guard let url = hubURL, let key = try KeychainItem.managementKey.read() else {
                 connection = .notConfigured
                 return
@@ -45,12 +49,30 @@ final class AppModel {
         }
     }
 
-    func save(hubURL url: URL, managementKey key: String?) throws {
+    func save(hubURL url: URL, managementKey key: String?, usageKeeperURL keeperURL: URL?, usageKeeperPassword password: String?) throws {
         var config = try configStore.load()
         config.hub = .init(url: url)
+        config.usageKeeper = keeperURL.map(Config.Service.init(url:))
         try configStore.save(config)
         if let key, !key.isEmpty { try KeychainItem.managementKey.write(key) }
+        if let password, !password.isEmpty { try KeychainItem.usageKeeperPassword.write(password) }
         start()
+    }
+
+    /// History needs Usage Keeper; without it the menu still shows live quota.
+    private func startHistory() {
+        history?.stop()
+        history = nil
+        guard let url = usageKeeperURL else { return }
+        do {
+            guard let password = try KeychainItem.usageKeeperPassword.read() else { return }
+            let store = try HistoryStore(file: HistoryStore.defaultFile())
+            let sync = HistorySync(store: store, client: UsageKeeperClient(api: UsageKeeperAPI(baseURL: url), password: password))
+            history = sync
+            sync.start()
+        } catch {
+            connection = .failed("Could not open the usage history: \(error)")
+        }
     }
 
     private func connect(_ client: HubClient) {
@@ -84,7 +106,10 @@ final class AppModel {
             if let fetched = quotaFetchedAt[account.id], now.timeIntervalSince(fetched) < interval { continue }
             quotaFetchedAt[account.id] = now
             // One provider failing must not hide the others; its last known windows stay shown.
-            if let windows = try? await client.quota(for: account) { quotas[account.id] = windows }
+            if let windows = try? await client.quota(for: account) {
+                quotas[account.id] = windows
+                history?.record(windows, account: account.id, at: now)
+            }
         }
     }
 

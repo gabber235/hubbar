@@ -16,7 +16,8 @@ public struct KeychainItem: Sendable {
     }
 
     /// The hub's management key.
-    public static let managementKey = KeychainItem(service: "net.seamlezz.hubbar", account: "management-key")
+    public static let managementKey = KeychainItem(service: "com.seamlezz.hubbar", account: "management-key")
+    public static let usageKeeperPassword = KeychainItem(service: "com.seamlezz.hubbar", account: "usage-keeper-password")
 
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
