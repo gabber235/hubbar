@@ -99,6 +99,10 @@ struct OutlookTests {
         #expect(stats.pastDays.map(\.dollars) == Array(repeating: 40, count: 13) + [20])
         // Every usual day spends 20 dollars at 10:00, so by noon today usually took 20.
         #expect(stats.usualToday == 20)
+        #expect(stats.todayHours.count == 12)
+        #expect(stats.todayHours[10] == 20)
+        #expect(stats.usualHours.count == 24)
+        #expect(stats.usualHours[10] == 20 && stats.usualHours[14] == 20 && stats.usualHours[3] == 0)
         #expect(stats.dollarsPerPercent == 2)
         // Three usual days and this morning: 140 dollars, 70% of the pool.
         #expect(stats.usualUsed == 70)

@@ -29,6 +29,13 @@ extension Block {
         block.subject = subject
         return block
     }
+
+    /// The same block at another width.
+    func sized(_ width: Width) -> Block {
+        var block = self
+        block.width = width
+        return block
+    }
 }
 
 extension View {

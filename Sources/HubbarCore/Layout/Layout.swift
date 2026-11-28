@@ -25,6 +25,7 @@ public struct Layout: Codable, Equatable, Sendable {
         ],
         menu: [
             Block(id: "menu-outlook", kind: .outlook, subject: .inUse, width: .wide),
+            Block(id: "menu-pace", kind: .pace, subject: .inUse, width: .regular),
             Block(id: "menu-days", kind: .days, subject: .inUse),
             Block(id: "menu-pools", kind: .pools),
             Block(id: "menu-accounts", kind: .accounts),
@@ -32,12 +33,12 @@ public struct Layout: Codable, Equatable, Sendable {
         hover: [
             Block(id: "hover-name", kind: .name, subject: .inUse, width: .wide),
             Block(id: "hover-pace", kind: .pace, subject: .inUse, width: .regular),
-            Block(id: "hover-per-day", kind: .perDay, subject: .inUse, width: .regular),
             Block(id: "hover-today", kind: .today, subject: .inUse, width: .regular),
-            Block(id: "hover-reset", kind: .reset, subject: .inUse, width: .regular),
+            Block(id: "hover-per-day", kind: .perDay, subject: .inUse, width: .regular),
             Block(id: "hover-past-days", kind: .pastDays, subject: .inUse, width: .regular),
+            Block(id: "hover-models", kind: .models, subject: .inUse, width: .regular),
             Block(id: "hover-spend", kind: .spend, subject: .inUse, width: .regular),
-            Block(id: "hover-models", kind: .models, subject: .inUse, width: .compact),
+            Block(id: "hover-reset", kind: .reset, subject: .inUse, width: .regular),
         ]
     )
 }

@@ -15,7 +15,7 @@ struct SettingsView: View {
                     }
                     LayoutEditor(layout: $model.layout, content: model.content)
                 }
-                .frame(minWidth: 900, minHeight: 640)
+                .frame(minWidth: 980, minHeight: 640)
             }
             Tab("Connection", systemImage: "network") {
                 ConnectionSettings(model: model)

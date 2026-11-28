@@ -38,10 +38,10 @@ public struct LayoutEditor: View {
                 if let id = selection, let block = layout.block(id), let surface = layout.locate(id)?.surface {
                     BlockInspector(block: block, surface: surface, pools: content.pools, layout: $layout, selection: $selection)
                 } else {
-                    Palette(layout: $layout, selection: $selection)
+                    BlockPalette(layout: $layout, selection: $selection)
                 }
             }
-            .frame(width: 280)
+            .frame(width: 300)
         }
         .onDeleteCommand {
             if let selection { layout.remove(selection) }
@@ -92,7 +92,8 @@ private struct MenuBarPreview: View {
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background(.bar, in: RoundedRectangle(cornerRadius: 8))
-            .frame(maxWidth: 520)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 260, alignment: .leading)
         }
     }
 }
@@ -193,22 +194,23 @@ private struct DropGap: View {
 
 // MARK: The right side
 
-/// Every kind of block, to drag into a surface or add with a click.
-private struct Palette: View {
+/// Every kind of block as a small tile: drag it into a surface, or click it to add it. What each
+/// one shows is in its tooltip.
+private struct BlockPalette: View {
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
 
     private let kinds: [Block.Kind] = [.outlook, .pace, .perDay, .today, .used, .reset, .chance, .spend, .models, .days, .pastDays, .name, .pools, .gauge, .accounts]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Blocks").font(.headline)
-            Text("Drag a block into the menu bar, the menu, or the hover pop-up. Click a block there to change it.")
+            Text("Drag a block into place, or click it to add it.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                VStack(spacing: 8) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(kinds, id: \.self) { kind in
                         PaletteItem(kind: kind, layout: $layout, selection: $selection)
                     }
@@ -224,40 +226,41 @@ private struct PaletteItem: View {
     let kind: Block.Kind
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
+    @State private var hovering = false
 
     var body: some View {
         let info = BlockInfo.of(kind)
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: info.symbol)
-                .frame(width: 22)
-                .foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(info.title).font(.body.weight(.medium))
-                Text(info.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Menu {
-                ForEach(Surface.allCases.filter { $0.kinds.contains(kind) }, id: \.self) { surface in
-                    Button("Add to \(surface.title.lowercased())") {
-                        selection = layout.insert(kind, into: surface, at: layout[surface].count)
-                    }
+        Menu {
+            ForEach(Surface.allCases.filter { $0.kinds.contains(kind) }, id: \.self) { surface in
+                Button("Add to \(surface.title.lowercased())") {
+                    selection = layout.insert(kind, into: surface, at: layout[surface].count)
                 }
-            } label: {
-                Image(systemName: "plus")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Add \(info.title)")
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: info.symbol)
+                    .frame(width: 18)
+                    .foregroundStyle(Palette.used)
+                Text(info.title).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.08 : 0.04)))
+            .contentShape(Rectangle())
         }
-        .padding(10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .onHover { hovering = $0 }
+        .help(info.summary)
         .draggable(DragItem.kind(kind).text) {
             Label(info.title, systemImage: info.symbol)
                 .padding(6)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
         }
+        .accessibilityLabel("Add \(info.title)")
     }
 }
 

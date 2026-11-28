@@ -50,22 +50,26 @@ let outlooks = [
 let fortnight = [31.0, 44, 52, 38, 47, 12, 6, 41, 58, 49, 55, 61, 9, 8].enumerated().map {
     DaySpend(start: today.addingTimeInterval(Double($0.offset - 13) * 86_400), dollars: $0.element)
 }
+// A usual weekday: quiet nights, a morning start, a busy afternoon.
+let usualDay = [0, 0, 0, 0, 0, 0, 0.5, 2, 3.5, 4, 4.5, 4, 2.5, 4, 5, 5, 4.5, 3.5, 2, 1, 1.5, 1, 0.5, 0.0]
 let stats = [
     "claude": PoolStats(
         pool: "claude", windowStart: now.addingTimeInterval(-86_400 - 12_660), spent: 102, spentToday: 8,
         models: [ModelSpend(model: "Opus", dollars: 74), ModelSpend(model: "Sonnet", dollars: 22), ModelSpend(model: "Haiku", dollars: 6)],
-        pastDays: fortnight, usualToday: 6, dollarsPerPercent: 25.6, usualUsed: 2.5
+        pastDays: fortnight, usualToday: 6, todayHours: [0, 0, 0, 0, 0, 0, 0, 1.5, 6.5], usualHours: usualDay,
+        dollarsPerPercent: 25.6, usualUsed: 2.5
     ),
     "claude-spare": PoolStats(
         pool: "claude-spare", windowStart: now.addingTimeInterval(-2 * 86_400 - 55_860), spent: 1_820, spentToday: 140,
         models: [ModelSpend(model: "Opus", dollars: 1_820)], pastDays: fortnight.map { DaySpend(start: $0.start, dollars: $0.dollars * 6) },
-        usualToday: 60, dollarsPerPercent: 25.6, usualUsed: 52
+        usualToday: 60, todayHours: [0, 0, 0, 0, 0, 0, 12, 48, 80], usualHours: usualDay.map { $0 * 6 },
+        dollarsPerPercent: 25.6, usualUsed: 52
     ),
     // Still learning what a percent is worth, so it reads in dollars.
     "c": PoolStats(
         pool: "c", windowStart: now.addingTimeInterval(-3 * 86_400), spent: 12, spentToday: 1,
         models: [ModelSpend(model: "gpt-5.3-codex", dollars: 12)], pastDays: fortnight.map { DaySpend(start: $0.start, dollars: $0.dollars / 10) },
-        usualToday: 2
+        usualToday: 2, todayHours: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.6], usualHours: usualDay.map { $0 / 10 }
     ),
 ]
 let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats)
@@ -122,7 +126,7 @@ MainActor.assumeIsolated {
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
             for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {
-                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 900, height: 820), appearance: appearance, to: folder.appending(path: "\(name).png"))
+                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 980, height: 820), appearance: appearance, to: folder.appending(path: "\(name).png"))
             }
             // A pool that runs out, as the headline.
             var runningOut = live

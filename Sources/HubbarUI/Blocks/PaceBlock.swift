@@ -2,7 +2,8 @@ import HubbarCore
 import SwiftUI
 
 /// How much of the window is used against what usual days would have used by now: the answer to
-/// "am I ahead of my normal?".
+/// "am I ahead of my normal?". The graph is a bullet bar: the faint zone is where usual days would
+/// be, the solid bar is where things are.
 @MainActor
 enum PaceBlock {
     static func text(_ block: Block, _ content: MenuContent) -> Text? {
@@ -17,32 +18,46 @@ enum PaceBlock {
         }
     }
 
-    /// Orange once the window runs ten points or more ahead of usual.
+    /// Amber once the window runs ten points or more ahead of usual.
     static func color(_ block: Block, _ content: MenuContent) -> Color {
         guard let pool = content.pool(block.subject), let used = content.used(pool), let usual = content.stats[pool.id]?.usualUsed else { return .primary }
-        return used - usual >= 10 ? .orange : .primary
+        return used - usual >= 10 ? Palette.tight : .primary
     }
 
-    /// Used now as a bar, with a tick where usual days would be by now.
-    struct Marker: View {
+    struct View: SwiftUI.View {
         let block: Block
         let content: MenuContent
 
-        var body: some View {
-            if block.width != .compact, let pool = content.pool(block.subject), let used = content.used(pool), let usual = content.stats[pool.id]?.usualUsed {
-                GeometryReader { geometry in
-                    let width = geometry.size.width
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.secondary.opacity(0.15))
-                        Capsule().fill(PaceBlock.color(block, content) == .orange ? Color.orange : .accentColor)
-                            .frame(width: width * min(used, 100) / 100)
-                        Rectangle().fill(Color.primary)
-                            .frame(width: 2, height: 10)
-                            .offset(x: width * min(usual, 100) / 100 - 1)
+        var body: some SwiftUI.View {
+            if let pool = content.pool(block.subject), let used = content.used(pool) {
+                let usual = content.stats[pool.id]?.usualUsed
+                VStack(alignment: .leading, spacing: 7) {
+                    BlockHeader(
+                        title: "Pace",
+                        value: PaceBlock.text(block.about(.pool(pool.id)).sized(.compact), content),
+                        detail: block.width == .wide ? usual.map { Text(verbatim: "usual \($0.share)") } : nil,
+                        color: PaceBlock.color(block, content),
+                        help: "How much of this window is used, against what your usual days would have used by this point. The faint zone is usual, the solid bar is now."
+                    )
+                    if block.width != .compact {
+                        GeometryReader { geometry in
+                            let width = geometry.size.width
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Palette.track).frame(height: 12)
+                                if let usual {
+                                    Capsule().fill(Palette.usual).frame(width: width * min(usual, 100) / 100, height: 12)
+                                }
+                                Capsule().fill(PaceBlock.color(block, content) == .primary ? Palette.used : Palette.tight)
+                                    .frame(width: max(4, width * min(used, 100) / 100), height: 4)
+                                    .padding(.leading, 0)
+                            }
+                            .frame(height: 12)
+                            .smoothly(value: [used, usual ?? 0])
+                        }
+                        .frame(height: 12)
+                        .accessibilityLabel(PaceBlock.text(block.about(.pool(pool.id)).sized(.wide), content) ?? Text(verbatim: ""))
                     }
                 }
-                .frame(height: 10)
-                .accessibilityLabel("\(used.share) used, usually \(usual.share) by now")
             }
         }
     }

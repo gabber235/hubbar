@@ -1,22 +1,22 @@
 import HubbarCore
 import SwiftUI
 
-/// How much of the pool's window is used now. Compact: "4%"; regular: "4% used"; wide adds when it resets.
+/// How much of the pool's window is used now, as a bar. Wide adds when it resets.
 struct UsedBlock: View {
     let block: Block
     let content: MenuContent
 
     var body: some View {
         if let pool = content.pool(block.subject), let used = content.used(pool) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(pool.name).font(.headline)
-                    Spacer()
-                    Text(used.percent).monospacedDigit()
-                }
-                ProgressView(value: min(used, 100), total: 100).progressViewStyle(.linear)
-                if block.width == .wide, let reset = content.resetsAt(pool) {
-                    Text("resets \(reset.moment(from: content.now))").font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 7) {
+                BlockHeader(
+                    title: pool.name,
+                    value: Text(verbatim: used.percent),
+                    detail: block.width == .wide ? content.resetsAt(pool).map { Text("resets \($0.moment(from: content.now))") } : nil,
+                    help: "How much of \(pool.name)'s window is used now."
+                )
+                if block.width != .compact {
+                    SegmentBar(segments: [.init(id: "used", value: used, color: Palette.used)])
                 }
             }
         }

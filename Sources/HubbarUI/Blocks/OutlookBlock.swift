@@ -10,17 +10,25 @@ struct OutlookBlock: View {
     var body: some View {
         if let pool = content.pool(block.subject) {
             let outlook = content.outlooks[pool.id]
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 if block.width == .wide {
-                    Text(pool.name).font(.subheadline).foregroundStyle(.secondary)
+                    Text(pool.name).font(.callout).foregroundStyle(.secondary)
                 }
                 Self.answer(outlook, block.width, content.now)
-                    .font(block.width == .wide ? .largeTitle.weight(.semibold) : .headline)
+                    .font(block.width == .wide ? .title.weight(.semibold) : .headline)
                     .foregroundStyle(Self.color(outlook))
                     .monospacedDigit()
                     .contentTransition(.numericText())
+                if block.width == .wide, let outlook, outlook.runsOutAt == nil {
+                    Text(verbatim: "\(((1 - outlook.runOutChance) * 100).percent) likely, if the rest goes like usual days")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .fontDesign(.rounded)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .smoothly(value: outlook)
+            .help("If the rest of this window goes like your usual days: how much room is left unused at the reset, or when the pool runs out.")
         }
     }
 
@@ -39,15 +47,22 @@ struct OutlookBlock: View {
             }
         }
         switch width {
-        case .compact: return Text("+\(outlook.spare.percent)")
+        case .compact: return Text("\(outlook.spare.percent) spare")
         case .regular: return Text("\(outlook.spare.percent) spare")
         case .wide: return Text("\(outlook.spare.percent) to spare")
         }
     }
 
+    /// The text color for an outlook: plain when there is room, amber when it is tight, red when it runs out.
     static func color(_ outlook: PoolOutlook?) -> Color {
         guard let outlook else { return .secondary }
-        if outlook.runsOutAt != nil { return .orange }
-        return outlook.runOutChance >= 0.2 ? .yellow : .primary
+        if outlook.runsOutAt != nil { return Palette.out }
+        return outlook.runOutChance >= 0.2 ? Palette.tight : .primary
+    }
+
+    /// The fill color for an outlook's graphs: the used color when there is room.
+    static func tint(_ outlook: PoolOutlook) -> Color {
+        let color = self.color(outlook)
+        return color == .primary ? Palette.used : color
     }
 }

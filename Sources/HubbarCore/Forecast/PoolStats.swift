@@ -18,13 +18,17 @@ public struct PoolStats: Hashable, Sendable {
     public var pastDays: [DaySpend]
     /// What usual days spend from the start of today until now.
     public var usualToday: Double?
+    /// Today hour by hour on the clock: what each hour so far spent, and what a usual day spends
+    /// in each of the 24 (empty while hubbar has no whole day to learn from).
+    public var todayHours: [Double]
+    public var usualHours: [Double]
     /// The members' dollars per percent added up, so a dollar amount reads as a share of the pool.
     public var dollarsPerPercent: Double?
     /// The share of the pool usual days would have used by now in this window, counting the use
     /// the hub does not see.
     public var usualUsed: Double?
 
-    public init(pool: String, windowStart: Date, spent: Double, spentToday: Double, models: [ModelSpend], pastDays: [DaySpend], usualToday: Double? = nil, dollarsPerPercent: Double? = nil, usualUsed: Double? = nil) {
+    public init(pool: String, windowStart: Date, spent: Double, spentToday: Double, models: [ModelSpend], pastDays: [DaySpend], usualToday: Double? = nil, todayHours: [Double] = [], usualHours: [Double] = [], dollarsPerPercent: Double? = nil, usualUsed: Double? = nil) {
         self.pool = pool
         self.windowStart = windowStart
         self.spent = spent
@@ -32,6 +36,8 @@ public struct PoolStats: Hashable, Sendable {
         self.models = models
         self.pastDays = pastDays
         self.usualToday = usualToday
+        self.todayHours = todayHours
+        self.usualHours = usualHours
         self.dollarsPerPercent = dollarsPerPercent
         self.usualUsed = usualUsed
     }

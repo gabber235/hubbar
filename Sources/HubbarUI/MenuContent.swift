@@ -67,6 +67,13 @@ public struct MenuContent: Sendable {
         return max(0, 100 - used) / max(1, reset.timeIntervalSince(now) / 86_400)
     }
 
+    /// How far the pool's window has come, from 0 at its start to 1 at the reset.
+    public func windowProgress(_ pool: Pool) -> Double? {
+        guard let window = pool.accounts.compactMap({ quotas[$0].flatMap(mainWindow) }).filter({ $0.resetsAt != nil }).min(by: { $0.resetsAt! < $1.resetsAt! }),
+              let reset = window.resetsAt else { return nil }
+        return 1 - reset.timeIntervalSince(now) / Double(window.length.seconds)
+    }
+
     /// When the pool's windows reset: the earliest member reset.
     public func resetsAt(_ pool: Pool) -> Date? {
         pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.resetsAt }.min()

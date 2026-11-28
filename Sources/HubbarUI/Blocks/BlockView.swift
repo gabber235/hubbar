@@ -15,14 +15,14 @@ struct BlockView: View {
         case .pools: PoolsBlock(block: block, content: content)
         case .accounts: AccountsBlock(content: content)
         case .gauge: GaugeBlock(block: block, content: content)
-        case .pace: StatLine(block: block, title: "Pace", text: PaceBlock.text, color: PaceBlock.color(block, content), content: content) { PaceBlock.Marker(block: block, content: content) }
-        case .perDay: StatLine(block: block, title: "Per day", text: PerDayBlock.text, content: content)
-        case .today: StatLine(block: block, title: "Today", text: TodayBlock.text, content: content)
+        case .pace: PaceBlock.View(block: block, content: content)
+        case .perDay: PerDayBlock.View(block: block, content: content)
+        case .today: TodayBlock.View(block: block, content: content)
         case .pastDays: PastDaysBlock(block: block, content: content)
-        case .spend: StatLine(block: block, title: "Spend", text: SpendBlock.text, content: content)
+        case .spend: SpendBlock.View(block: block, content: content)
         case .models: ModelsBlock(block: block, content: content)
-        case .chance: StatLine(block: block, title: "Run out", text: ChanceBlock.text, color: ChanceBlock.color(block, content), content: content)
-        case .reset: StatLine(block: block, title: "Reset", text: ResetBlock.text, content: content)
+        case .chance: ChanceBlock.View(block: block, content: content)
+        case .reset: ResetBlock.View(block: block, content: content)
         default: EmptyView()
         }
     }
@@ -77,39 +77,3 @@ extension Double {
     var dollars: String { formatted(.currency(code: "USD").precision(.fractionLength(0)).locale(Locale(identifier: "en_US"))) }
 }
 
-/// A block that says one thing: compact and regular put a title on the left and the value on the
-/// right; wide says it as one sentence, which carries its own context. Some add a small picture
-/// under the line.
-struct StatLine<Extra: View>: View {
-    let block: Block
-    let title: String
-    let text: @MainActor (Block, MenuContent) -> Text?
-    var color: Color = .primary
-    let content: MenuContent
-    @ViewBuilder var extra: () -> Extra
-
-    var body: some View {
-        if let value = text(block, content) {
-            VStack(alignment: .leading, spacing: 5) {
-                if block.width == .wide {
-                    value.font(.headline).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(title).foregroundStyle(.secondary)
-                        Spacer()
-                        value.font(.headline).foregroundStyle(color)
-                    }
-                }
-                extra()
-            }
-            .monospacedDigit()
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-extension StatLine where Extra == EmptyView {
-    init(block: Block, title: String, text: @escaping @MainActor (Block, MenuContent) -> Text?, color: Color = .primary, content: MenuContent) {
-        self.init(block: block, title: title, text: text, color: color, content: content) { EmptyView() }
-    }
-}
