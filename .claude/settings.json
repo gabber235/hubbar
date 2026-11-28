@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "fearlezz setup hook claude after-shell || true",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "fearlezz setup hook claude before-shell || true",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "fearlezz setup hook claude session-start || printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"fearlezz setup hook failed, so Fearlezz could not say where the work stands. An older Fearlezz may be first on PATH, or none is installed: check which -a fearlezz and fearlezz --version, and tell the developer.\"}}'",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "fearlezz setup hook claude stop || true",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

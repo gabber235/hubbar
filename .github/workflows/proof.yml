@@ -1,0 +1,34 @@
+# Written by `fearlezz setup init`: proves every pull request and push with the checks
+# in fearlezz.toml. Make its `proof` job a required check of main.
+name: proof
+on:
+  pull_request:
+    # edited: a title that starts with fix: makes the change a fix, which needs red before green.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  # The proof page and review need this and the Fearlezz GitHub App installed; without
+  # either, CI still proves the commit but sends nothing and shows no page.
+  id-token: write
+jobs:
+  proof:
+    # A Mac with Xcode: the app targets macOS 27 and only builds there. Free on a public repo.
+    runs-on: macos-26
+    # A newer push to a pull request cancels the run of the one before it; each push to
+    # main is proven to its end.
+    concurrency:
+      group: proof-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The proof compares the change with its base branch.
+          fetch-depth: 0
+          persist-credentials: false
+      # The same Fearlezz release as devenv.yaml pins, so CI writes the same skill files.
+      - uses: fearlezz-dev/fearlezz@dc1c497e6a55c1fbde8155c7f7a696b0dfa83c75 # v0.5.3
+        with:
+          version: v0.5.3
+          devenv: true
