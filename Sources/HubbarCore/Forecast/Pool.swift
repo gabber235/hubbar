@@ -5,6 +5,8 @@ import Foundation
 public struct Pool: Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
+    /// One to three letters for where room is tight, like the menu bar.
+    public var short: String
     public var accounts: [AccountID]
     /// The pool that serves demand once this one is out of room.
     public var overflow: String?
@@ -12,9 +14,10 @@ public struct Pool: Hashable, Sendable, Identifiable {
     /// the history from before Usage Keeper, and know no account, so a person says whose they are.
     public var localLogs: Bool
 
-    public init(id: String, name: String, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false) {
+    public init(id: String, name: String, short: String? = nil, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false) {
         self.id = id
         self.name = name
+        self.short = short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) } ?? Pool.initials(name)
         self.accounts = accounts
         self.overflow = overflow
         self.localLogs = localLogs
@@ -28,7 +31,7 @@ public struct Pool: Hashable, Sendable, Identifiable {
         var claimed: Set<AccountID> = []
         var pools: [Pool] = configured.map { pool in
             let members = pool.accounts.map(AccountID.init(rawValue:)).filter { known.contains($0) && claimed.insert($0).inserted }
-            return Pool(id: pool.id, name: pool.name, accounts: members, overflow: pool.overflow, localLogs: pool.localLogs ?? false)
+            return Pool(id: pool.id, name: pool.name, short: pool.short, accounts: members, overflow: pool.overflow, localLogs: pool.localLogs ?? false)
         }
         for account in accounts where !claimed.contains(account.id) {
             pools.append(Pool(id: account.id.rawValue, name: account.shortName, accounts: [account.id]))
@@ -39,6 +42,12 @@ public struct Pool: Hashable, Sendable, Identifiable {
             if let overflow = pool.overflow, !ids.contains(overflow) || overflow == pool.id { pool.overflow = nil }
             return pool
         }
+    }
+
+    /// The first letter of each word, up to three: "Claude spare" is "CS", "codex-c" is "CC".
+    public static func initials(_ name: String) -> String {
+        let words = name.split { !$0.isLetter && !$0.isNumber }
+        return String(words.prefix(3).compactMap(\.first)).uppercased()
     }
 
     /// This pool followed by the pools it overflows into, in order, stopping at a loop.

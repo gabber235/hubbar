@@ -1,41 +1,52 @@
+import Charts
 import HubbarCore
 import SwiftUI
 
-/// The days left in the pool's window, one column each: what a usual day takes from the pool,
-/// with today's use so far filled in.
+/// The days left in the pool's window, one bar each: the soft part is what a usual day takes,
+/// today's solid part is what it has taken so far.
 struct DaysBlock: View {
     let block: Block
     let content: MenuContent
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        if let pool = content.pool(block.subject), let outlook = content.outlooks[pool.id], !outlook.days.isEmpty {
-            let days = outlook.days.prefix(8)
-            let tallest = max(1, days.enumerated().map { $0.element.usualPercent + ($0.offset == 0 ? outlook.usedToday : 0) }.max() ?? 1)
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
-                    let used = index == 0 && calendar.isDate(day.start, inSameDayAs: content.now) ? outlook.usedToday : 0
-                    VStack(spacing: 4) {
-                        Text((used + day.usualPercent).percent)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                        VStack(spacing: 0) {
-                            Rectangle().fill(Color.accentColor.opacity(0.35))
-                                .frame(height: 44 * day.usualPercent / tallest)
-                            Rectangle().fill(Color.accentColor)
-                                .frame(height: 44 * used / tallest)
+        if let pool = content.pool(block.subject), let outlook = content.outlooks[pool.id], let reading = Self.reading(pool, content) {
+            let days = Array(outlook.days.prefix(block.width == .wide ? 14 : 8))
+            let wide = block.width == .wide
+            StatView(reading: reading, width: block.width) {
+                Chart {
+                    ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
+                        if index == 0, calendar.isDate(day.start, inSameDayAs: content.now) {
+                            BarMark(x: .value("Day", day.start, unit: .day), y: .value("Share", outlook.usedToday))
+                                .foregroundStyle(Palette.used)
                         }
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                        Text(day.start, format: .dateTime.weekday(.narrow))
-                            .font(.caption2)
-                            .foregroundStyle(index == 0 ? .primary : .secondary)
+                        BarMark(x: .value("Day", day.start, unit: .day), y: .value("Share", day.usualPercent))
+                            .foregroundStyle(Palette.usual)
                     }
                 }
+                .chartXAxis {
+                    if wide {
+                        AxisMarks(values: .stride(by: .day)) { _ in
+                            AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+                .chartYAxis(.hidden)
+                .frame(height: wide ? 60 : 28)
+                .smoothly(value: days.map(\.usualPercent))
             }
-            .frame(height: 76, alignment: .bottom)
-            .accessibilityElement(children: .combine)
         }
+    }
+
+    @MainActor
+    static func reading(_ pool: Pool, _ content: MenuContent) -> Reading? {
+        guard let outlook = content.outlooks[pool.id], !outlook.days.isEmpty else { return nil }
+        let ahead = outlook.days.reduce(0) { $0 + $1.usualPercent }
+        return Reading(
+            title: "Days ahead", value: ahead.share, unit: "to come",
+            help: "What your usual days would still use before the window resets, day by day. Today's solid part is what it has used so far."
+        )
     }
 }

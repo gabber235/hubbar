@@ -107,6 +107,13 @@ public struct Outlook: Sendable {
 
             let historyStart = pool.localLogs ? min(localStart ?? hubStart, hubStart) : hubStart
             let days = TypicalDays(hourly: demand, historyStart: historyStart, now: now, calendar: calendar)
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+            var hours: [Date] = []
+            var hour = today
+            while hour < tomorrow {
+                hours.append(hour)
+                hour += 3600
+            }
             let members = pool.accounts.compactMap { budgets[$0] }
             // A share of the pool only means something when every member's percent is known.
             let perPercent = members.count == pool.accounts.count ? members.reduce(0) { $0 + $1.dollarsPerPercent } : nil
@@ -119,6 +126,8 @@ public struct Outlook: Sendable {
                 models: models.map { ModelSpend(model: $0.key, dollars: $0.value) }.sorted { $0.dollars > $1.dollars },
                 pastDays: pastDays,
                 usualToday: days.isEmpty ? nil : days.usual(from: today, to: now),
+                todayHours: hours.filter { $0 < now }.map { demand[$0] ?? 0 },
+                usualHours: days.isEmpty ? [] : hours.map { days.usual(from: $0, to: $0 + 3600) },
                 dollarsPerPercent: perPercent,
                 usualUsed: days.isEmpty || starts.isEmpty ? nil : perPercent.map { $0 > 0 ? (days.usual(from: windowStart, to: now) + unseen) / $0 : 0 }
             )

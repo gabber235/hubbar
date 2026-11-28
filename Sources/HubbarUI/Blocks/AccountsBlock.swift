@@ -1,20 +1,18 @@
 import HubbarCore
 import SwiftUI
 
-/// Every account with its quota windows, busiest first.
+/// Every account on one line, busiest first: whether it is serving now, and a ring per quota
+/// window. Details sit in the tooltips; hovering opens the account's pool.
 struct AccountsBlock: View {
     let content: MenuContent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            ListTitle(text: "Accounts")
             ForEach(content.accounts) { account in
-                AccountRow(
-                    account: account,
-                    windows: content.quotas[account.id] ?? [],
-                    isBusy: account.id == content.busy,
-                    now: content.now
-                )
-                .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content)
+                AccountRow(account: account, windows: content.quotas[account.id] ?? [], isBusy: account.id == content.busy, content: content)
+                    .modifier(HoverHighlight())
+                    .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content)
             }
         }
     }
@@ -24,67 +22,53 @@ struct AccountRow: View {
     let account: Account
     let windows: [QuotaWindow]
     let isBusy: Bool
-    let now: Date
+    let content: MenuContent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(isBusy ? Palette.used : Color.secondary.opacity(0.35))
+                .frame(width: 6, height: 6)
+                .help(isBusy ? "Serving requests now" : "Idle")
+            Text(account.shortName).lineLimit(1)
+            if case let .unavailable(until) = account.status {
+                Text(verbatim: until.map { "back at \(content.moment($0))" } ?? "unavailable")
+                    .font(.caption)
+                    .foregroundStyle(Palette.tight)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
             HStack(spacing: 6) {
-                Circle()
-                    .fill(isBusy ? Color.green : Color.secondary.opacity(0.4))
-                    .frame(width: 7, height: 7)
-                Text(account.shortName).font(.headline)
-                Text(account.provider.displayName).foregroundStyle(.secondary)
-                Spacer()
-                if case let .unavailable(until) = account.status {
-                    Group {
-                        if let until { Text("until \(until, format: .dateTime.hour().minute())") } else { Text("unavailable") }
-                    }
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                ForEach(windows, id: \.length) { window in
+                    WindowRing(window: window, now: content.now)
                 }
             }
-            ForEach(windows, id: \.length) { window in
-                WindowBar(window: window, now: now)
-            }
         }
-        .opacity(isBusy ? 1 : 0.75)
+        .font(.callout)
     }
 }
 
-struct WindowBar: View {
+/// One quota window as a small ring, with its share, name, and reset in the tooltip.
+struct WindowRing: View {
     let window: QuotaWindow
     let now: Date
-    @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text("\(Int(window.usedPercent))%").font(.caption).monospacedDigit()
-            }
-            ProgressView(value: min(window.usedPercent, 100), total: 100)
-                .progressViewStyle(.linear)
-            if let reset = window.resetsAt {
-                Text("resets \(relative(reset))")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
+        Ring(value: window.usedPercent / 100, color: window.usedPercent >= 100 ? Palette.out : window.usedPercent >= 80 ? Palette.tight : Palette.used, size: 12, line: 2.5)
+            .help(help)
+            .accessibilityLabel(help)
     }
 
-    private func relative(_ date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
-        formatter.dateTimeStyle = .named
-        return formatter.localizedString(for: date, relativeTo: now)
-    }
-
-    private var title: String {
+    private var name: String {
         switch window.length {
-        case .fiveHours: "5 hours"
-        case .weekly: "Week"
-        case let .other(seconds): "\(seconds / 86_400) days"
+        case .fiveHours: "5 hour"
+        case .weekly: "Weekly"
+        case let .other(seconds): "\(seconds / 86_400) day"
         }
+    }
+
+    private var help: String {
+        let reset = window.resetsAt.map { " Resets \($0.distance(from: now))." } ?? " Starts with the next request."
+        return "\(name) window: \(window.usedPercent.percent) used.\(reset)"
     }
 }

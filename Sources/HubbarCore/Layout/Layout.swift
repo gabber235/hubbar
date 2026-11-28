@@ -14,30 +14,31 @@ public struct Layout: Codable, Equatable, Sendable {
         self.hover = hover
     }
 
-    /// What hubbar shows before anyone changes it: the pool in use with its use and outlook in the
-    /// menu bar; the verdict, the days ahead, every pool, and the accounts in the menu; and over a
-    /// pool, how its use compares with usual and where it went.
+    /// What hubbar shows before anyone changes it: the pool in use, by its short name, with its
+    /// outlook in the menu bar; the verdict, the pace and room per day, the days ahead, every pool,
+    /// and the accounts in the menu; and over a pool, today against usual, the pace and room per
+    /// day, the past week, and where the spend went.
     public static let standard = Layout(
         menuBar: [
-            Block(id: "bar-name", kind: .name, subject: .inUse, width: .regular),
-            Block(id: "bar-used", kind: .used, subject: .inUse, width: .compact),
-            Block(id: "bar-outlook", kind: .outlook, subject: .inUse, width: .compact),
+            Block(id: "bar-name", kind: .name, subject: .inUse, width: .compact),
+            Block(id: "bar-outlook", kind: .outlook, subject: .inUse, width: .regular),
         ],
         menu: [
             Block(id: "menu-outlook", kind: .outlook, subject: .inUse, width: .wide),
-            Block(id: "menu-days", kind: .days, subject: .inUse),
-            Block(id: "menu-pools", kind: .pools),
-            Block(id: "menu-accounts", kind: .accounts),
+            Block(id: "menu-pace", kind: .pace, subject: .inUse, width: .regular),
+            Block(id: "menu-per-day", kind: .perDay, subject: .inUse, width: .regular),
+            Block(id: "menu-days", kind: .days, subject: .inUse, width: .wide),
+            Block(id: "menu-pools", kind: .pools, width: .wide),
+            Block(id: "menu-accounts", kind: .accounts, width: .wide),
         ],
         hover: [
             Block(id: "hover-name", kind: .name, subject: .inUse, width: .wide),
+            Block(id: "hover-today", kind: .today, subject: .inUse, width: .wide),
             Block(id: "hover-pace", kind: .pace, subject: .inUse, width: .regular),
             Block(id: "hover-per-day", kind: .perDay, subject: .inUse, width: .regular),
-            Block(id: "hover-today", kind: .today, subject: .inUse, width: .regular),
-            Block(id: "hover-reset", kind: .reset, subject: .inUse, width: .regular),
-            Block(id: "hover-past-days", kind: .pastDays, subject: .inUse, width: .regular),
+            Block(id: "hover-past-days", kind: .pastDays, subject: .inUse, width: .wide),
             Block(id: "hover-spend", kind: .spend, subject: .inUse, width: .regular),
-            Block(id: "hover-models", kind: .models, subject: .inUse, width: .compact),
+            Block(id: "hover-models", kind: .models, subject: .inUse, width: .regular),
         ]
     )
 }

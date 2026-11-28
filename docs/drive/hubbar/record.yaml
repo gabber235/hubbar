@@ -293,6 +293,22 @@ slices:
       the overflow pool and Codex still learning. The pop-up itself was
       checked by pictures, not by hovering in the running app (no GUI
       driver on the machine).
+  - id: design
+    tests: [OutlookTests, StatBlockTests]
+    status: done
+    taught: >
+      The first UI was a pile of identical text rows in system blue with
+      no motion. Every block is now a graph with a quiet header (title,
+      value, tooltip for the explanation): pace as a bullet bar, today as
+      a usual day adding up against today, past days and days ahead as
+      charts (point at a past day to read it), per day against a usual
+      day, models as one split bar, rings for windows, chance and reset,
+      a spend sparkline. Pools show used, usual until reset and spare as
+      labelled zones; accounts are one line each with a ring per window.
+      One palette with meaning (teal used, faint teal usual, amber tight,
+      red out); changes animate, off under Reduce Motion. The editor's
+      blocks are a grid of tiles. A replacement with one big chart and a
+      verdict sentence was rejected: keep the useful data, draw it well.
   - id: release
     tests: []
     status: todo

@@ -2,7 +2,7 @@ import HubbarCore
 import HubbarUI
 import SwiftUI
 
-/// The settings window: the layout editor, and where the services are.
+/// The settings window: the layout editor, the pools' names, and where the services are.
 struct SettingsView: View {
     @Bindable var model: AppModel
 
@@ -15,7 +15,18 @@ struct SettingsView: View {
                     }
                     LayoutEditor(layout: $model.layout, content: model.content)
                 }
-                .frame(minWidth: 900, minHeight: 640)
+                .frame(minWidth: 1000, minHeight: 680)
+            }
+            Tab("Pools", systemImage: "square.stack.3d.up") {
+                VStack(spacing: 0) {
+                    if let problem = model.poolProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).padding(8)
+                    }
+                    PoolNamesEditor(pools: model.pools) { pool, name, short in
+                        model.rename(pool, name: name, short: short)
+                    }
+                }
+                .frame(width: 440)
             }
             Tab("Connection", systemImage: "network") {
                 ConnectionSettings(model: model)

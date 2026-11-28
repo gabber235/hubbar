@@ -26,9 +26,15 @@ public struct MenuContent: Sendable {
     /// By pool id; a pool is missing until the history has synced.
     public var stats: [String: PoolStats]
     public var layout: Layout
+    /// How times and days read: the person's own locale and time zone in the app, fixed ones in
+    /// stills.
+    public var locale: Locale
+    public var timeZone: TimeZone
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], stats: [String: PoolStats] = [:], layout: Layout = .standard) {
+    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], stats: [String: PoolStats] = [:], layout: Layout = .standard, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) {
         self.layout = layout
+        self.locale = locale
+        self.timeZone = timeZone
         self.stats = stats
         self.pools = pools
         self.outlooks = outlooks
@@ -65,6 +71,26 @@ public struct MenuContent: Sendable {
     public func perDay(_ pool: Pool) -> Double? {
         guard let used = used(pool), let reset = resetsAt(pool) else { return nil }
         return max(0, 100 - used) / max(1, reset.timeIntervalSince(now) / 86_400)
+    }
+
+    /// How far the pool's window has come, from 0 at its start to 1 at the reset.
+    public func windowProgress(_ pool: Pool) -> Double? {
+        guard let window = pool.accounts.compactMap({ quotas[$0].flatMap(mainWindow) }).filter({ $0.resetsAt != nil }).min(by: { $0.resetsAt! < $1.resetsAt! }),
+              let reset = window.resetsAt else { return nil }
+        return 1 - reset.timeIntervalSince(now) / Double(window.length.seconds)
+    }
+
+    /// A moment as the clock shows it: "10:01" within a day of now, "Tue 10:01" further out.
+    public func moment(_ date: Date) -> String {
+        let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+        return date.timeIntervalSince(now) < 86_400
+            ? date.formatted(style.hour().minute())
+            : date.formatted(style.weekday(.abbreviated).hour().minute())
+    }
+
+    /// The short day name: "Tue".
+    public func weekday(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated))
     }
 
     /// When the pool's windows reset: the earliest member reset.

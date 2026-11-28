@@ -21,6 +21,8 @@ public struct Config: Codable, Equatable, Sendable {
     public struct Pool: Codable, Equatable, Sendable {
         public var id: String
         public var name: String
+        /// One to three letters that stand for the pool where room is tight, like the menu bar.
+        public var short: String?
         /// Account ids (`auth_index`).
         public var accounts: [String]
         /// The id of the pool that takes over once this one is out of room.
@@ -28,9 +30,10 @@ public struct Config: Codable, Equatable, Sendable {
         /// Whether this machine's local logs are this pool's history.
         public var localLogs: Bool?
 
-        public init(id: String, name: String, accounts: [String], overflow: String? = nil, localLogs: Bool? = nil) {
+        public init(id: String, name: String, short: String? = nil, accounts: [String], overflow: String? = nil, localLogs: Bool? = nil) {
             self.id = id
             self.name = name
+            self.short = short
             self.accounts = accounts
             self.overflow = overflow
             self.localLogs = localLogs
