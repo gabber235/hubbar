@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Hubbar",
-    platforms: [.macOS("27.0")],
+    platforms: [.macOS(.v26)],
     products: [
         .executable(name: "Hubbar", targets: ["Hubbar"]),
     ],
