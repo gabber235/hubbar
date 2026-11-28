@@ -1,17 +1,41 @@
+import AppKit
 import HubbarCore
 import SwiftUI
 
-/// The popover: every account, busiest first, with its quota windows.
-struct MenuView: View {
-    let model: AppModel
+/// The text in the menu bar: the busy account's short name and its main window's use.
+public struct MenuBarLabel: View {
+    let content: MenuContent
 
-    var body: some View {
+    public init(content: MenuContent) {
+        self.content = content
+    }
+
+    public var body: some View {
+        if let account = content.busyAccount {
+            let window = content.quotas[account.id].flatMap(mainWindow)
+            Text(window.map { "\(account.shortName) \(Int($0.usedPercent))%" } ?? account.shortName)
+                .monospacedDigit()
+        } else {
+            Image(systemName: "gauge.with.dots.needle.33percent")
+        }
+    }
+}
+
+/// The popover: every account, busiest first, with its quota windows.
+public struct MenuView: View {
+    let content: MenuContent
+
+    public init(content: MenuContent) {
+        self.content = content
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            switch model.connection {
+            switch content.connection {
             case .notConfigured:
                 Text("Set the hub address and management key in Settings.")
                     .foregroundStyle(.secondary)
-            case .connecting where model.activity.ordered.isEmpty:
+            case .connecting where content.accounts.isEmpty:
                 ProgressView().frame(maxWidth: .infinity)
             case let .failed(message):
                 Label(message, systemImage: "exclamationmark.triangle")
@@ -20,11 +44,12 @@ struct MenuView: View {
                 EmptyView()
             }
 
-            ForEach(model.activity.ordered) { account in
+            ForEach(content.accounts) { account in
                 AccountRow(
                     account: account,
-                    windows: model.quotas[account.id] ?? [],
-                    isBusy: account.id == model.activity.busy
+                    windows: content.quotas[account.id] ?? [],
+                    isBusy: account.id == content.busy,
+                    now: content.now
                 )
             }
 
@@ -45,6 +70,7 @@ struct AccountRow: View {
     let account: Account
     let windows: [QuotaWindow]
     let isBusy: Bool
+    let now: Date
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -56,13 +82,15 @@ struct AccountRow: View {
                 Text(account.provider.displayName).foregroundStyle(.secondary)
                 Spacer()
                 if case let .unavailable(until) = account.status {
-                    Text(until.map { "until \($0.formatted(date: .omitted, time: .shortened))" } ?? "unavailable")
+                    Group {
+                        if let until { Text("until \(until, format: .dateTime.hour().minute())") } else { Text("unavailable") }
+                    }
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
             }
             ForEach(windows, id: \.length) { window in
-                WindowBar(window: window)
+                WindowBar(window: window, now: now)
             }
         }
         .opacity(isBusy ? 1 : 0.75)
@@ -71,6 +99,8 @@ struct AccountRow: View {
 
 struct WindowBar: View {
     let window: QuotaWindow
+    let now: Date
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -82,11 +112,18 @@ struct WindowBar: View {
             ProgressView(value: min(window.usedPercent, 100), total: 100)
                 .progressViewStyle(.linear)
             if let reset = window.resetsAt {
-                Text("resets \(reset.formatted(.relative(presentation: .named)))")
+                Text("resets \(relative(reset))")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         }
+    }
+
+    private func relative(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        formatter.dateTimeStyle = .named
+        return formatter.localizedString(for: date, relativeTo: now)
     }
 
     private var title: String {

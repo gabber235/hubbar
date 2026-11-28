@@ -22,3 +22,10 @@ stage = "working"
 [check.build]
 run = "swift build --product Hubbar"
 stage = "working"
+
+# Pictures of the menu bar item and popover, drawn offscreen from fixed sample data (a pinned
+# clock, time zone and locale), in light and dark, for the look stage to compare with the base.
+[check.look]
+run = "swift run -q HubbarLook \"$FEARLEZZ_OUT/stills\""
+stage = "look"
+stills = "stills/**/*.png"

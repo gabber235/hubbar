@@ -1,0 +1,75 @@
+// Draws hubbar's views from fixed sample data into PNG stills, so Fearlezz can compare how the
+// app looks between a change and its base. Usage: HubbarLook <output folder>
+//
+// Everything that changes on its own is pinned: the clock, the time zone and the locale.
+
+import AppKit
+import HubbarCore
+import HubbarUI
+import SwiftUI
+
+let output = URL(filePath: CommandLine.arguments.dropFirst().first ?? "stills", directoryHint: .isDirectory)
+let utc = TimeZone(identifier: "UTC")!
+NSTimeZone.default = utc
+let locale = Locale(identifier: "en_US")
+let now = Date(timeIntervalSince1970: 1_795_854_660) // Sat 28 Nov 2026 08:31 UTC
+
+// Two Claude accounts and two Codex accounts, the way a hub with fill-first routing looks: one
+// busy, one waiting out a cooldown, one never used.
+let accounts = [
+    Account(id: AccountID(rawValue: "b"), provider: .claude, label: "claude-b@example.com", status: .active, requestsServed: 1_429, recentRequests: [0, 78, 143, 18]),
+    Account(id: AccountID(rawValue: "a"), provider: .claude, label: "claude-a@example.com", status: .unavailable(until: now.addingTimeInterval(5_400)), requestsServed: 462, recentRequests: [12, 0, 0, 0]),
+    Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex-c@example.com", status: .active, requestsServed: 2, recentRequests: [0, 0, 0, 0]),
+    Account(id: AccountID(rawValue: "d"), provider: .codex, label: "codex-d@example.com", status: .active, requestsServed: 0, recentRequests: []),
+]
+let quotas: [AccountID: [QuotaWindow]] = [
+    AccountID(rawValue: "b"): [QuotaWindow(length: .weekly, usedPercent: 4, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660))],
+    AccountID(rawValue: "a"): [
+        QuotaWindow(length: .fiveHours, usedPercent: 100, resetsAt: now.addingTimeInterval(5_400)),
+        QuotaWindow(length: .weekly, usedPercent: 71, resetsAt: now.addingTimeInterval(4 * 86_400 + 30_540)),
+    ],
+    AccountID(rawValue: "c"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 4, resetsAt: now.addingTimeInterval(27 * 86_400))],
+    AccountID(rawValue: "d"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 0, resetsAt: nil)],
+]
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now)
+let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now)
+
+/// Draws a view offscreen at its own size, at 2x, with the given appearance.
+@MainActor
+func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throws {
+    let host = NSHostingView(rootView: view
+        .environment(\.locale, locale)
+        .environment(\.timeZone, utc)
+        .background(Color(nsColor: .windowBackgroundColor)))
+    host.appearance = NSAppearance(named: appearance)
+    host.frame = CGRect(origin: .zero, size: host.fittingSize)
+    host.layoutSubtreeIfNeeded()
+
+    let bounds = host.bounds
+    guard let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ) else { throw CocoaError(.fileWriteUnknown) }
+    bitmap.size = bounds.size
+    host.cacheDisplay(in: bounds, to: bitmap)
+
+    guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try png.write(to: file)
+}
+
+MainActor.assumeIsolated {
+    _ = NSApplication.shared
+    do {
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let folder = output.appending(path: name)
+            try still(MenuView(content: live), appearance: appearance, to: folder.appending(path: "menu.png"))
+            try still(MenuView(content: unconfigured), appearance: appearance, to: folder.appending(path: "menu-not-configured.png"))
+            try still(MenuBarLabel(content: live).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar.png"))
+        }
+    } catch {
+        FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))
+        exit(1)
+    }
+}
