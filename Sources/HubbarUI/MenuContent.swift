@@ -23,8 +23,10 @@ public struct MenuContent: Sendable {
     public var pools: [Pool]
     /// By pool id; a pool is missing while hubbar is still learning it.
     public var outlooks: [String: PoolOutlook]
+    public var layout: Layout
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:]) {
+    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], layout: Layout = .standard) {
+        self.layout = layout
         self.pools = pools
         self.outlooks = outlooks
         self.connection = connection
@@ -37,6 +39,27 @@ public struct MenuContent: Sendable {
 
     public var busyAccount: Account? {
         accounts.first { $0.id == busy }
+    }
+
+    /// The pool a block is about: a named one, or the pool of the account in use (the first pool
+    /// while nothing is in use yet). Nil when that pool does not exist.
+    public func pool(_ subject: Block.Subject) -> Pool? {
+        switch subject {
+        case let .pool(id): pools.first { $0.id == id }
+        case .inUse: pools.first { pool in busy.map(pool.accounts.contains) ?? false } ?? pools.first
+        }
+    }
+
+    /// How much of the pool's main windows is used now: the members' average, over those with a
+    /// known window.
+    public func used(_ pool: Pool) -> Double? {
+        let used = pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.usedPercent }
+        return used.isEmpty ? nil : used.reduce(0, +) / Double(used.count)
+    }
+
+    /// When the pool's windows reset: the earliest member reset.
+    public func resetsAt(_ pool: Pool) -> Date? {
+        pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.resetsAt }.min()
     }
 }
 

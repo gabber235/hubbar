@@ -55,6 +55,8 @@ struct OutlookTests {
         // 80 dollars of room at 40 a day: empty at the second payment on 17 Nov.
         #expect(result["main"]?.runsOutAt == date("2026-11-17T14:00:00Z"))
         #expect(result["main"]?.spareAtReset[a] == 0)
+        // 16 and 17 Nov: 40 dollars each, 20%; then the pool is empty until its reset on 20 Nov.
+        #expect(result["main"]?.days.map(\.usualPercent) == [20, 20, 0, 0])
         // b serves 18 and 19 Nov (80 dollars) and loses 80 more to outside use before its reset,
         // out of 168: about 4% unused.
         let spare = try #require(result["spare"]?.spareAtReset[b])

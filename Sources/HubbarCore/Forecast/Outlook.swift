@@ -56,7 +56,15 @@ public struct Outlook: Sendable {
             let spentSoFar = demand.filter { $0.key >= windowStart && $0.key < now }.values.reduce(0, +)
             let horizon = min(members.flatMap(\.accounts).map(\.resetsAt).max()!, now.addingTimeInterval(Self.maxHorizon))
             let futures = days.paths(from: now, to: horizon, count: paths, windowStart: windowStart, spentSoFar: spentSoFar)
-            for outlook in PoolSimulation.run(chain: members, demand: futures) where !outlook.spareAtReset.isEmpty {
+            let today = calendar.startOfDay(for: now)
+            for (index, var outlook) in PoolSimulation.run(chain: members, demand: futures, calendar: calendar).enumerated() where !outlook.spareAtReset.isEmpty {
+                let budgets = members[index].accounts
+                // Days past every member's reset belong to the next windows, not this one.
+                let lastReset = budgets.map(\.resetsAt).max()!
+                outlook.days = outlook.days.filter { $0.start < lastReset }
+                let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
+                let spentToday = try budgets.reduce(0) { $0 + (try store.dollars(account: $1.id, from: today, to: now)) }
+                outlook.usedToday = perPercent > 0 ? spentToday / perPercent : 0
                 outlooks[outlook.pool] = outlook
             }
         }
@@ -82,7 +90,7 @@ public struct Outlook: Sendable {
             let stored = try store.quotaSamples(account: account.id)
             // Providers sometimes refuse the quota query for a while (rate limits); the latest
             // reading of a window that has not reset yet still holds until then.
-            let lastKnown = stored.last { ($0.window.resetsAt ?? .distantPast) > now }?.window
+            let lastKnown = try mainWindow(store.lastKnownWindows(account: account.id, now: now))
             guard let window = quotas[account.id].flatMap(mainWindow) ?? lastKnown else { continue }
             let samples = stored.filter { $0.window.length == window.length }
             known.append(Known(account: account, window: window, samples: samples, outside: settings[account.id.rawValue]?.usedOutsideHub == true))

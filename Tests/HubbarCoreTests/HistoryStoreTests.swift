@@ -65,6 +65,16 @@ struct HistoryStoreTests {
         #expect(try store.quotaSamples(account: a) == [sample])
     }
 
+    @Test func lastKnownWindowsKeepTheLatestOpenReadingPerLength() throws {
+        let week = date("2026-12-01T00:00:00Z")
+        try store.record([
+            QuotaSample(account: a, observedAt: date("2026-11-28T07:00:00Z"), window: QuotaWindow(length: .weekly, usedPercent: 10, resetsAt: week)),
+            QuotaSample(account: a, observedAt: date("2026-11-28T08:00:00Z"), window: QuotaWindow(length: .weekly, usedPercent: 12, resetsAt: week)),
+            QuotaSample(account: a, observedAt: date("2026-11-28T03:00:00Z"), window: QuotaWindow(length: .fiveHours, usedPercent: 90, resetsAt: date("2026-11-28T06:00:00Z"))),
+        ])
+        #expect(try store.lastKnownWindows(account: a, now: date("2026-11-28T09:00:00Z")) == [QuotaWindow(length: .weekly, usedPercent: 12, resetsAt: week)])
+    }
+
     @Test func metaRemembersValues() throws {
         #expect(try store.meta("k") == nil)
         try store.setMeta("k", "v")

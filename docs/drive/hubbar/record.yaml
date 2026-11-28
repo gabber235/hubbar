@@ -251,8 +251,18 @@ slices:
       while, so the outlook falls back to the latest reading of a window that
       has not reset. One outlook takes about a second off the main actor.
   - id: blocks-and-popover
-    tests: []
-    status: todo
+    tests: [LayoutTests, MenuContentTests]
+    status: done
+    taught: >
+      One Layout value (menu bar, menu, hover) in ~/.config/hubbar/layout.json,
+      missing file means the standard layout, unknown kinds survive a round
+      trip. Blocks: name, used, outlook, days, pools, accounts, gauge; each
+      kind is one Swift file. The macOS menu bar draws only text and symbols,
+      so menu bar blocks are text pieces joined into one label, with compact,
+      regular and wide variants. Live label on 2026-11-28: "Claude 9% +16%".
+      The menu falls back to the latest stored reading while Anthropic rate
+      limits the quota query. Hover blocks are stored but drawn in the hover
+      slice.
   - id: settings-editor
     tests: []
     status: todo
@@ -263,4 +273,4 @@ slices:
     tests: []
     status: todo
 
-next: Build the blocks and popover slice (Layout JSON, block per Swift file, width variants) on top of pools and outlooks.
+next: Build the settings editor slice (fake live menu on the left, palette or the selected block's settings on the right, drag and drop).
