@@ -135,8 +135,12 @@ decided:
   - id: public-repo
     what: Public repo. CI builds a release; the Mac config pins it in packages/ like other release tools.
     why: Nix has no GitHub token for private release downloads; public needs no secrets
-  - id: macos-27
-    what: Minimum macOS 27.
+  - id: macos-26
+    what: >
+      Minimum macOS 26 (was 27): "just lower the requirement. I doubt we
+      actually use anything from macos27, if we do, then it's a different
+      story and we have to think about this more."
+    why: CI's macos-26 runner builds with Xcode 26; nothing in hubbar needs macOS 27
   - id: free-team-signing
     what: >
       Sign with the developer's unpaid Apple developer account (personal team,
