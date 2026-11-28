@@ -42,6 +42,20 @@ extension View {
     }
 }
 
+/// How quickly pop-ups open. The first waits a moment, so a pointer passing over on its way
+/// elsewhere does not flash one open. Once one has been open, the next opens at once, the way
+/// macOS tooltips do, so moving down the list of pools feels immediate.
+@MainActor
+enum HoverWarmth {
+    static let delay = Duration.milliseconds(120)
+    static let warmFor: TimeInterval = 0.6
+    static var lastClosed: Date?
+
+    static var isWarm: Bool {
+        lastClosed.map { Date.now.timeIntervalSince($0) < warmFor } ?? false
+    }
+}
+
 private struct HoverPopUp: ViewModifier {
     let pool: Pool?
     let content: MenuContent
@@ -55,11 +69,16 @@ private struct HoverPopUp: ViewModifier {
                 .onHover { inside in
                     pending?.cancel()
                     if inside {
-                        pending = Task {
-                            try? await Task.sleep(for: .milliseconds(350))
-                            if !Task.isCancelled { shown = true }
+                        if HoverWarmth.isWarm {
+                            shown = true
+                        } else {
+                            pending = Task {
+                                try? await Task.sleep(for: HoverWarmth.delay)
+                                if !Task.isCancelled { shown = true }
+                            }
                         }
                     } else {
+                        if shown { HoverWarmth.lastClosed = .now }
                         shown = false
                     }
                 }
