@@ -29,3 +29,11 @@ stage = "working"
 run = "swift run -q HubbarLook \"$FEARLEZZ_OUT/stills\""
 stage = "look"
 stills = "stills/**/*.png"
+
+# Films of the menu and the pop-up while the sample data steps from on track to running out and
+# back, so a reviewer can watch numbers roll and meters slide. Recorded with ScreenCaptureKit from
+# a window of their own, so it needs a screen and the Screen Recording permission.
+[check.motion]
+run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
+stage = "look"
+films = "films/**/*.mp4"

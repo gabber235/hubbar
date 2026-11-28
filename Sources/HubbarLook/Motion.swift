@@ -72,11 +72,12 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
             configuration.showsCursor = false
 
-            let file = folder.appending(path: "\(scene.name)-\(name).mov")
+            let file = folder.appending(path: name).appending(path: "\(scene.name).mp4")
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: file)
             let output = SCRecordingOutputConfiguration()
             output.outputURL = file
-            output.outputFileType = .mov
+            output.outputFileType = .mp4
             output.videoCodecType = .h264
 
             let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
