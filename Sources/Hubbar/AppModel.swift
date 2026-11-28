@@ -16,6 +16,7 @@ final class AppModel {
     private(set) var usageKeeperURL: URL?
     private(set) var history: HistorySync?
     private(set) var outlooks: [String: PoolOutlook] = [:]
+    private(set) var stats: [String: PoolStats] = [:]
     /// What the menu bar and menu show. The layout editor binds to it directly; every change
     /// that differs from the file is written back to it.
     var layout = Layout.standard {
@@ -47,7 +48,7 @@ final class AppModel {
     var pools: [Pool] { Pool.resolve(poolConfig, accounts: activity.ordered) }
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, layout: layout)
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
     }
 
     func start() {
@@ -60,6 +61,7 @@ final class AppModel {
             poolConfig = config.pools ?? []
             accountSettings = config.accounts ?? [:]
             outlooks = [:]
+            stats = [:]
             outlookAt = nil
             startHistory()
             guard let url = hubURL, let key = try KeychainItem.managementKey.read() else {
@@ -152,18 +154,20 @@ final class AppModel {
         refreshOutlook(now: now)
     }
 
-    /// Replays the history off the main actor; the menu keeps the last outlook meanwhile.
+    /// Replays the history and counts its use off the main actor; the menu keeps the last outlook
+    /// and stats meanwhile.
     private func refreshOutlook(now: Date) {
         guard let store = history?.store, !computingOutlook else { return }
         if let outlookAt, now.timeIntervalSince(outlookAt) < Self.outlookInterval { return }
         computingOutlook = true
         let outlook = Outlook(pools: pools, accounts: activity.ordered, quotas: quotas, settings: accountSettings, calendar: .current)
         Task.detached(priority: .utility) {
-            let result = Result { try outlook.compute(store: store, now: now) }
+            let result = Result { (try outlook.compute(store: store, now: now), try outlook.stats(store: store, now: now)) }
             await MainActor.run {
                 self.computingOutlook = false
-                if case let .success(outlooks) = result {
+                if case let .success((outlooks, stats)) = result {
                     self.outlooks = outlooks
+                    self.stats = stats
                     self.outlookAt = now
                 }
             }

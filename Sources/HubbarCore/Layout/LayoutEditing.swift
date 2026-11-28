@@ -7,10 +7,11 @@ public enum Surface: String, CaseIterable, Sendable, Codable {
     /// The kinds that make sense here. The menu bar draws only text, so it takes the short kinds;
     /// a hover pop-up is about one pool, so it skips the lists of every pool and account.
     public var kinds: [Block.Kind] {
-        switch self {
-        case .menuBar: [.name, .used, .outlook, .gauge]
-        case .menu: [.outlook, .days, .pools, .used, .name, .gauge, .accounts]
-        case .hover: [.outlook, .days, .used, .name, .gauge]
+        let stats: [Block.Kind] = [.pace, .perDay, .today, .spend, .models, .chance, .reset]
+        return switch self {
+        case .menuBar: [.name, .used, .outlook, .gauge] + stats
+        case .menu: [.outlook, .days, .pools, .used, .name, .gauge, .accounts] + stats + [.pastDays]
+        case .hover: [.outlook, .days, .used, .name, .gauge] + stats + [.pastDays]
         }
     }
 

@@ -13,4 +13,11 @@ struct ListPriceTests {
         #expect(ListPrice.of(model: "claude-next") == ListPrice.of(model: "claude-opus-5-5"))
         #expect(ListPrice.of(model: "gpt-6.1-sol").output == 10)
     }
+
+    @Test func modelsGoByTheirFamily() {
+        #expect(modelFamily("claude-opus-5-5") == "Opus")
+        #expect(modelFamily("claude-sonnet-5-5-20261001") == "Sonnet")
+        #expect(modelFamily("claude-instant") == "Claude")
+        #expect(modelFamily("GPT-5.3-Codex") == "gpt-5.3-codex")
+    }
 }

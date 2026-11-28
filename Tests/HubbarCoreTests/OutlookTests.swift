@@ -78,4 +78,42 @@ struct OutlookTests {
         let outlook = Outlook(pools: pools, accounts: [account(a)], quotas: [a: [weekly(10, resets: "2026-11-20T00:00:00Z")]], settings: [:], calendar: utc)
         #expect(try outlook.compute(store: store, now: now).isEmpty)
     }
+
+    @Test func statsCountThisWindowTodayAndTheLastTwoWeeks() throws {
+        let noon = date("2026-11-16T12:00:00Z")
+        try fillHistory()
+        try store.insert([UsageEvent(id: "keeper:today", timestamp: noon - 2 * 3600, account: a, model: "claude-opus-5-5", tokens: TokenCounts(output: 1_000_000))])
+        // a's window began 13 Nov: 140 dollars since then read 70%, so a percent is 2 dollars.
+        let window = weekly(70, resets: "2026-11-20T00:00:00Z")
+        try store.record([QuotaSample(account: a, observedAt: noon, window: window)])
+        let outlook = Outlook(pools: Pool.resolve([], accounts: [account(a)]), accounts: [account(a)], quotas: [a: [window]], settings: [:], calendar: utc)
+
+        let stats = try #require(try outlook.stats(store: store, now: noon)["a"])
+
+        #expect(stats.windowStart == date("2026-11-13T00:00:00Z"))
+        #expect(stats.spent == 140)
+        #expect(stats.spentToday == 20)
+        #expect(stats.models == [ModelSpend(model: "Opus", dollars: 140)])
+        #expect(stats.pastDays.count == 14)
+        #expect(stats.pastDays.first?.start == date("2026-11-03T00:00:00Z"))
+        #expect(stats.pastDays.map(\.dollars) == Array(repeating: 40, count: 13) + [20])
+        // Every usual day spends 20 dollars at 10:00, so by noon today usually took 20.
+        #expect(stats.usualToday == 20)
+        #expect(stats.dollarsPerPercent == 2)
+        // Three usual days and this morning: 140 dollars, 70% of the pool.
+        #expect(stats.usualUsed == 70)
+    }
+
+    @Test func statsWithoutAWindowCoverTheLastWeekInDollarsOnly() throws {
+        try fillHistory()
+        let outlook = Outlook(pools: Pool.resolve([], accounts: [account(a)]), accounts: [account(a)], quotas: [:], settings: [:], calendar: utc)
+
+        let stats = try #require(try outlook.stats(store: store, now: now)["a"])
+
+        #expect(stats.windowStart == date("2026-11-10T00:00:00Z"))
+        #expect(stats.spent == 240)
+        #expect(stats.dollarsPerPercent == nil)
+        #expect(stats.usualUsed == nil)
+        #expect(stats.percent(10) == nil)
+    }
 }

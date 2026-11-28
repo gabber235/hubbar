@@ -41,6 +41,15 @@ public struct ListPrice: Sendable, Equatable {
     }
 }
 
+/// The name a model goes by in the menu: its family for Claude ("Opus"), the model itself otherwise.
+public func modelFamily(_ model: String) -> String {
+    let name = model.lowercased()
+    for family in ["fable", "mythos", "opus", "sonnet", "haiku"] where name.contains(family) {
+        return family.capitalized
+    }
+    return name.hasPrefix("claude") ? "Claude" : name
+}
+
 public extension UsageEvent {
     var dollars: Double { ListPrice.of(model: model).dollars(tokens) }
 }

@@ -46,7 +46,29 @@ let outlooks = [
     "claude-spare": PoolOutlook(pool: "claude-spare", runOutChance: 0.8, runsOutAt: now.addingTimeInterval(3 * 86_400 + 5_400), spareAtReset: [AccountID(rawValue: "a"): 0]),
     "c": PoolOutlook(pool: "c", runOutChance: 0, runsOutAt: nil, spareAtReset: [AccountID(rawValue: "c"): 91]),
 ]
-let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks)
+// Two weeks of use: busy weekdays, quiet weekends, today partway.
+let fortnight = [31.0, 44, 52, 38, 47, 12, 6, 41, 58, 49, 55, 61, 9, 8].enumerated().map {
+    DaySpend(start: today.addingTimeInterval(Double($0.offset - 13) * 86_400), dollars: $0.element)
+}
+let stats = [
+    "claude": PoolStats(
+        pool: "claude", windowStart: now.addingTimeInterval(-86_400 - 12_660), spent: 102, spentToday: 8,
+        models: [ModelSpend(model: "Opus", dollars: 74), ModelSpend(model: "Sonnet", dollars: 22), ModelSpend(model: "Haiku", dollars: 6)],
+        pastDays: fortnight, usualToday: 6, dollarsPerPercent: 25.6, usualUsed: 2.5
+    ),
+    "claude-spare": PoolStats(
+        pool: "claude-spare", windowStart: now.addingTimeInterval(-2 * 86_400 - 55_860), spent: 1_820, spentToday: 140,
+        models: [ModelSpend(model: "Opus", dollars: 1_820)], pastDays: fortnight.map { DaySpend(start: $0.start, dollars: $0.dollars * 6) },
+        usualToday: 60, dollarsPerPercent: 25.6, usualUsed: 52
+    ),
+    // Still learning what a percent is worth, so it reads in dollars.
+    "c": PoolStats(
+        pool: "c", windowStart: now.addingTimeInterval(-3 * 86_400), spent: 12, spentToday: 1,
+        models: [ModelSpend(model: "gpt-5.3-codex", dollars: 12)], pastDays: fortnight.map { DaySpend(start: $0.start, dollars: $0.dollars / 10) },
+        usualToday: 2
+    ),
+]
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats)
 let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now)
 
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.
@@ -88,6 +110,15 @@ MainActor.assumeIsolated {
                 var content = live
                 content.layout.menuBar = [Block.Kind.gauge, .name, .used, .outlook].map { Block(id: $0.rawValue, kind: $0, width: width) }
                 try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-\(width.rawValue).png"))
+                content.layout.menuBar = [Block.Kind.pace, .perDay, .today, .spend, .models, .chance, .reset].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-stats-\(width.rawValue).png"))
+                // Every stat block in the menu at this width.
+                content.layout.menu = [Block.Kind.pace, .perDay, .today, .reset, .chance, .spend, .models, .pastDays].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                try still(MenuView(content: content), appearance: appearance, to: folder.appending(path: "menu-stats-\(width.rawValue).png"))
+            }
+            // The pop-up over each pool: one on track, one running out, one still learning.
+            for pool in pools where pool.id != "d" {
+                try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
             for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {

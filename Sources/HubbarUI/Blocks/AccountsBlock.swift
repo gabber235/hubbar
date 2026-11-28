@@ -14,6 +14,7 @@ struct AccountsBlock: View {
                     isBusy: account.id == content.busy,
                     now: content.now
                 )
+                .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content)
             }
         }
     }

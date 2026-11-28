@@ -100,17 +100,28 @@ public struct TypicalDays: Sendable {
     /// How this window's spend so far compares with what typical days would have spent in the same
     /// hours, moved only `nudge` of the way and kept within a factor of four.
     private func levelScale(windowStart: Date, now: Date, spent: Double, weights: [Double]) -> Double {
-        var expected = 0.0
-        var slot = calendar.dateInterval(of: .hour, for: windowStart)!.start
-        let means = [false, true].map { weekend in meanDay(weekend: weekend, weights: weights) }
-        while slot < now {
-            // The first and last hour count only the part inside the window so far.
-            let overlap = (min(slot + 3600, now).timeIntervalSince(max(slot, windowStart))) / 3600
-            expected += max(0, overlap) * means[calendar.isDateInWeekend(slot) ? 1 : 0][calendar.component(.hour, from: slot)]
-            slot += 3600
-        }
+        let expected = usual(from: windowStart, to: now, weights: weights)
         guard expected > 0 else { return 1 }
         return min(4, max(0.25, 1 - Self.nudge + Self.nudge * spent / expected))
+    }
+
+    /// What usual days spend between two moments, recent days weighing more, as seen from `end`.
+    public func usual(from start: Date, to end: Date) -> Double {
+        guard !days.isEmpty else { return 0 }
+        return usual(from: start, to: end, weights: days.map { pow(0.5, end.timeIntervalSince($0.start) / 86_400 / Self.halfLifeDays) })
+    }
+
+    private func usual(from start: Date, to end: Date, weights: [Double]) -> Double {
+        var total = 0.0
+        var slot = calendar.dateInterval(of: .hour, for: start)!.start
+        let means = [false, true].map { weekend in meanDay(weekend: weekend, weights: weights) }
+        while slot < end {
+            // The first and last hour count only the part inside the stretch.
+            let overlap = (min(slot + 3600, end).timeIntervalSince(max(slot, start))) / 3600
+            total += max(0, overlap) * means[calendar.isDateInWeekend(slot) ? 1 : 0][calendar.component(.hour, from: slot)]
+            slot += 3600
+        }
+        return total
     }
 
     /// The weighted average day of one kind, or of all days when there are none of that kind.
