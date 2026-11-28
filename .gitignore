@@ -1,0 +1,7 @@
+.build/
+build/
+.swiftpm/
+.devenv*
+devenv.local.nix
+.pre-commit-config.yaml
+.DS_Store

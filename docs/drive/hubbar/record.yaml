@@ -1,0 +1,237 @@
+# docs/drive/hubbar/record.yaml: the working state of hubbar.
+goal: >
+  A native, polished macOS menu bar app for the CLIProxyAPI hub that shows, per
+  account and window, how fast quota is burning and when it runs out at the
+  current pace against when the window resets; follows the account in use right
+  now; puts the most used account on top; picks up new accounts by itself.
+
+pieces:
+  - id: data-sources
+    status: figuring-out
+    open: which sources the app depends on (hub only, or hub plus Usage Keeper)
+    tries:
+      - id: hub-account-list
+        what: GET /v0/management/auth-files (same as /v8/management/credentials) for accounts
+        taught: >
+          Returns every account with provider, status, auth_index, quota.signals
+          (passive upstream headers, refreshed only when the account serves a
+          request), cooldowns, success and failed totals, and recent_requests as
+          20 buckets of 10 minutes (in memory, reset on hub restart, no last used field).
+        state: working
+        evidence: [live probe 2026-11-27, CLIProxyAPI v8.1.7 auth_files.go:657-720, types.go:332-500]
+      - id: hub-active-quota
+        what: POST /v8/management/requests/api-call proxying the provider usage endpoint with the account token
+        taught: >
+          Claude api/oauth/usage returns five_hour and seven_day utilization
+          (whole percent) and resets_at. Codex backend-api/wham/usage returns
+          primary and secondary windows; both Codex accounts are free plans with
+          only a 30 day window. Fresh on demand, no token leaves the hub.
+        state: working
+        evidence: [live probe 2026-11-27, CLIProxyBar ActiveQuotaParser.swift:28-70]
+      - id: hub-usage-queue
+        what: read per request events from the hub usage queue or its Redis SUBSCRIBE stream
+        taught: >
+          Destructive: pops and subscribers compete for the same records, and
+          Usage Keeper already consumes this queue. Reading it would steal
+          events from Usage Keeper.
+        state: dropped
+        why: would corrupt Usage Keeper history
+        evidence: [CLIProxyAPI internal/redisqueue/queue.go:10,65-75, usage.go:24-38]
+      - id: usage-keeper-events
+        what: Usage Keeper /api/v1/usage/events after POST /api/v1/auth/login (cookie session, 7 day TTL)
+        taught: >
+          Works from a native client. Per request rows with timestamp, auth_index,
+          model, tokens (input, output, reasoning, cache read, cache creation),
+          about one second behind the hub. cost_usd is not configured (cost_available false).
+          Keeps raw rows forever.
+        state: working
+        evidence: [live probe 2026-11-27, cpa-usage-keeper internal/api/usage_events.go:18-100, auth.go:57-59,290-330]
+  - id: pace-model
+    status: building
+    open: >
+      which forecaster gives a reliable "where you normally would be by now" line
+      and end of window prediction; per account or per provider pool
+    tries:
+      - id: history-span
+        what: check how much usage history exists to learn from
+        taught: >
+          Usage Keeper only has rows since 2026-11-27 (hub start). Local Claude
+          Code session logs on this Mac hold about 2 months of per request tokens
+          (files modified 2026-10 and 2026-11); annex has its own. Codex session
+          logs go back to 2025. Hub routing is fill-first with 6h session
+          affinity, so per account usage reflects routing, not demand.
+        state: working
+        evidence: [live probe 2026-11-28, hub config routing.strategy]
+      - id: backtest-forecasters
+        what: >
+          Replay 5 weeks of local Claude Code logs (2026-10-19 to 11-27, 184,747
+          requests, weighted by API list prices) and score forecasters on the
+          window end total at hourly checkpoints.
+        taught: >
+          Weekly: a typical day bootstrap (decayed weekday and weekend day
+          profiles, simulate the rest of the window from whole past days, level
+          nudged 20% toward this window) beat everything: 12% median error pooled,
+          band covers 72% at 41% width. Chronos Bolt small 15%, TiRex 17%, linear
+          extrapolation 21%, last week 28%. 5h: history alone ties linear
+          extrapolation (27% at half way); adding the last 30 to 60 minutes of
+          activity gets 16 to 18% (GBM, Chronos, TiRex). Foundation models cost
+          0.65 to 1.1 GB RAM and need a CoreML or ONNX port. Only 4 scored weeks
+          while usage doubled, so the weekly ranking is suggestive. annex logs
+          were not included.
+        state: working
+        evidence: [/tmp/hubbar-forecast (scratch, not kept), weekly_normal_curve.png, error_by_checkpoint.png, scores_pooled_all_methods.csv]
+      - id: token-to-percent
+        what: >
+          Check that weighted tokens map to quota percent: Claude B window since
+          2026-11-27 04:00 UTC fully in Usage Keeper.
+        taught: >
+          1,362 requests, 85.7 weighted units for 3% weekly, so about 29 units
+          per percent (24 to 34 given whole percent rounding); a full week of
+          the developer's demand (3,000 to 3,800) is about 1.1 to 1.3 accounts.
+          Usage Keeper input_tokens includes cache tokens; subtract them.
+          The app must sample live percent over time and fit the factor per
+          account. Passive headers and the live query disagree on Claude A's
+          reset (Thu 01:00 vs Wed 17:00); trust the live query.
+        state: working
+        evidence: [live probe 2026-11-28]
+  - id: active-account
+    status: figuring-out
+    open: detect from recent_requests deltas between polls, or from the newest Usage Keeper event
+  - id: ui
+    status: figuring-out
+    open: block model and editor; first set of blocks; where layouts are stored
+  - id: build-release-install
+    status: figuring-out
+    open: minimum macOS, project setup, release from a private repo, Nix install
+
+decided:
+  - id: drive-first
+    what: Don't immediately start building. First drive and really question what and how we want.
+  - id: north-star
+    what: >
+      Answer "do I need to slow down or speed up? Can I use more here now, or
+      should I conserve a little?" Not a clone of existing apps.
+    why: existing apps show general stats but don't help answer that question
+  - id: learned-normal
+    what: >
+      Use Usage Keeper. Show "over your normal usage, you should have roughly
+      this amount left" at this moment in the window, learned purely from my
+      historical data (for example quiet nights), never hard coded, changing as
+      my usage changes. Time series AI models are worth considering.
+    why: the most important part; existing "you can use it up until here" estimates are unreliable and unusable
+  - id: no-current-pace
+    what: >
+      Current pace is not that interesting; it may count a little but not too
+      much. It assumes you go at this rate for the entire time, which is useless.
+  - id: custom-pools
+    what: >
+      Per pool, but I must be able to specify the pools. Currently all of it is
+      per account; in the future I want multiple Claude accounts just for myself,
+      and those should be combined into one metric.
+  - id: history-drives-verdict
+    what: >
+      The combination matters: use the history to predict what will happen in
+      the future, and from that future answer "am I using too much or not".
+  - id: public-repo
+    what: Public repo. CI builds a release; the Mac config pins it in packages/ like other release tools.
+    why: Nix has no GitHub token for private release downloads; public needs no secrets
+  - id: macos-27
+    what: Minimum macOS 27.
+  - id: free-team-signing
+    what: >
+      Sign with the developer's unpaid Apple developer account (personal team,
+      Apple Development certificate). No Developer ID or notarization.
+    why: a stable signing identity keeps Keychain access across updates; Nix downloads skip Gatekeeper
+  - id: weekly-first
+    what: >
+      Focus on the weekly window. The five hour window I almost never hit and
+      mostly don't have anymore; it can be a little inaccurate and is not a priority.
+  - id: predict-the-future
+    what: >
+      Be somewhat smart: predict my usage patterns continuing for the rest of
+      the week, from what I've done in the recent past and the total history,
+      the way my patterns are shaped.
+  - id: typical-days-forecaster
+    what: >
+      Typical days forecaster in Swift, weekly window first, 5h kept simple.
+    why: best weekly backtest (12% median miss), explainable, native, under 1 ms; AI models cost 0.7 to 1.1 GB RAM for no weekly gain
+  - id: ui-all-three
+    what: >
+      Likes all three popover directions (verdict first, today's allowance,
+      timeline of all pools); combine them.
+  - id: menu-bar-narrow
+    what: >
+      Don't make the menu bar item too wide (many items already). Instantly
+      visible: over/under normal, a small name of the account and its current
+      percentage, or what we have left for today.
+  - id: forward-not-normal
+    what: >
+      We don't care about "normally by now 9%"; that's a useless statistic.
+      What we care about: if after this we do the same pattern as normally,
+      how far can we go? If the next couple of days go the same way, how will
+      that impact where we are at now?
+    why: looking only at the past answers the wrong question
+  - id: customizable-menu-bar
+    what: >
+      Highly customize the menu bar item: a bunch of different elements that
+      can be turned on or off and dragged around.
+  - id: combined-popover
+    what: The combined popover (verdict, days, other pools as strips) is the base to build on.
+  - id: readout-question
+    what: >
+      Yes: "if the rest of the week goes like your usual days: X% to spare, or
+      runs out at T" is the question. Don't want this much subtext on it.
+  - id: element-widths
+    what: >
+      Menu bar elements have variations by wideness: super compressed when I
+      know what they mean, or a little wider (someone else might want them wider).
+  - id: block-architecture
+    what: >
+      Approved: one Layout value of blocks rendered by every surface, local
+      history copy, one Swift file per block type. In the settings editor, when
+      a block is selected the blocks palette is replaced by that block's
+      settings; when nothing is selected the blocks palette shows.
+  - id: layout-file
+    what: Layout stored as JSON in ~/.config/hubbar; the editor writes it; it can live in the Nix repo.
+  - id: import-local-logs
+    what: hubbar imports this Mac's Claude Code and Codex logs once, for history before Usage Keeper's first record.
+  - id: start-building
+    what: Start building with step 1 of the plan; check in after each step.
+  - id: useful-stats
+    what: Show useful stats that answer how much have I used, not only general stats.
+  - id: block-editor
+    what: >
+      Customize super thoroughly: a crazy amount of statistic types. A settings
+      panel (a normal pane, not the menu panel) with a fake menu on the left
+      showing the building blocks, and a toolbar of blocks to drag in, move up
+      or down; click a block and the right side becomes settings for that block.
+      Hovering a thing like an account in the menu opens a secondary pop-up with
+      other statistics, also customizable.
+    why: would make it the best menu window ever
+
+open: []
+
+slices:
+  - id: skeleton
+    tests: [HubAPITests, UsageProbeTests, ConfigTests, KeychainTests, ActivityTests]
+    status: done
+  - id: history
+    tests: []
+    status: todo
+  - id: forecaster
+    tests: []
+    status: todo
+  - id: blocks-and-popover
+    tests: []
+    status: todo
+  - id: settings-editor
+    tests: []
+    status: todo
+  - id: hover-and-stats
+    tests: []
+    status: todo
+  - id: release
+    tests: []
+    status: todo
+
+next: Build the history slice (Usage Keeper sync, local store, log import, percent calibration).

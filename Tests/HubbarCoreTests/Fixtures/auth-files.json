@@ -1,0 +1,73 @@
+{
+  "files": [
+    {
+      "auth_index": "aaaa1111bbbb2222",
+      "id": "claude-one.json",
+      "name": "claude-one.json",
+      "provider": "claude",
+      "type": "claude",
+      "account_type": "oauth",
+      "label": "one@example.com",
+      "email": "one@example.com",
+      "status": "active",
+      "status_message": "",
+      "disabled": false,
+      "unavailable": false,
+      "success": 140,
+      "failed": 2,
+      "cooldowns": [],
+      "next_retry_after": "0001-01-01T00:00:00Z",
+      "quota": {"observed_at": "2026-11-28T07:30:00+01:00", "signals": {"Anthropic-Ratelimit-Unified-7d-Utilization": "0.03"}},
+      "recent_requests": [
+        {"time": "05:00-05:10", "success": 0, "failed": 0},
+        {"time": "05:10-05:20", "success": 78, "failed": 1},
+        {"time": "05:20-05:30", "success": 18, "failed": 0}
+      ]
+    },
+    {
+      "auth_index": "cccc3333dddd4444",
+      "id": "claude-two.json",
+      "name": "claude-two.json",
+      "provider": "claude",
+      "type": "claude",
+      "account_type": "oauth",
+      "label": "two@example.com",
+      "email": "two@example.com",
+      "status": "error",
+      "status_message": "quota exhausted",
+      "disabled": false,
+      "unavailable": true,
+      "success": 59,
+      "failed": 1,
+      "cooldowns": [
+        {"scope": "credential", "reason": "credential_quota", "retry_at": "2026-11-28T09:00:00Z", "remaining_seconds": 1320}
+      ],
+      "next_retry_after": "2026-11-28T10:00:00+01:00",
+      "quota": {"signals": {}},
+      "recent_requests": [
+        {"time": "05:00-05:10", "success": 0, "failed": 0},
+        {"time": "05:10-05:20", "success": 0, "failed": 0},
+        {"time": "05:20-05:30", "success": 0, "failed": 0}
+      ]
+    },
+    {
+      "auth_index": "eeee5555ffff6666",
+      "id": "codex-one.json",
+      "name": "codex-one.json",
+      "provider": "codex",
+      "type": "codex",
+      "account_type": "oauth",
+      "label": "three@example.com",
+      "email": "three@example.com",
+      "status": "active",
+      "disabled": false,
+      "unavailable": false,
+      "success": 0,
+      "failed": 0,
+      "cooldowns": [],
+      "quota": {"signals": {}},
+      "recent_requests": []
+    }
+  ],
+  "observed_at": "2026-11-28T04:31:00.000000000Z"
+}

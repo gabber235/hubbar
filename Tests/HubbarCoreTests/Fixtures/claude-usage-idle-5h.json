@@ -1,0 +1,9 @@
+{
+ "status_code": 200,
+ "header": {
+  "Content-Type": [
+   "application/json"
+  ]
+ },
+ "body": "{\"five_hour\": {\"utilization\": 0.0, \"resets_at\": null}, \"seven_day\": {\"utilization\": 3.0, \"resets_at\": \"2026-12-04T04:00:00.033439+00:00\"}}"
+}
