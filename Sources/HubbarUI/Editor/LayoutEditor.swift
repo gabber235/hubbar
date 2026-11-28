@@ -2,8 +2,8 @@ import HubbarCore
 import SwiftUI
 
 /// The layout editor: on the left the menu bar, the menu, and the hover pop-up drawn live from
-/// real data; on the right the block palette, or the selected block's settings. Blocks are dragged
-/// in from the palette, dragged around between gaps, and clicked to select.
+/// real data; on the right the blocks to add, each drawn as it will look, or the selected block's
+/// settings. Blocks are dragged in, dragged around between gaps, and clicked to select.
 public struct LayoutEditor: View {
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
@@ -18,17 +18,17 @@ public struct LayoutEditor: View {
     public var body: some View {
         HStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 28) {
                     MenuBarPreview(layout: $layout, content: preview, selection: $selection)
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 28) {
                         BlockColumn(surface: .menu, width: 320, layout: $layout, content: preview, selection: $selection)
-                        BlockColumn(surface: .hover, width: 260, layout: $layout, content: preview, selection: $selection)
+                        BlockColumn(surface: .hover, width: 300, layout: $layout, content: preview, selection: $selection)
                     }
                 }
-                .padding(20)
+                .padding(28)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(nsColor: .underPageBackgroundColor))
+            .background(Color(nsColor: .windowBackgroundColor))
             .contentShape(Rectangle())
             .onTapGesture { selection = nil }
 
@@ -36,12 +36,13 @@ public struct LayoutEditor: View {
 
             Group {
                 if let id = selection, let block = layout.block(id), let surface = layout.locate(id)?.surface {
-                    BlockInspector(block: block, surface: surface, pools: content.pools, layout: $layout, selection: $selection)
+                    BlockInspector(block: block, surface: surface, content: preview, layout: $layout, selection: $selection)
                 } else {
-                    BlockPalette(layout: $layout, selection: $selection)
+                    BlockPalette(content: preview, layout: $layout, selection: $selection)
                 }
             }
             .frame(width: 300)
+            .background(Color(nsColor: .controlBackgroundColor))
         }
         .onDeleteCommand {
             if let selection { layout.remove(selection) }
@@ -64,41 +65,61 @@ private struct SectionTitle: View {
     let surface: Surface
 
     var body: some View {
-        Text(surface.title).font(.headline).foregroundStyle(.secondary)
+        Text(surface.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
     }
 }
 
-/// The menu bar as a strip of chips, one per block, in the order the label joins them.
+/// A surface drawn as a floating panel, the way it appears over the desktop.
+private struct PanelStyle: ViewModifier {
+    var radius: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Color.primary.opacity(0.08)))
+            .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
+    }
+}
+
+/// The menu bar as it will look, one selectable piece per block.
 private struct MenuBarPreview: View {
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
     @Binding var selection: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionTitle(surface: .menuBar)
             HStack(spacing: 0) {
                 ForEach(Array(layout.menuBar.enumerated()), id: \.element.id) { index, block in
                     DropGap(surface: .menuBar, index: index, axis: .horizontal, layout: $layout, selection: $selection)
                     Selectable(block: block, selection: $selection) {
-                        (MenuBarText.text(block, content) ?? Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary))
-                            .monospacedDigit()
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
+                        Group {
+                            if MenuBarItem.shows(block, content) {
+                                MenuBarItem(block: block, content: content)
+                            } else {
+                                Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                        .monospacedDigit()
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                     }
                 }
                 DropGap(surface: .menuBar, index: layout.menuBar.count, axis: .horizontal, layout: $layout, selection: $selection, grows: true)
             }
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(.bar, in: RoundedRectangle(cornerRadius: 8))
+            .modifier(PanelStyle(radius: 8))
             .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: 260, alignment: .leading)
+            .frame(minWidth: 200, alignment: .leading)
         }
     }
 }
 
-/// A surface drawn like the real thing, with every block selectable and gaps to drop into.
+/// A surface drawn like the real thing, in the same rows, with every block selectable and gaps to
+/// drop into: above each row, and between the blocks that share one.
 private struct BlockColumn: View {
     let surface: Surface
     let width: CGFloat
@@ -107,22 +128,43 @@ private struct BlockColumn: View {
     @Binding var selection: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let blocks = layout[surface]
+        let rows = BlockStack.rows(blocks)
+        VStack(alignment: .leading, spacing: 10) {
             SectionTitle(surface: surface)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(layout[surface].enumerated()), id: \.element.id) { index, block in
-                    DropGap(surface: surface, index: index, axis: .vertical, layout: $layout, selection: $selection)
-                    Selectable(block: block, selection: $selection) {
-                        BlockView(block: block, content: content)
-                            .padding(6)
+                ForEach(Array(rows.enumerated()), id: \.element.first?.id) { rowIndex, row in
+                    let start = blocks.firstIndex { $0.id == row.first?.id } ?? 0
+                    if rowIndex > 0 { Divider().padding(.horizontal, 8) }
+                    DropGap(surface: surface, index: start, axis: .vertical, layout: $layout, selection: $selection)
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(Array(row.enumerated()), id: \.element.id) { offset, block in
+                            if offset > 0 {
+                                DropGap(surface: surface, index: start + offset, axis: .horizontal, layout: $layout, selection: $selection)
+                            }
+                            Selectable(block: block, selection: $selection) {
+                                Group {
+                                    if BlockView.shows(block, content) {
+                                        BlockView(block: block, content: content)
+                                    } else {
+                                        Label(BlockInfo.of(block.kind).title, systemImage: BlockInfo.of(block.kind).symbol)
+                                            .foregroundStyle(.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .padding(8)
+                            }
+                        }
                     }
+                    // Rows keep their own height; otherwise the gaps between blocks soak up any
+                    // height the taller column next to this one leaves over.
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                DropGap(surface: surface, index: layout[surface].count, axis: .vertical, layout: $layout, selection: $selection, grows: layout[surface].isEmpty)
+                DropGap(surface: surface, index: blocks.count, axis: .vertical, layout: $layout, selection: $selection, grows: blocks.isEmpty)
             }
-            .padding(8)
+            .padding(10)
             .frame(width: width)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+            .modifier(PanelStyle())
         }
     }
 }
@@ -138,8 +180,8 @@ private struct Selectable<Content: View>: View {
         let selected = selection == block.id
         label()
             .allowsHitTesting(false)
-            .background(RoundedRectangle(cornerRadius: 6).fill(hovering && !selected ? Color.primary.opacity(0.05) : .clear))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: selected ? 2 : 0))
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.accentColor.opacity(0.10) : hovering ? Color.primary.opacity(0.04) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: selected ? 1.5 : 0))
             .contentShape(Rectangle())
             .onTapGesture { selection = block.id }
             .onHover { hovering = $0 }
@@ -194,28 +236,36 @@ private struct DropGap: View {
 
 // MARK: The right side
 
-/// Every kind of block as a small tile: drag it into a surface, or click it to add it. What each
-/// one shows is in its tooltip.
+/// Every kind of block as a tile that shows the block itself, drawn from live data: drag it into
+/// place, or click it to add it. What each one shows is in its tooltip.
 private struct BlockPalette: View {
+    let content: MenuContent
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
 
-    private let kinds: [Block.Kind] = [.outlook, .pace, .perDay, .today, .used, .reset, .chance, .spend, .models, .days, .pastDays, .name, .pools, .gauge, .accounts]
+    private let kinds: [Block.Kind] = [.outlook, .pace, .perDay, .today, .used, .reset, .chance, .spend, .models, .days, .pastDays, .name, .gauge, .pools, .accounts]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("Blocks").font(.headline)
             Text("Drag a block into place, or click it to add it.")
-                .font(.callout)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 10)
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(kinds, id: \.self) { kind in
-                        PaletteItem(kind: kind, layout: $layout, selection: $selection)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(kinds.filter { !BlockView.takesRow($0) }, id: \.self) { kind in
+                        PaletteItem(kind: kind, content: content, layout: $layout, selection: $selection)
                     }
                 }
+                VStack(spacing: 10) {
+                    ForEach(kinds.filter(BlockView.takesRow), id: \.self) { kind in
+                        PaletteItem(kind: kind, content: content, layout: $layout, selection: $selection)
+                    }
+                }
+                .padding(.top, 10)
             }
+            .scrollIndicators(.never)
         }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -224,12 +274,14 @@ private struct BlockPalette: View {
 
 private struct PaletteItem: View {
     let kind: Block.Kind
+    let content: MenuContent
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
     @State private var hovering = false
 
     var body: some View {
         let info = BlockInfo.of(kind)
+        let sample = Block(id: "palette-\(kind.rawValue)", kind: kind, width: .regular)
         Menu {
             ForEach(Surface.allCases.filter { $0.kinds.contains(kind) }, id: \.self) { surface in
                 Button("Add to \(surface.title.lowercased())") {
@@ -237,24 +289,32 @@ private struct PaletteItem: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: info.symbol)
-                    .frame(width: 18)
-                    .foregroundStyle(Palette.used)
-                Text(info.title).lineLimit(1)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(info.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Group {
+                    if BlockView.shows(sample, content) {
+                        BlockView(block: sample, content: content)
+                            .environment(\.blockTitleHidden, true)
+                    } else {
+                        Image(systemName: info.symbol).font(.title3).foregroundStyle(Palette.used)
+                    }
+                }
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: BlockView.takesRow(kind) ? 64 : 58, alignment: .topLeading)
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             }
+            .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.08 : 0.04)))
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(hovering ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.08)))
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .onHover { hovering = $0 }
-        .help(info.summary)
+        .help("\(info.title): \(info.summary)")
         .draggable(DragItem.kind(kind).text) {
             Label(info.title, systemImage: info.symbol)
                 .padding(6)
@@ -264,59 +324,69 @@ private struct PaletteItem: View {
     }
 }
 
-/// The selected block's settings: which pool it is about and how wide it is.
+/// The selected block's settings: how it looks now, which pool it is about, and how wide it is.
 private struct BlockInspector: View {
     let block: Block
     let surface: Surface
-    let pools: [Pool]
+    let content: MenuContent
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
 
     var body: some View {
         let info = BlockInfo.of(block.kind)
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label(info.title, systemImage: info.symbol).font(.headline)
+                Text(info.title).font(.headline)
                 Spacer()
                 Button("Done") { selection = nil }
                     .keyboardShortcut(.defaultAction)
             }
-            Text(info.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
 
-            if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Pool").font(.subheadline.weight(.medium))
+            Form {
+                Section {
+                    Group {
+                        if surface == .menuBar {
+                            MenuBarItem(block: block, content: content)
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                        } else if BlockView.shows(block, content) {
+                            BlockView(block: block, content: content)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .padding(.vertical, 4)
+                } footer: {
+                    Text(info.summary)
+                }
+
+                if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
                     Picker("Pool", selection: binding(\.subject)) {
                         Text("Pool in use").tag(Block.Subject.inUse)
-                        ForEach(pools) { pool in
+                        ForEach(content.pools) { pool in
                             Text(pool.name).tag(Block.Subject.pool(pool.id))
                         }
                     }
-                    .labelsHidden()
                 }
-            }
-            if info.hasWidths {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Width").font(.subheadline.weight(.medium))
+                if info.hasWidths {
                     Picker("Width", selection: binding(\.width)) {
                         ForEach(Block.Width.allCases, id: \.self) { width in
                             Text(width.title).tag(width)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .labelsHidden()
+                }
+                Section {
+                    Button("Remove from \(surface.title.lowercased())", role: .destructive) {
+                        layout.remove(block.id)
+                        selection = nil
+                    }
                 }
             }
-
-            Spacer()
-            Button(role: .destructive) {
-                layout.remove(block.id)
-                selection = nil
-            } label: {
-                Label("Remove from \(surface.title.lowercased())", systemImage: "trash")
-            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
         }
-        .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 

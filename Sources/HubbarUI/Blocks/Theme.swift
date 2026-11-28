@@ -1,4 +1,5 @@
 import AppKit
+import Charts
 import SwiftUI
 
 /// hubbar's few colors, each with one meaning, tuned for light and dark.
@@ -21,6 +22,10 @@ enum Palette {
         adaptive(light: (0.45, 0.49, 0.55), dark: (0.62, 0.66, 0.72)),
     ]
 
+    static func series(_ index: Int) -> Color {
+        series[min(index, series.count - 1)]
+    }
+
     private static func adaptive(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
@@ -29,32 +34,55 @@ enum Palette {
     }
 }
 
-/// The line on top of most blocks: a quiet title on the left, the value on the right, and an
-/// explanation as a tooltip on the whole line.
-struct BlockHeader: View {
-    let title: String
-    let value: Text?
-    var detail: Text?
-    var color: Color = .primary
-    var help: String
+extension Reading.Tone {
+    /// The color of the number itself.
+    var text: Color {
+        switch self {
+        case .plain: .primary
+        case .quiet: .secondary
+        case .tight: Palette.tight
+        case .out: Palette.out
+        }
+    }
+
+    /// The color of a fill that goes with the number: the used color while all is well.
+    var fill: Color {
+        switch self {
+        case .plain, .quiet: Palette.used
+        case .tight: Palette.tight
+        case .out: Palette.out
+        }
+    }
+}
+
+/// A thin capsule filled from the left, with an optional tick for where usual days would be.
+struct Meter: View {
+    /// From 0 to 1.
+    let value: Double
+    var tick: Double?
+    var color: Color = Palette.used
+    var height: CGFloat = 6
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            if let detail {
-                detail.font(.callout).foregroundStyle(.secondary)
-            }
-            if let value {
-                value.font(.callout.weight(.semibold)).foregroundStyle(color)
-                    .contentTransition(.numericText())
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.track)
+                Capsule().fill(color)
+                    .frame(width: value > 0 ? max(height, width * Self.clamp(value)) : 0)
+                if let tick {
+                    Capsule().fill(Color.primary.opacity(0.75))
+                        .frame(width: 2, height: height + 6)
+                        .offset(x: width * Self.clamp(tick) - 1)
+                }
             }
         }
-        .fontDesign(.rounded)
-        .monospacedDigit()
-        .contentShape(Rectangle())
-        .help(help)
+        .frame(height: height)
+        .padding(.vertical, tick == nil ? 0 : 3)
+        .smoothly(value: [value, tick ?? -1])
     }
+
+    static func clamp(_ value: Double) -> Double { min(max(value, 0), 1) }
 }
 
 /// A capsule bar made of segments laid end to end, each a share of 100.
@@ -66,7 +94,7 @@ struct SegmentBar: View {
     }
 
     let segments: [Segment]
-    var height: CGFloat = 8
+    var height: CGFloat = 6
 
     var body: some View {
         GeometryReader { geometry in
@@ -82,6 +110,49 @@ struct SegmentBar: View {
         }
         .frame(height: height)
         .smoothly(value: segments.map(\.value))
+    }
+}
+
+/// A small line of values with a soft gradient beneath it.
+struct Sparkline: View {
+    let values: [Double]
+    var color: Color = Palette.used
+    var line: CGFloat = 1.5
+
+    var body: some View {
+        Chart(Array(values.enumerated()), id: \.offset) { index, value in
+            AreaMark(x: .value("Day", index), y: .value("Value", value))
+                .foregroundStyle(LinearGradient(colors: [color.opacity(0.32), color.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .interpolationMethod(.monotone)
+            LineMark(x: .value("Day", index), y: .value("Value", value))
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: line, lineCap: .round))
+                .interpolationMethod(.monotone)
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartLegend(.hidden)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A small ring that fills clockwise from the top.
+struct Ring: View {
+    let value: Double
+    var color: Color = Palette.used
+    var size: CGFloat = 14
+    var line: CGFloat = 2.5
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Palette.track, lineWidth: line)
+            Circle().trim(from: 0, to: Meter.clamp(value))
+                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .padding(line / 2)
+        .smoothly(value: value)
     }
 }
 
@@ -101,25 +172,6 @@ private struct Smoothly<Value: Equatable>: ViewModifier {
     }
 }
 
-/// A small ring that fills clockwise from the top.
-struct Ring: View {
-    let value: Double
-    var color: Color = Palette.used
-    var size: CGFloat = 16
-    var line: CGFloat = 3
-
-    var body: some View {
-        ZStack {
-            Circle().stroke(Palette.track, lineWidth: line)
-            Circle().trim(from: 0, to: min(max(value, 0), 1))
-                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: size, height: size)
-        .smoothly(value: value)
-    }
-}
-
 /// A row that lights up under the pointer, so it reads as something to point at.
 struct HoverHighlight: ViewModifier {
     @State private var hovering = false
@@ -128,11 +180,28 @@ struct HoverHighlight: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(hovering ? 0.06 : 0)))
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.06 : 0)))
             .padding(.horizontal, -8)
             .onHover { inside in
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovering = inside }
             }
     }
+}
+
+/// The small grey label over a list, like "Pools".
+struct ListTitle: View {
+    let text: String
+    @Environment(\.blockTitleHidden) private var hidden
+
+    var body: some View {
+        if !hidden {
+            Text(text).font(.caption).foregroundStyle(.secondary).padding(.bottom, 2)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Set where something else already names the block, like a palette tile.
+    @Entry var blockTitleHidden = false
 }

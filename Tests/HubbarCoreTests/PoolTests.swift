@@ -44,4 +44,13 @@ struct PoolTests {
         #expect(config.pools == [Config.Pool(id: "main", name: "Main", accounts: ["a"], overflow: "spare", localLogs: true)])
         #expect(config.accounts?["b"]?.usedOutsideHub == true)
     }
+
+    @Test func shortNamesComeFromTheConfigOrTheInitials() {
+        let pools = Pool.resolve([
+            Config.Pool(id: "spare", name: "Claude spare", accounts: ["a"]),
+            Config.Pool(id: "named", name: "Main", short: "Mainly", accounts: ["b"]),
+        ], accounts: [account("a"), account("b")])
+        #expect(pools.map(\.short) == ["CS", "Mai"])
+        #expect(Pool.initials("codex-c") == "CC")
+    }
 }

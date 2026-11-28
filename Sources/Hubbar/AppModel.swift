@@ -25,6 +25,7 @@ final class AppModel {
     /// The layout as the file holds it, so loading it does not write it back.
     private var savedLayout = Layout.standard
     private(set) var layoutProblem: String?
+    private(set) var poolProblem: String?
     private var poolConfig: [Config.Pool] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
     private var outlookAt: Date?
@@ -82,6 +83,27 @@ final class AppModel {
             layoutProblem = nil
         } catch {
             layoutProblem = "Could not save the layout: \(error.localizedDescription)"
+        }
+    }
+
+    /// Gives a pool a new name and short name. A pool hubbar made for a lone account is written
+    /// to the config as a pool of that one account, so it keeps its name.
+    func rename(_ pool: Pool, name: String, short: String) {
+        do {
+            var config = try configStore.load()
+            var pools = config.pools ?? []
+            if let index = pools.firstIndex(where: { $0.id == pool.id }) {
+                pools[index].name = name
+                pools[index].short = short.isEmpty ? nil : short
+            } else {
+                pools.append(Config.Pool(id: pool.id, name: name, short: short.isEmpty ? nil : short, accounts: pool.accounts.map(\.rawValue)))
+            }
+            config.pools = pools
+            try configStore.save(config)
+            poolConfig = pools
+            poolProblem = nil
+        } catch {
+            poolProblem = "Could not save the pool's name: \(error.localizedDescription)"
         }
     }
 

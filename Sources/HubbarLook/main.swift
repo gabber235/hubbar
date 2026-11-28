@@ -11,7 +11,8 @@ import SwiftUI
 let output = URL(filePath: CommandLine.arguments.dropFirst().first ?? "stills", directoryHint: .isDirectory)
 let utc = TimeZone(identifier: "UTC")!
 NSTimeZone.default = utc
-let locale = Locale(identifier: "en_US")
+// English words with a 24 hour clock, so the stills show times the way most of the world reads them.
+let locale = Locale(identifier: "en_GB")
 var calendar = Calendar(identifier: .gregorian)
 calendar.timeZone = utc
 calendar.locale = locale
@@ -72,8 +73,8 @@ let stats = [
         usualToday: 2, todayHours: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.6], usualHours: usualDay.map { $0 / 10 }
     ),
 ]
-let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats)
-let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now)
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
+let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.
 @MainActor
@@ -126,8 +127,12 @@ MainActor.assumeIsolated {
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
             for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {
-                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 980, height: 820), appearance: appearance, to: folder.appending(path: "\(name).png"))
+                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 1000, height: 860), appearance: appearance, to: folder.appending(path: "\(name).png"))
             }
+            // The pools' names, with one given a short name of its own.
+            var named = pools
+            named[1].short = "S"
+            try still(PoolNamesEditor(pools: named) { _, _, _ in }.frame(width: 440, height: 300), appearance: appearance, to: folder.appending(path: "pool-names.png"))
             // A pool that runs out, as the headline.
             var runningOut = live
             runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]

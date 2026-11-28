@@ -2,50 +2,58 @@ import Charts
 import HubbarCore
 import SwiftUI
 
-/// What each of the last days used, today last and solid, with the usual day as a dashed line.
-/// Pointing at a day puts its value in the header. A share of the pool once that is known,
-/// dollars at list price before. Compact shows only the average; regular a week; wide two.
+/// What each of the last days used, today last and solid, with the average day as a dashed line.
+/// Pointing at a day puts its value in the header. A share of the pool once that is known, dollars
+/// at list price before. Wide shows two weeks, narrower one.
 struct PastDaysBlock: View {
     let block: Block
     let content: MenuContent
     @State private var selected: Date?
 
     var body: some View {
-        if let pool = content.pool(block.subject), let stats = content.stats[pool.id], !stats.pastDays.isEmpty {
+        if let pool = content.pool(block.subject), let stats = content.stats[pool.id], let reading = Self.reading(pool, content, days: block.width == .wide ? 14 : 7) {
             let days = Array(stats.pastDays.suffix(block.width == .wide ? 14 : 7))
             let amounts = days.map { stats.percent($0.dollars) ?? $0.dollars }
-            let average = amounts.dropLast().reduce(0, +) / Double(max(1, amounts.count - 1))
+            let average = Self.average(amounts)
             let picked = selected.flatMap { day in days.firstIndex { Calendar.current.isDate($0.start, inSameDayAs: day) } }
-            VStack(alignment: .leading, spacing: 6) {
-                BlockHeader(
-                    title: picked.map { days[$0].start.formatted(.dateTime.weekday(.wide).day()) } ?? "Past \(days.count) days",
-                    value: Text(verbatim: Self.label(picked.map { amounts[$0] } ?? average, stats) + (picked == nil ? " a day" : "")),
-                    help: "What each day used, today last. The dashed line is the average day. Point at a day to read it."
-                )
-                if block.width != .compact {
-                    Chart {
-                        ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
-                            BarMark(x: .value("Day", day.start, unit: .day), y: .value("Used", amounts[index]))
-                                .foregroundStyle(index == days.count - 1 || index == picked ? Palette.used : Palette.used.opacity(0.4))
-                                .clipShape(RoundedRectangle(cornerRadius: 2))
-                        }
-                        RuleMark(y: .value("Average", average))
-                            .foregroundStyle(Color.primary.opacity(0.4))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            let shown = picked.map { index in
+                Reading(title: days[index].start.formatted(Date.FormatStyle(locale: content.locale, timeZone: content.timeZone).weekday(.wide)), value: Self.label(amounts[index], stats), caption: reading.caption, help: reading.help)
+            } ?? reading
+            StatView(reading: shown, width: block.width) {
+                Chart {
+                    ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
+                        BarMark(x: .value("Day", day.start, unit: .day), y: .value("Used", amounts[index]))
+                            .foregroundStyle(index == days.count - 1 || index == picked ? Palette.used : Palette.usual)
+                            .clipShape(RoundedRectangle(cornerRadius: 2))
                     }
-                    .chartXSelection(value: $selected)
-                    .chartXAxis {
-                        AxisMarks(values: .stride(by: .day)) { _ in
-                            AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
-                        }
-                    }
-                    .chartYAxis(.hidden)
-                    .frame(height: block.width == .wide ? 70 : 54)
-                    .smoothly(value: amounts)
-                    .accessibilityLabel("Past \(days.count) days, \(Self.label(average, stats)) a day on average")
+                    RuleMark(y: .value("Average", average))
+                        .foregroundStyle(Color.primary.opacity(0.3))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
+                .chartXSelection(value: $selected)
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(height: block.width == .wide ? 44 : 28)
+                .smoothly(value: amounts)
             }
         }
+    }
+
+    @MainActor
+    static func reading(_ pool: Pool, _ content: MenuContent, days count: Int = 7) -> Reading? {
+        guard let stats = content.stats[pool.id], !stats.pastDays.isEmpty else { return nil }
+        let days = Array(stats.pastDays.suffix(count))
+        let amounts = days.map { stats.percent($0.dollars) ?? $0.dollars }
+        return Reading(
+            title: "Past \(days.count) days", value: label(average(amounts), stats), unit: "a day",
+            caption: amounts.last.map { "today \(label($0, stats))" },
+            help: "What each day used, today last. The dashed line is the average day. Point at a day to read it."
+        )
+    }
+
+    /// The average of the whole days, leaving out today.
+    private static func average(_ amounts: [Double]) -> Double {
+        amounts.dropLast().reduce(0, +) / Double(max(1, amounts.count - 1))
     }
 
     private static func label(_ value: Double, _ stats: PoolStats) -> String {

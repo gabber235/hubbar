@@ -12,13 +12,9 @@ public struct HoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(content.layout.hover) { block in
-                BlockView(block: block.about(.pool(pool.id)), content: content)
-            }
-        }
-        .padding(14)
-        .frame(width: 260)
+        BlockStack(blocks: content.layout.hover.map { $0.about(.pool(pool.id)) }, content: content)
+            .padding(18)
+            .frame(width: 300)
     }
 }
 
