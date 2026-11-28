@@ -279,10 +279,22 @@ slices:
       layout.json and redraws the real menu. Drag and drop itself was
       checked by pictures and the editing tests, not by driving the window.
   - id: hover-and-stats
-    tests: []
-    status: todo
+    tests: [OutlookTests, StatBlockTests, ListPriceTests]
+    status: done
+    taught: >
+      Hovering a pool row (or an account row, which opens its pool) opens a
+      pop-up beside the menu drawn from the hover blocks, about that pool.
+      Eight stat blocks: pace (used against what usual days would have used
+      by now, from the pool's own typical days plus unseen use), per day,
+      today, past days, spend, models, run out chance, reset. Stats exist
+      for every pool once Usage Keeper has synced and read in list price
+      dollars until a percent is learned. Live on 2026-11-28: Claude window
+      $279, today $275 against a usual $262 by now, pace 16% usual by now;
+      the overflow pool and Codex still learning. The pop-up itself was
+      checked by pictures, not by hovering in the running app (no GUI
+      driver on the machine).
   - id: release
     tests: []
     status: todo
 
-next: Build the hover and stats slice (hover pop-ups per pool from the hover blocks, more statistic kinds).
+next: Build the release slice (CI release, Nix package pin, layout and config in the dotfiles).

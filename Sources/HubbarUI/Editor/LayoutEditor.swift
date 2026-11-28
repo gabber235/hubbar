@@ -198,7 +198,7 @@ private struct Palette: View {
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
 
-    private let kinds: [Block.Kind] = [.outlook, .used, .name, .days, .pools, .gauge, .accounts]
+    private let kinds: [Block.Kind] = [.outlook, .pace, .perDay, .today, .used, .reset, .chance, .spend, .models, .days, .pastDays, .name, .pools, .gauge, .accounts]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

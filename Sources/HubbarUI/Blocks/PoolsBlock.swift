@@ -32,6 +32,7 @@ struct PoolsBlock: View {
                     }
                     .frame(height: 6)
                 }
+                .hoverPopUp(for: pool, content: content)
             }
         }
     }

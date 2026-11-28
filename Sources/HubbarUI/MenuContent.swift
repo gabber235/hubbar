@@ -23,10 +23,13 @@ public struct MenuContent: Sendable {
     public var pools: [Pool]
     /// By pool id; a pool is missing while hubbar is still learning it.
     public var outlooks: [String: PoolOutlook]
+    /// By pool id; a pool is missing until the history has synced.
+    public var stats: [String: PoolStats]
     public var layout: Layout
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], layout: Layout = .standard) {
+    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], stats: [String: PoolStats] = [:], layout: Layout = .standard) {
         self.layout = layout
+        self.stats = stats
         self.pools = pools
         self.outlooks = outlooks
         self.connection = connection
@@ -55,6 +58,13 @@ public struct MenuContent: Sendable {
     public func used(_ pool: Pool) -> Double? {
         let used = pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.usedPercent }
         return used.isEmpty ? nil : used.reduce(0, +) / Double(used.count)
+    }
+
+    /// The share of the pool a day can take from now on and still use up the room by the reset;
+    /// with less than a day to go, all the room left.
+    public func perDay(_ pool: Pool) -> Double? {
+        guard let used = used(pool), let reset = resetsAt(pool) else { return nil }
+        return max(0, 100 - used) / max(1, reset.timeIntervalSince(now) / 86_400)
     }
 
     /// When the pool's windows reset: the earliest member reset.

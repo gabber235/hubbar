@@ -15,7 +15,8 @@ public struct Layout: Codable, Equatable, Sendable {
     }
 
     /// What hubbar shows before anyone changes it: the pool in use with its use and outlook in the
-    /// menu bar; the verdict, the days ahead, every pool, and the accounts in the menu.
+    /// menu bar; the verdict, the days ahead, every pool, and the accounts in the menu; and over a
+    /// pool, how its use compares with usual and where it went.
     public static let standard = Layout(
         menuBar: [
             Block(id: "bar-name", kind: .name, subject: .inUse, width: .regular),
@@ -29,8 +30,14 @@ public struct Layout: Codable, Equatable, Sendable {
             Block(id: "menu-accounts", kind: .accounts),
         ],
         hover: [
-            Block(id: "hover-outlook", kind: .outlook, subject: .inUse, width: .regular),
-            Block(id: "hover-days", kind: .days, subject: .inUse),
+            Block(id: "hover-name", kind: .name, subject: .inUse, width: .wide),
+            Block(id: "hover-pace", kind: .pace, subject: .inUse, width: .regular),
+            Block(id: "hover-per-day", kind: .perDay, subject: .inUse, width: .regular),
+            Block(id: "hover-today", kind: .today, subject: .inUse, width: .regular),
+            Block(id: "hover-reset", kind: .reset, subject: .inUse, width: .regular),
+            Block(id: "hover-past-days", kind: .pastDays, subject: .inUse, width: .regular),
+            Block(id: "hover-spend", kind: .spend, subject: .inUse, width: .regular),
+            Block(id: "hover-models", kind: .models, subject: .inUse, width: .compact),
         ]
     )
 }
@@ -86,6 +93,22 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
         public static let accounts = Kind(rawValue: "accounts")
         /// A gauge whose color says how the outlook looks.
         public static let gauge = Kind(rawValue: "gauge")
+        /// How much of the window is used against what usual days would have used by now.
+        public static let pace = Kind(rawValue: "pace")
+        /// How much a day can take from now and still use the room up by the reset.
+        public static let perDay = Kind(rawValue: "perDay")
+        /// Today's use so far against what a usual day has used by now.
+        public static let today = Kind(rawValue: "today")
+        /// What each of the last two weeks' days used.
+        public static let pastDays = Kind(rawValue: "pastDays")
+        /// What this window's use would cost at list prices.
+        public static let spend = Kind(rawValue: "spend")
+        /// Which models this window's use went to.
+        public static let models = Kind(rawValue: "models")
+        /// The chance the pool runs out before it resets.
+        public static let chance = Kind(rawValue: "chance")
+        /// When the pool's room comes back.
+        public static let reset = Kind(rawValue: "reset")
     }
 
     /// Which pool a block is about.
