@@ -146,6 +146,14 @@ decided:
       Sign with the developer's unpaid Apple developer account (personal team,
       Apple Development certificate). No Developer ID or notarization.
     why: a stable signing identity keeps Keychain access across updates; Nix downloads skip Gatekeeper
+  - id: release-scope
+    what: >
+      GitHub releases through Fearlezz, secrets from 1Password, the release and actions
+      workflows, showcase stills in the README. Scheduled checks: "maybe not".
+  - id: apple-versions-in-fearlezz
+    what: >
+      Teach Fearlezz to release this type of project properly, not with a version.txt,
+      "which I don't think is appropriate in general". Done in a Fearlezz worktree on annex.
   - id: weekly-first
     what: >
       Focus on the weekly window. The five hour window I almost never hit and
@@ -311,6 +319,19 @@ slices:
       verdict sentence was rejected: keep the useful data, draw it well.
   - id: release
     tests: []
-    status: todo
+    status: figuring-out
+    plan: >
+      release-please keeps a release PR (version and changelog from feat:/fix: titles);
+      Fearlezz proves it with a release dry run; merging tags it; CI builds, signs and zips
+      the app and `fearlezz run --release` uploads it to the GitHub release; the dotfiles
+      pin the latest release and start it at login with a launchd agent.
+    pieces: >
+      version source; package-app task; signing certificate in 1Password through SecretSpec
+      and a CI service account; [release.github]; commits and actions pieces; release.yml;
+      README with showcase stills; dotfiles package and launch agent.
+    open: >
+      Fearlezz reads versions only from Cargo.toml, package.json or pubspec.yaml; a Fearlezz
+      thread on annex works out Apple app versions. Release PRs opened with GITHUB_TOKEN
+      start no workflows, so release-please needs its own token.
 
 next: Build the release slice (CI release, Nix package pin, layout and config in the dotfiles).

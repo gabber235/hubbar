@@ -8,6 +8,8 @@
     pkgs.gitleaks
     # Fearlezz reads the stills and films with it to compare them with the base.
     pkgs.ffmpeg
+    # Fearlezz's actions check audits the GitHub workflows with it.
+    pkgs.zizmor
   ];
 
   # Xcode builds everything: its SDK, compiler and linker. Nix's default stdenv would win on
@@ -41,6 +43,20 @@
         codesign --force --sign - "$app"
       fi
       echo "$app"
+    '';
+
+    # Builds the app and zips it into dist/Hubbar-<version>.zip, the file a GitHub release
+    # carries. ditto keeps the bundle's signature and symlinks, which plain zip can break.
+    package-app.exec = ''
+      set -euo pipefail
+      cd "${config.devenv.root}"
+      app="$(build-app | tail -1)"
+      version="''${HUBBAR_VERSION:-0.0.0-dev}"
+      mkdir -p dist
+      zip="dist/Hubbar-$version.zip"
+      rm -f "$zip"
+      ditto -c -k --keepParent "$app" "$zip"
+      echo "$zip"
     '';
 
     # Builds the app and opens it, replacing a running copy.
