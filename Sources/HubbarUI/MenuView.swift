@@ -68,7 +68,7 @@ public struct MenuView: View {
         }
         .padding(.horizontal, 18)
         .padding(.top, 16)
-        .padding(.bottom, 10)
+        .padding(.bottom, 14)
         .frame(width: 320)
     }
 }
