@@ -109,14 +109,27 @@ struct Gallery<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
-            content
+        // Rows that size to their tallest tile, the way the menu's rows of blocks do, so the
+        // tiles side by side share one height.
+        Group(subviews: content) { tiles in
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(stride(from: 0, to: tiles.count, by: columns)), id: \.self) { start in
+                    let row = tiles[start ..< min(start + columns, tiles.count)]
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(row) { $0.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top) }
+                        ForEach(0 ..< columns - row.count, id: \.self) { _ in
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }
 
 /// One choice: its result drawn in a tile, its name under it. The chosen one carries the accent
-/// ring and a check.
+/// ring, and a check beside its name, where it covers nothing.
 struct ChoiceTile<Preview: View>: View {
     let label: String
     let selected: Bool
@@ -129,25 +142,24 @@ struct ChoiceTile<Preview: View>: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 preview
-                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .leading)
                     .padding(10)
                     .clipShape(shape)
                     .background(Color.primary.opacity(hovering ? 0.07 : 0.045), in: shape)
                     .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.14 : 0.06), lineWidth: selected ? 2 : 1))
-                    .overlay(alignment: .topTrailing) {
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.white, Color.accentColor)
-                                .padding(5)
-                                .transition(.scale.combined(with: .opacity))
-                        }
+                HStack(spacing: 4) {
+                    Text(label)
+                        .font(.caption.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .lineLimit(1)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white, Color.accentColor)
+                            .transition(.scale.combined(with: .opacity))
                     }
-                Text(label)
-                    .font(.caption.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? .primary : .secondary)
-                    .lineLimit(1)
-                    .padding(.leading, 2)
+                }
+                .padding(.leading, 2)
             }
             .contentShape(Rectangle())
         }

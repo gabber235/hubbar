@@ -640,8 +640,11 @@ private struct BlockInspector: View {
                 // goes with the shape.
                 if settings.contains(where: { $0.key == .number }) {
                     InspectorSection("Text") {
-                        Gallery(columns: 2) {
-                            ForEach(TextChoice.allCases, id: \.self) { text in
+                        // One per row: a number with its word needs the whole width. Without a
+                        // shape there is nothing to show alone.
+                        let shapeless = current.look(on: surface) == .none
+                        Gallery(columns: 1) {
+                            ForEach(TextChoice.allCases.filter { !(shapeless && $0 == .shape) }, id: \.self) { text in
                                 ChoiceTile(label: text.title, selected: TextChoice(current, surface) == text) {
                                     preview(with: [.number: text.number, .word: text.word])
                                 } action: {

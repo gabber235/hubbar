@@ -324,17 +324,18 @@ struct Speedometer: View {
         let line = max(2, width / 14)
         let angle = Angle.degrees(90 * min(max(gap, -1), 1))
         VStack(spacing: 2) {
+            // The half circle drawn whole inside its frame: the stroke and its round ends included.
             ZStack(alignment: .bottom) {
-                Circle().trim(from: 0.5, to: 1)
-                    .stroke(Palette.track, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                    .frame(width: width, height: width)
-                    .offset(y: width / 2)
+                Path { path in
+                    path.addArc(center: CGPoint(x: (width + line) / 2, y: width / 2 + line / 2), radius: width / 2, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                }
+                .stroke(Palette.track, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 Capsule().fill(color)
                     .frame(width: max(1.5, line * 0.7), height: width * 0.42)
                     .rotationEffect(angle, anchor: .bottom)
+                    .padding(.bottom, line / 2)
             }
-            .frame(width: width + line, height: width / 2 + line / 2, alignment: .bottom)
-            .clipped()
+            .frame(width: width + line, height: width / 2 + line)
             if labels {
                 HStack {
                     Text("slow")
@@ -351,7 +352,8 @@ struct Speedometer: View {
     }
 }
 
-/// The days left as equal columns of what each may use, with a dashed usual day across.
+/// One column per day left, each the room that day may use, filled as far as a usual day goes;
+/// a usual day that needs more than the room fills it in the warning color.
 struct Allowance: View {
     let days: Int
     let level: Double
@@ -359,22 +361,16 @@ struct Allowance: View {
     let color: Color
 
     var body: some View {
+        let share = usual.map { $0 / max(level, .leastNonzeroMagnitude) } ?? 0
         GeometryReader { geometry in
             let height = geometry.size.height
-            ZStack(alignment: .bottomLeading) {
-                HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(0 ..< max(1, min(days, 14)), id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 2).fill(color.opacity(0.8))
-                            .frame(height: max(1, height * Meter.clamp(level)))
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(0 ..< max(1, min(days, 14)), id: \.self) { _ in
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 2).fill(Palette.track)
+                        RoundedRectangle(cornerRadius: 2).fill(share > 1 ? Palette.out : color)
+                            .frame(height: share > 0 ? max(2, height * Meter.clamp(share)) : 0)
                     }
-                }
-                if let usual {
-                    Path { path in
-                        let y = height * (1 - Meter.clamp(usual))
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: geometry.size.width, y: y))
-                    }
-                    .stroke(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
             }
         }
@@ -451,6 +447,8 @@ struct Hours: View {
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(0 ..< 24, id: \.self) { hour in
                     ZStack(alignment: .bottom) {
+                        // Every hour keeps a sliver, so quiet night hours still mark the axis.
+                        RoundedRectangle(cornerRadius: 1).fill(Palette.track).frame(height: 2)
                         RoundedRectangle(cornerRadius: 1).fill(color.opacity(0.25))
                             .frame(height: geometry.size.height * (usual[safe: hour] ?? 0) / top)
                         RoundedRectangle(cornerRadius: 1).fill(color)
