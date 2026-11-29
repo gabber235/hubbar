@@ -18,9 +18,6 @@ enum UsedBlock {
         )
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Figure? {
-        content.used(pool).map { .share((down ? 100 - $0 : $0) / 100) }
-    }
 }
 
 /// How much of the window is used against what usual days would have used by now: the answer to
@@ -43,10 +40,6 @@ enum PaceBlock {
         )
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        guard let used = content.used(pool) else { return nil }
-        return .share(used / 100, tick: content.stats[pool.id]?.usualUsed.map { $0 / 100 }, color: (reading(pool, content)?.tone ?? .plain).fill)
-    }
 }
 
 /// How much a day can take from now on and still use the room up by the reset, against what a
@@ -70,12 +63,6 @@ enum PerDayBlock {
         return stats.percent(stats.usualHours.reduce(0, +))
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        guard let perDay = content.perDay(pool) else { return nil }
-        let usual = usualDay(pool, content)
-        let top = max(perDay, usual ?? 0, .leastNonzeroMagnitude) * 1.2
-        return .share(perDay / top, tick: usual.map { $0 / top }, color: (reading(pool, content)?.tone ?? .plain).fill)
-    }
 }
 
 /// What the pool's use in this window would cost at list prices, with the last two weeks as a
@@ -91,9 +78,6 @@ enum SpendBlock {
         )
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        content.stats[pool.id].map { .series($0.pastDays.map(\.dollars)) }
-    }
 }
 
 /// Which models this window's use went to: one bar split by model. Wide adds a legend.
@@ -110,19 +94,13 @@ enum ModelsBlock {
         )
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        shares(pool, content).map { shares in
-            .segments(shares.enumerated().map { index, share in .init(id: share.model, value: share.part, color: Palette.series(index)) })
-        }
-    }
-
     /// The figure in its look, with a legend of every model under it when asked.
     @ViewBuilder
-    static func graphic(_ pool: Pool, _ content: MenuContent, look: Look, legend: Bool) -> some View {
+    static func graphic(_ pool: Pool, _ content: MenuContent, figure: Figure?, legend: Bool) -> some View {
         let shares = shares(pool, content) ?? []
         VStack(alignment: .leading, spacing: 8) {
-            if let figure = figure(pool, content) {
-                FigureView(figure: figure, look: look)
+            if let figure {
+                FigureView(figure: figure)
             }
             if legend {
                 HStack(spacing: 12) {
@@ -163,10 +141,6 @@ enum ChanceBlock {
         return Reading(title: title, value: (chance * 100).percent, unit: down ? "likely" : nil, tone: OutlookBlock.tone(outlook), help: help)
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Figure? {
-        guard let outlook = content.outlooks[pool.id] else { return nil }
-        return .share(down ? 1 - outlook.runOutChance : outlook.runOutChance, color: OutlookBlock.tone(outlook).fill)
-    }
 }
 
 /// When the pool's room comes back. The bar shows how much of the window has passed.
@@ -180,7 +154,7 @@ enum ResetBlock {
         if down {
             return Reading(
                 title: "Resets in", value: countdown(reset.timeIntervalSince(content.now)),
-                caption: soon ? content.moment(reset) : "\(content.weekday(reset)) \(content.moment(reset))",
+                caption: content.moment(reset),
                 help: "How long until this pool's room comes back. The graph shows how much of the window is left."
             )
         }
@@ -190,10 +164,6 @@ enum ResetBlock {
             caption: soon ? reset.distance(from: content.now) : "\(content.moment(reset)), \(reset.distance(from: content.now))",
             help: "When this pool's room comes back. The graph shows how much of the window has passed."
         )
-    }
-
-    static func figure(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Figure? {
-        content.windowProgress(pool).map { .share(down ? 1 - $0 : $0, color: Color.secondary.opacity(0.6)) }
     }
 
     /// "4d 3h", "3h 20m", "20m": the time left in its two largest units.

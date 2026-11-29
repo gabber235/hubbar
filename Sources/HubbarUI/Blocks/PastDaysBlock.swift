@@ -22,9 +22,11 @@ struct PastDaysBlock: View {
                 Reading(title: days[index].start.formatted(Date.FormatStyle(locale: content.locale, timeZone: content.timeZone).weekday(.wide)), value: Self.label(amounts[index], stats), caption: reading.caption, help: reading.help)
             } ?? reading
             StatView(reading: shown, width: block.width) {
-                if look == .line {
-                    FigureView(figure: .series(amounts), look: .line, height: block.width == .wide ? 44 : 28)
-                } else if look == .columns {
+                if look != .columns {
+                    if let figure = BlockView.figure(block, content) {
+                        FigureView(figure: figure, height: block.width == .wide ? 44 : 28)
+                    }
+                } else {
                 Chart {
                     ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
                         BarMark(x: .value("Day", day.start, unit: .day), y: .value("Used", amounts[index]))
@@ -38,17 +40,11 @@ struct PastDaysBlock: View {
                 .chartXSelection(value: $selected)
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
-                .frame(height: block.width == .wide ? 44 : 28)
+                .frame(minHeight: block.width == .wide ? 44 : 28, idealHeight: block.width == .wide ? 44 : 28, maxHeight: .infinity)
                 .smoothly(value: amounts)
                 }
             }
         }
-    }
-
-    @MainActor
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        guard let stats = content.stats[pool.id], !stats.pastDays.isEmpty else { return nil }
-        return .series(stats.pastDays.suffix(7).map { stats.percent($0.dollars) ?? $0.dollars })
     }
 
     @MainActor

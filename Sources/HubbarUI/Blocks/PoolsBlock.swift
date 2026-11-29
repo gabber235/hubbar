@@ -32,6 +32,8 @@ private struct PoolRow: View {
             Spacer(minLength: 8)
             if look == .ring {
                 SegmentRing(segments: OutlookBlock.segments(pool, content), size: 12, line: 2.5)
+            } else if look == .cells {
+                Cells(value: (used ?? 0) / 100, color: OutlookBlock.tone(outlook).fill, count: 10, cell: CGSize(width: 4, height: 9))
             } else {
                 PoolMeter(pool: pool, content: content, height: 5).frame(width: 64)
             }

@@ -27,7 +27,7 @@ struct BlockView: View {
                 }
             }
         case .models:
-            stat { ModelsBlock.graphic($0, content, look: look, legend: block.isOn(.legend, on: .menu)) }
+            stat { ModelsBlock.graphic($0, content, figure: Self.figure(block, content), legend: block.isOn(.legend, on: .menu)) }
         default:
             stat { figure($0, look) }
         }
@@ -43,7 +43,7 @@ struct BlockView: View {
     @ViewBuilder
     private func figure(_ pool: Pool, _ look: Look) -> some View {
         if let figure = Self.figure(block, content) {
-            FigureView(figure: figure, look: look, height: block.width == .wide ? 40 : 28)
+            FigureView(figure: figure, height: block.width == .wide ? 40 : 28)
         }
     }
 
@@ -65,27 +65,6 @@ struct BlockView: View {
         case .reset: ResetBlock.reading(pool, content, down: down)
         case .days: DaysBlock.reading(pool, content)
         case .pastDays: PastDaysBlock.reading(pool, content, days: surface == .menuBar ? 7 : DaysBlock.count(block))
-        default: nil
-        }
-    }
-
-    /// What the block's graph shows, for any look to draw, counted the way it is set on `surface`.
-    @MainActor
-    static func figure(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Figure? {
-        guard let pool = content.pool(block.subject) else { return nil }
-        let down = block.countsDown(on: surface)
-        return switch block.kind {
-        case .outlook: OutlookBlock.figure(pool, content)
-        case .used: UsedBlock.figure(pool, content, down: down)
-        case .pace: PaceBlock.figure(pool, content)
-        case .perDay: PerDayBlock.figure(pool, content)
-        case .today: TodayBlock.figure(pool, content)
-        case .spend: SpendBlock.figure(pool, content)
-        case .models: ModelsBlock.figure(pool, content)
-        case .chance: ChanceBlock.figure(pool, content, down: down)
-        case .reset: ResetBlock.figure(pool, content, down: down)
-        case .days: DaysBlock.figure(pool, content)
-        case .pastDays: PastDaysBlock.figure(pool, content)
         default: nil
         }
     }
@@ -120,11 +99,15 @@ struct BlockStack: View {
                 if index > 0 {
                     Divider().padding(.vertical, 14)
                 }
+                // Blocks side by side share the tallest one's height; a graph that reads well
+                // taller grows into it, the others keep their size at the bottom.
                 HStack(alignment: .top, spacing: 20) {
                     ForEach(row) { block in
                         BlockView(block: block, content: content)
+                            .frame(maxHeight: .infinity, alignment: .top)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

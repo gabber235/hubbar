@@ -1,19 +1,54 @@
 import HubbarCore
 import SwiftUI
 
-/// The ways a block can draw its idea. Each kind offers the ones that fit its data.
+/// The ways a block can draw its idea. Each kind offers the ones that fit what its data means,
+/// and the menu bar only the small ones.
 enum Look: String, CaseIterable {
-    case none, bar, ring, dial, line, columns, symbol, dot, numbers
+    case none, bar, ring, dial, battery, cells, againstTime, forecast, timeline, aheadBehind, speedometer, arrow
+    case compare, daysLeft, line, hours, dots, timer, strip, columns, filling, heat, total, list, symbol, light, dot, numbers
+
+    /// The look's name in the editor; a few read better named for what they show in one kind.
+    func title(for kind: Block.Kind) -> String {
+        switch (self, kind) {
+        case (.bar, .outlook): "Zones bar"
+        case (.bar, .pace), (.bar, .perDay), (.bar, .today): "Bar + tick"
+        case (.bar, .models): "Stacked bar"
+        case (.ring, .models): "Donut"
+        case (.line, .today): "Day curve"
+        case (.line, .spend): "Daily line"
+        case (.dial, _): "Zone dial"
+        default: title
+        }
+    }
 
     var title: String {
         switch self {
         case .none: "None"
         case .bar: "Bar"
         case .ring: "Ring"
-        case .dial: "Dial"
+        case .dial: "Zone dial"
+        case .battery: "Battery"
+        case .cells: "Cells"
+        case .againstTime: "Against time"
+        case .forecast: "Forecast"
+        case .timeline: "Timeline"
+        case .aheadBehind: "Ahead or behind"
+        case .speedometer: "Speedometer"
+        case .arrow: "Arrow"
+        case .compare: "Can vs usual"
+        case .daysLeft: "Days left"
         case .line: "Line"
+        case .hours: "Hours"
+        case .dots: "1 in 10 dots"
+        case .timer: "Timer"
+        case .strip: "Week strip"
         case .columns: "Columns"
+        case .filling: "Filling up"
+        case .heat: "Heat strip"
+        case .total: "Running total"
+        case .list: "Ranked list"
         case .symbol: "Symbol"
+        case .light: "Traffic light"
         case .dot: "Dot"
         case .numbers: "Numbers"
         }
@@ -75,23 +110,23 @@ enum BlockSettings {
     private static func menu(_ kind: Block.Kind) -> [BlockSetting] {
         switch kind {
         case .name: [toggle(.reset, "Reset time") { $0.width == .wide }]
-        case .used: [count("Used", "Left", up: true), look([.bar, .ring, .dial, .none], .bar)]
-        case .outlook: [count("Used by reset", "Spare", up: false), look([.bar, .ring, .dial, .none]) { $0.width == .wide ? .none : .bar }]
-        case .pace: [look([.bar, .ring, .none], .bar)]
-        case .perDay: [look([.bar, .ring, .none], .bar)]
-        case .today: [look([.line, .bar, .ring, .none], .line)]
-        case .spend: [look([.line, .columns, .none], .line)]
-        case .models: [look([.bar, .ring, .none], .bar), toggle(.legend, "Legend") { $0.width == .wide }]
-        case .chance: [count("Runs out", "Lasts", up: true), look([.bar, .ring, .dial, .none], .bar)]
-        case .reset: [count("Time", "Countdown", up: true), look([.bar, .ring, .none], .bar)]
-        case .days: [look([.columns, .line, .none], .columns), days]
-        case .pastDays: [look([.columns, .line, .none], .columns), days]
-        case .gauge: [look([.symbol, .dial, .dot], .symbol)]
+        case .used: [count("Used", "Left", up: true), look(kind, [.bar, .ring, .battery, .cells, .againstTime, .none], .bar)]
+        case .outlook: [count("Used by reset", "Spare", up: false), look(kind, [.bar, .forecast, .timeline, .dial, .none]) { $0.width == .wide ? .none : .bar }]
+        case .pace: [look(kind, [.bar, .aheadBehind, .speedometer, .arrow, .none], .bar)]
+        case .perDay: [look(kind, [.bar, .compare, .daysLeft, .none], .bar)]
+        case .today: [look(kind, [.line, .hours, .bar, .none], .line)]
+        case .spend: [look(kind, [.line, .columns, .total, .none], .line)]
+        case .models: [look(kind, [.bar, .ring, .list, .none], .bar), toggle(.legend, "Legend") { $0.width == .wide }]
+        case .chance: [count("Runs out", "Lasts", up: true), look(kind, [.dots, .dial, .ring, .bar, .none], .bar)]
+        case .reset: [count("Time", "Countdown", up: true), look(kind, [.timer, .strip, .bar, .none], .bar)]
+        case .days: [look(kind, [.columns, .filling, .line, .none], .columns), days]
+        case .pastDays: [look(kind, [.columns, .heat, .line, .none], .columns), days]
+        case .gauge: [look(kind, [.symbol, .dial, .light, .dot], .symbol)]
         case .pools: [
-            look([.bar, .ring], .bar),
+            look(kind, [.bar, .ring, .cells], .bar),
             BlockSetting(key: .answer, title: "Shows", choices: [.init(value: "outlook", label: "Outlook"), .init(value: "used", label: "Used"), .init(value: "left", label: "Left")]) { _ in "outlook" },
         ]
-        case .accounts: [look([.ring, .bar, .numbers], .ring), toggle(.plan, "Plan") { _ in true }, toggle(.mark, "Provider mark") { _ in true }]
+        case .accounts: [look(kind, [.ring, .bar, .battery, .numbers], .ring), toggle(.plan, "Plan") { _ in true }, toggle(.mark, "Provider mark") { _ in true }]
         default: []
         }
     }
@@ -101,32 +136,35 @@ enum BlockSettings {
     private static func menuBar(_ kind: Block.Kind) -> [BlockSetting] {
         let text = [toggle(.number, "Number") { _ in true }, toggle(.word, "Word") { $0.width == .wide }]
         func shape(_ looks: [Look], _ fallback: Look) -> BlockSetting {
-            look([.none] + looks) { $0.width == .compact ? .none : fallback }
+            look(kind, [.none] + looks) { $0.width == .compact ? .none : fallback }
         }
         return switch kind {
         case .name: [BlockSetting(key: .name, title: "Name", choices: [.init(value: "short", label: "Short"), .init(value: "full", label: "Full")]) { $0.width == .compact ? "short" : "full" }]
-        case .gauge: [look([.symbol, .dial, .dot], .symbol)]
-        case .used: [count("Used", "Left", up: true), shape([.bar, .ring, .dial], .bar)] + text
-        case .outlook: [count("Used by reset", "Spare", up: false), shape([.bar, .ring, .dial], .bar)] + text
-        case .pace: [shape([.bar, .ring], .bar)] + text
-        case .perDay: [shape([.bar, .ring], .none)] + text
-        case .today: [shape([.bar, .ring], .bar)] + text
+        case .gauge: [look(kind, [.symbol, .dial, .light, .dot], .symbol)]
+        case .used: [count("Used", "Left", up: true), shape([.bar, .ring, .battery, .cells], .bar)] + text
+        case .outlook: [count("Used by reset", "Spare", up: false), shape([.bar, .dial], .bar)] + text
+        case .pace: [shape([.bar, .aheadBehind, .arrow], .bar)] + text
+        case .perDay: [shape([.bar], .none)] + text
+        case .today: [shape([.bar, .hours], .bar)] + text
         case .spend: [shape([.line, .columns], .line)] + text
         case .models: [shape([.bar, .ring], .bar)] + text
-        case .chance: [count("Runs out", "Lasts", up: true), shape([.ring, .bar, .dial], .ring)] + text
-        case .reset: [count("Time", "Countdown", up: true), shape([.ring, .bar], .ring)] + text
-        case .days, .pastDays: [shape([.columns, .line], .columns)] + text
+        case .chance: [count("Runs out", "Lasts", up: true), shape([.ring, .dial], .ring)] + text
+        case .reset: [count("Time", "Countdown", up: true), shape([.timer, .bar], .timer)] + text
+        case .days: [shape([.columns, .filling], .columns)] + text
+        case .pastDays: [shape([.columns, .heat, .line], .columns)] + text
         default: []
         }
     }
 
-    private static func look(_ looks: [Look], _ fallback: Look) -> BlockSetting {
-        look(looks) { _ in fallback }
+    private static func look(_ kind: Block.Kind, _ looks: [Look], _ fallback: Look) -> BlockSetting {
+        look(kind, looks) { _ in fallback }
     }
 
-    private static func look(_ looks: [Look], _ fallback: @escaping (Block) -> Look) -> BlockSetting {
-        BlockSetting(key: .look, title: "Look", choices: looks.map { .init(value: $0.rawValue, label: $0.title) }) { fallback($0).rawValue }
+    private static func look(_ kind: Block.Kind, _ looks: [Look], _ fallback: @escaping (Block) -> Look) -> BlockSetting {
+        BlockSetting(key: .look, title: "Look", choices: looks.map { .init(value: $0.rawValue, label: $0.title(for: kind)) }) { fallback($0).rawValue }
     }
+
+
 
     private static func count(_ up: String, _ down: String, up isUp: Bool) -> BlockSetting {
         BlockSetting(key: .count, title: "Counts", choices: [.init(value: "up", label: up), .init(value: "down", label: down)]) { _ in isUp ? "up" : "down" }

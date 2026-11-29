@@ -81,8 +81,10 @@ struct StatView<Graphic: View>: View {
             if let caption = reading.caption {
                 Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            graphic().padding(.top, 6)
+            Spacer(minLength: 6)
+            graphic()
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var compact: some View {

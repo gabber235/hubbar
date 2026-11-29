@@ -46,10 +46,6 @@ enum OutlookBlock {
         ]
     }
 
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        .segments(segments(pool, content))
-    }
-
     /// Plain when there is room, tight when running out is a real chance, out when it runs out.
     static func tone(_ outlook: PoolOutlook?) -> Reading.Tone {
         guard let outlook else { return .quiet }
@@ -68,14 +64,14 @@ enum OutlookBlock {
                 if block.width == .wide {
                     VStack(alignment: .leading, spacing: 10) {
                         headline(pool, reading, down: down)
-                        if let figure = OutlookBlock.figure(pool, content), look != .none {
-                            FigureView(figure: figure, look: look)
+                        if let figure = BlockView.figure(block, content), look != .none {
+                            FigureView(figure: figure, height: 40)
                         }
                     }
                 } else {
                     StatView(reading: reading, width: block.width) {
-                        if let figure = OutlookBlock.figure(pool, content) {
-                            FigureView(figure: figure, look: look)
+                        if let figure = BlockView.figure(block, content) {
+                            FigureView(figure: figure)
                         }
                     }
                 }

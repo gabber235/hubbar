@@ -78,6 +78,8 @@ struct WindowRing: View {
         Group {
             switch look {
             case .bar: Meter(value: window.usedPercent / 100, color: color, height: 5).frame(width: 28)
+            // A battery reads as what is left, so it holds the room still free.
+            case .battery: Battery(value: 1 - window.usedPercent / 100, color: color, size: CGSize(width: 22, height: 11))
             case .numbers:
                 Text(verbatim: window.usedPercent.percent)
                     .font(.caption)

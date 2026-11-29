@@ -15,9 +15,11 @@ struct DaysBlock: View {
             let wide = block.width == .wide
             let look = block.look(on: .menu)
             StatView(reading: reading, width: block.width) {
-                if look == .line {
-                    FigureView(figure: .series(days.map(\.usualPercent), color: Palette.usual), look: .line, height: wide ? 50 : 28)
-                } else if look == .columns {
+                if look != .columns {
+                    if let figure = BlockView.figure(block, content) {
+                        FigureView(figure: figure, height: wide ? 50 : 28)
+                    }
+                } else {
                 Chart {
                     ForEach(Array(days.enumerated()), id: \.element.start) { index, day in
                         if index == 0, calendar.isDate(day.start, inSameDayAs: content.now) {
@@ -38,7 +40,7 @@ struct DaysBlock: View {
                     }
                 }
                 .chartYAxis(.hidden)
-                .frame(height: wide ? 60 : 28)
+                .frame(minHeight: wide ? 60 : 28, idealHeight: wide ? 60 : 28, maxHeight: .infinity)
                 .smoothly(value: days.map(\.usualPercent))
                 }
             }
@@ -48,12 +50,6 @@ struct DaysBlock: View {
     /// How many days ahead the block shows.
     static func count(_ block: Block) -> Int {
         block.choice(.days, on: .menu).flatMap { Int($0) } ?? 7
-    }
-
-    @MainActor
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        guard let outlook = content.outlooks[pool.id], !outlook.days.isEmpty else { return nil }
-        return .series(outlook.days.prefix(7).map(\.usualPercent), color: Palette.usual)
     }
 
     @MainActor

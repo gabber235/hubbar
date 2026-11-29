@@ -80,12 +80,14 @@ struct MenuBarItem: View {
             case .name:
                 Text(block.choice(.name, on: .menuBar) == "short" ? pool.short : pool.name)
             case .gauge:
-                GaugeBlock.face(pool, content, look: block.look(on: .menuBar), small: true)
+                if let figure = BlockView.figure(block, content, on: .menuBar) {
+                    FigureView(figure: figure, small: true)
+                }
             default:
                 if let reading = BlockView.reading(block, content, on: .menuBar) {
                     HStack(spacing: 4) {
                         if let figure = BlockView.figure(block, content, on: .menuBar) {
-                            FigureView(figure: figure, look: block.look(on: .menuBar), small: true)
+                            FigureView(figure: figure, small: true)
                         }
                         if block.isOn(.number, on: .menuBar) {
                             Text(verbatim: reading.value + suffix(reading))

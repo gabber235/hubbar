@@ -32,7 +32,21 @@ struct BlockSettingsTests {
         let content = MenuContent(connection: .live, accounts: [], busy: nil, quotas: [AccountID(rawValue: "a"): [QuotaWindow(length: .weekly, usedPercent: 30, resetsAt: nil)]], now: .now, pools: [pool])
         #expect(UsedBlock.reading(pool, content)?.value == "30%")
         #expect(UsedBlock.reading(pool, content, down: true)?.value == "70%")
-        #expect(UsedBlock.figure(pool, content, down: true) == .share(0.7))
+        let left = Block(kind: .used, subject: .pool("p"), options: ["count": "down", "look": "battery"])
+        #expect(BlockView.figure(left, content) == .battery(0.7))
+    }
+
+    @Test func theMenuBarOffersOnlySmallLooks() {
+        let looks = { (surface: Surface) in
+            BlockSettings.of(.outlook, on: surface).first { $0.key == .look }?.choices.map(\.value) ?? []
+        }
+        #expect(looks(.menu).contains("forecast"))
+        #expect(!looks(.menuBar).contains("forecast"))
+        #expect(Block(kind: .outlook, options: ["look": "forecast"]).look(on: .menuBar) == .bar)
+    }
+
+    @Test func aLookTheKindNoLongerOffersFallsBack() {
+        #expect(Block(kind: .used, options: ["look": "dial"]).look(on: .menu) == .bar)
     }
 
     @Test func countdownsUseTheirTwoLargestUnits() {

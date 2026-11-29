@@ -19,14 +19,6 @@ enum TodayBlock {
         )
     }
 
-    /// Today against usual by now, as a share with a tick; the line look draws `Graph` instead.
-    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
-        guard let stats = content.stats[pool.id] else { return nil }
-        let usual = stats.usualToday
-        let top = max(stats.spentToday, usual ?? 0, 0.01) * 1.25
-        return .share(stats.spentToday / top, tick: usual.map { $0 / top }, color: (reading(pool, content)?.tone ?? .plain).fill)
-    }
-
     struct Graph: View {
         let pool: Pool
         let content: MenuContent
@@ -55,7 +47,7 @@ enum TodayBlock {
                 .chartXScale(domain: 0 ... 24)
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
-                .frame(height: wide ? 56 : 30)
+                .frame(minHeight: wide ? 56 : 30, idealHeight: wide ? 56 : 30, maxHeight: .infinity)
                 .smoothly(value: stats.todayHours)
                 .accessibilityHidden(true)
             }

@@ -78,6 +78,11 @@ let stats = [
 let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
 let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
+/// A block set to a look, for the looks stills.
+func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width: Block.Width = .regular) -> Block {
+    Block(id: id, kind: kind, width: width, options: options)
+}
+
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.
 @MainActor
 func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throws {
@@ -183,24 +188,42 @@ MainActor.assumeIsolated {
             // The menu bar looks: each shape, counting down, and a shape alone.
             var looks = live
             looks.layout.menuBar = [
-                Block(id: "ring-left", kind: .used, options: ["look": "ring", "count": "down", "word": "on"]),
-                Block(id: "dial", kind: .outlook, options: ["look": "dial"]),
-                Block(id: "countdown", kind: .reset, options: ["look": "none", "count": "down"]),
-                Block(id: "columns", kind: .pastDays, options: ["look": "columns", "number": "off"]),
-                Block(id: "dot", kind: .gauge, options: ["look": "dot"]),
+                looked("battery", .used, ["look": "battery", "count": "down"]),
+                looked("dial", .outlook, ["look": "dial"]),
+                looked("arrow", .pace, ["look": "arrow"]),
+                looked("timer", .reset, ["look": "timer", "count": "down"]),
+                looked("heat", .pastDays, ["look": "heat", "number": "off"]),
+                looked("light", .gauge, ["look": "light"]),
             ]
             try still(MenuBarLabel(content: looks).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-looks.png"))
-            // The same blocks in the menu, drawn in their other looks.
+            // Every block's other looks in the menu, two stills of them.
             looks.layout.menu = [
-                Block(id: "used-ring", kind: .used, options: ["look": "ring", "count": "down"]),
-                Block(id: "chance-dial", kind: .chance, options: ["look": "dial", "count": "down"]),
-                Block(id: "today-bar", kind: .today, options: ["look": "bar"]),
-                Block(id: "spend-columns", kind: .spend, options: ["look": "columns"]),
-                Block(id: "days-line", kind: .days, width: .wide, options: ["look": "line"]),
-                Block(id: "pools-ring", kind: .pools, options: ["look": "ring", "answer": "left"]),
-                Block(id: "accounts-bars", kind: .accounts, options: ["look": "bar", "mark": "off"]),
+                looked("used-battery", .used, ["look": "battery", "count": "down"]),
+                looked("used-cells", .used, ["look": "cells"]),
+                looked("forecast", .outlook, ["look": "forecast"], width: .wide),
+                looked("timeline", .outlook, ["look": "timeline"], width: .wide),
+                looked("ahead", .pace, ["look": "aheadBehind"]),
+                looked("speed", .pace, ["look": "speedometer"]),
+                looked("compare", .perDay, ["look": "compare"]),
+                looked("days-left", .perDay, ["look": "daysLeft"]),
+                looked("hours", .today, ["look": "hours"], width: .wide),
             ]
             try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks.png"))
+            looks.layout.menu = [
+                looked("dots", .chance, ["look": "dots"]),
+                looked("chance-dial", .chance, ["look": "dial"]),
+                looked("timer", .reset, ["look": "timer", "count": "down"]),
+                looked("strip", .reset, ["look": "strip"]),
+                looked("list", .models, ["look": "list"]),
+                looked("donut", .models, ["look": "ring"]),
+                looked("total", .spend, ["look": "total"]),
+                looked("gauge-light", .gauge, ["look": "light"]),
+                looked("filling", .days, ["look": "filling"], width: .wide),
+                looked("heat", .pastDays, ["look": "heat"], width: .wide),
+                Block(id: "pools-cells", kind: .pools, options: ["look": "cells", "answer": "used"]),
+                Block(id: "accounts-battery", kind: .accounts, options: ["look": "battery"]),
+            ]
+            try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks-more.png"))
             // The pop-up over each pool: one on track, one running out, one still learning.
             for pool in pools where pool.id != "d" {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))

@@ -83,6 +83,13 @@ public struct MenuContent: Sendable {
         return 1 - reset.timeIntervalSince(now) / Double(window.length.seconds)
     }
 
+    /// How long the pool's soonest resetting window lasts, from start to reset.
+    public func windowLength(_ pool: Pool) -> TimeInterval? {
+        pool.accounts.compactMap { quotas[$0].flatMap(mainWindow) }.filter { $0.resetsAt != nil }
+            .min { $0.resetsAt! < $1.resetsAt! }
+            .map { Double($0.length.seconds) }
+    }
+
     /// A moment as the clock shows it: "10:01" within a day of now, "Tue 10:01" further out.
     public func moment(_ date: Date) -> String {
         let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
