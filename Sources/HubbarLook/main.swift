@@ -27,6 +27,7 @@ let accounts = [
     Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex-c@example.com", status: .active, requestsServed: 2, recentRequests: [0, 0, 0, 0]),
     Account(id: AccountID(rawValue: "d"), provider: .codex, label: "codex-d@example.com", status: .active, requestsServed: 0, recentRequests: []),
 ]
+let plans: [AccountID: String] = [AccountID(rawValue: "b"): "Max 20x", AccountID(rawValue: "a"): "Max 5x", AccountID(rawValue: "c"): "Plus"]
 let quotas: [AccountID: [QuotaWindow]] = [
     AccountID(rawValue: "b"): [QuotaWindow(length: .weekly, usedPercent: 4, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660))],
     AccountID(rawValue: "a"): [
@@ -74,7 +75,7 @@ let stats = [
         usualToday: 2, todayHours: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.6], usualHours: usualDay.map { $0 / 10 }
     ),
 ]
-let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
 let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.

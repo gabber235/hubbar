@@ -1,8 +1,8 @@
 import HubbarCore
 import SwiftUI
 
-/// Every account on one line, busiest first: whether it is serving now, and a ring per quota
-/// window. Details sit in the tooltips; hovering opens the account's pool.
+/// Every account on one line, busiest first: whether it is serving now, whose it is and on which
+/// plan, and a ring per quota window. Hovering opens the account's pool.
 struct AccountsBlock: View {
     let content: MenuContent
 
@@ -29,8 +29,20 @@ struct AccountRow: View {
             Circle()
                 .fill(isBusy ? Palette.used : Color.secondary.opacity(0.35))
                 .frame(width: 6, height: 6)
-                .help(isBusy ? "Serving requests now" : "Idle")
+                .accessibilityLabel(isBusy ? "Serving requests now" : "Idle")
+            ProviderMark(provider: account.provider)
+                .foregroundStyle(.secondary)
             Text(account.shortName).lineLimit(1)
+            if let plan = content.plans[account.id] {
+                Text(verbatim: plan)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             if case let .unavailable(until) = account.status {
                 Text(verbatim: until.map { "back at \(content.moment($0))" } ?? "unavailable")
                     .font(.caption)

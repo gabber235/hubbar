@@ -38,18 +38,35 @@ public struct HubAPI: Sendable {
     /// Asks the hub to call the provider's usage endpoint with the account's own token, which never
     /// leaves the hub.
     public func usageRequest(_ probe: UsageProbe, account: AccountID) -> URLRequest {
+        apiCall(probe.url, header: probe.header, account: account)
+    }
+
+    public func decodeUsage(_ probe: UsageProbe, data: Data, response: HTTPURLResponse) throws(HubError) -> AccountUsage {
+        try probe.parse(apiCallBody(data, response: response))
+    }
+
+    /// Asks for the account's plan, when the probe's usage answer does not say it.
+    public func planRequest(_ probe: UsageProbe, account: AccountID) -> URLRequest? {
+        probe.planURL.map { apiCall($0, header: probe.header, account: account) }
+    }
+
+    public func decodePlan(_ probe: UsageProbe, data: Data, response: HTTPURLResponse) throws(HubError) -> String? {
+        try probe.parsePlan(apiCallBody(data, response: response))
+    }
+
+    private func apiCall(_ url: URL, header: [String: String], account: AccountID) -> URLRequest {
         var request = request("v0/management/api-call", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body = APICallWire(authIndex: account.rawValue, method: "GET", url: probe.url.absoluteString, header: probe.header)
+        let body = APICallWire(authIndex: account.rawValue, method: "GET", url: url.absoluteString, header: header)
         request.httpBody = try? JSONEncoder().encode(body)
         return request
     }
 
-    public func decodeUsage(_ probe: UsageProbe, data: Data, response: HTTPURLResponse) throws(HubError) -> [QuotaWindow] {
+    private func apiCallBody(_ data: Data, response: HTTPURLResponse) throws(HubError) -> Data {
         try check(response)
         let result: APICallResultWire = try decode(data)
         guard result.statusCode == 200 else { throw .upstream(status: result.statusCode) }
-        return try probe.parse(Data(result.body.utf8))
+        return Data(result.body.utf8)
     }
 
     // MARK: Plumbing

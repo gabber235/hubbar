@@ -34,14 +34,6 @@ private struct PoolRow: View {
         .font(.callout)
         .monospacedDigit()
         .modifier(HoverHighlight())
-        .help(help(outlook))
         .hoverPopUp(for: pool, content: content)
-    }
-
-    private func help(_ outlook: PoolOutlook?) -> String {
-        let used = (content.used(pool) ?? 0).percent
-        guard let outlook else { return "\(pool.name): \(used) used now. hubbar is still learning its usual days." }
-        let headed = outlook.runsOutAt != nil ? "usual days run it out before the reset" : "usual days take it to \((100 - outlook.spare).percent) by the reset"
-        return "\(pool.name): \(used) used now (solid); \(headed) (soft). Point here for more."
     }
 }

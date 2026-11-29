@@ -54,6 +54,12 @@ enum OutlookBlock {
             }
         }
 
+        private func headlineCaption(_ outlook: PoolOutlook?, _ reading: Reading) -> String {
+            guard let outlook else { return "learning your usual days" }
+            guard outlook.runsOutAt != nil else { return reading.caption ?? "" }
+            return "\((outlook.runOutChance * 100).percent) likely, if the rest goes like usual days"
+        }
+
         /// The menu's headline: the pool, the answer large, and how sure it is.
         private func headline(_ pool: Pool, _ reading: Reading) -> some SwiftUI.View {
             let outlook = content.outlooks[pool.id]
@@ -71,9 +77,8 @@ enum OutlookBlock {
                 .font(.system(size: 26, weight: .semibold, design: .rounded))
                 .foregroundStyle(reading.tone.text)
                 .contentTransition(.numericText())
-                if outlook?.runsOutAt == nil, let caption = outlook == nil ? "learning your usual days" : reading.caption {
-                    Text(verbatim: caption).font(.caption).foregroundStyle(.secondary)
-                }
+                // Always one caption line, so the menu below keeps its place when the answer changes.
+                Text(verbatim: headlineCaption(outlook, reading)).font(.caption).foregroundStyle(.secondary)
             }
             .monospacedDigit()
             .frame(maxWidth: .infinity, alignment: .leading)
