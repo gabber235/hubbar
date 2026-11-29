@@ -11,7 +11,7 @@ fearlezz = "0.5.3"
 # `safety` scans for leaked secrets with gitleaks. `commits` holds pull request titles to
 # Conventional Commits, which release-please makes versions and release notes from.
 # `actions` audits the GitHub workflows with zizmor.
-use = ["devenv", "safety", "commits", "actions"]
+use = ["devenv", "safety", "commits", "actions", "github"]
 
 no_proof = ["*.md", "docs/**"]
 
@@ -39,3 +39,11 @@ stills = "stills/**/*.png"
 run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
 films = "films/**/*.mp4"
+
+# The signed app, zipped, on the GitHub release of v{version}. release-please bumps the version
+# in Info.plist; its dry run builds the zip, so a release pull request proves it packages.
+# CI signs with the identity from secretspec.toml before `fearlezz run --release`.
+[release.github]
+version = "Resources/Info.plist"
+files = ["dist/Hubbar-*.zip"]
+dry = "package-app"

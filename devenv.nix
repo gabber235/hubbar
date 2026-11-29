@@ -36,8 +36,8 @@
       rm -rf "$app"
       mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
       cp "$bin/Hubbar" "$app/Contents/MacOS/Hubbar"
-      version="''${HUBBAR_VERSION:-0.0.0-dev}"
-      sed "s/__VERSION__/$version/g" Resources/Info.plist > "$app/Contents/Info.plist"
+      # Resources/Info.plist holds the version; release-please bumps it.
+      cp Resources/Info.plist "$app/Contents/Info.plist"
       identity="''${HUBBAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
       if [ -n "$identity" ]; then
         codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
@@ -76,7 +76,7 @@
         trap 'security delete-keychain "$keychain"' EXIT
       fi
       app="$(build-app | tail -1)"
-      version="''${HUBBAR_VERSION:-0.0.0-dev}"
+      version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
       mkdir -p dist
       zip="dist/Hubbar-$version.zip"
       rm -f "$zip"
