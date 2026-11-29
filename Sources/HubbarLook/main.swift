@@ -1,5 +1,6 @@
 // Draws hubbar's views from fixed sample data into PNG stills, so Fearlezz can compare how the
 // app looks between a change and its base. Usage: HubbarLook <output folder>
+// With `motion` first, it records videos instead; see Motion.swift.
 //
 // Everything that changes on its own is pinned: the clock, the time zone and the locale.
 
@@ -100,6 +101,61 @@ func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throw
     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try png.write(to: file)
+}
+
+/// The busy Claude pool partway through more use: used, spare at the reset, the chance it runs
+/// out, and the hours used since the sample's last one. A refresh in the app moves the same way.
+func later(used: Double, spare: Double, chance: Double, runsOut: Date? = nil, hours: [Double]) -> MenuContent {
+    let busy = AccountID(rawValue: "b")
+    let more = hours.reduce(0, +)
+    var content = live
+    content.quotas[busy] = [QuotaWindow(length: .weekly, usedPercent: used, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660))]
+    content.outlooks["claude"]?.spareAtReset = [busy: spare]
+    content.outlooks["claude"]?.runOutChance = chance
+    content.outlooks["claude"]?.runsOutAt = runsOut
+    content.outlooks["claude"]?.usedToday = 3 + more / 25.6
+    content.stats["claude"]?.todayHours += hours
+    content.stats["claude"]?.spentToday += more
+    content.stats["claude"]?.spent += more
+    if var days = content.stats["claude"]?.pastDays, let last = days.indices.last {
+        days[last].dollars += more
+        content.stats["claude"]?.pastDays = days
+    }
+    return content
+}
+
+if CommandLine.arguments.dropFirst().first == "motion" {
+    let folder = URL(filePath: CommandLine.arguments.dropFirst(2).first ?? "motion", directoryHint: .isDirectory)
+    // On track, then busier and busier until it runs out, then back as after a quiet spell.
+    let steps = [
+        live,
+        later(used: 9, spare: 30, chance: 0.14, hours: [5]),
+        later(used: 16, spare: 17, chance: 0.32, hours: [5, 9]),
+        later(used: 27, spare: 0, chance: 0.7, runsOut: now.addingTimeInterval(2 * 86_400 + 49_200), hours: [5, 9, 14]),
+        live,
+    ]
+    let scenes = [
+        Scene(name: "menu", steps: steps) { AnyView(MenuView(content: $0)) },
+        Scene(name: "hover", steps: steps) { AnyView(HoverView(content: $0, pool: pools[0])) },
+    ]
+    MainActor.assumeIsolated {
+        Task { @MainActor in
+            do {
+                try await record(scenes, to: folder) { view in
+                    AnyView(view
+                        .environment(\.locale, locale)
+                        .environment(\.timeZone, utc)
+                        .environment(\.calendar, calendar)
+                        .background(Color(nsColor: .windowBackgroundColor)))
+                }
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+        NSApplication.shared.run()
+    }
 }
 
 MainActor.assumeIsolated {

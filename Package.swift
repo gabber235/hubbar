@@ -18,7 +18,8 @@ let package = Package(
         .target(name: "HubbarUI", dependencies: ["HubbarCore"]),
         // The menu bar app.
         .executableTarget(name: "Hubbar", dependencies: ["HubbarCore", "HubbarUI"]),
-        // Draws the views from fixed sample data into PNG stills for Fearlezz to compare.
+        // Draws the views from fixed sample data into PNG stills for Fearlezz to compare, and with
+        // `motion` records short videos of them while the data changes.
         .executableTarget(name: "HubbarLook", dependencies: ["HubbarCore", "HubbarUI"]),
         .testTarget(
             name: "HubbarCoreTests",

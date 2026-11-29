@@ -6,6 +6,8 @@
     inputs.fearlezz.packages.${pkgs.stdenv.system}.default
     # Fearlezz's safety check scans each change with it, so the management key never lands here.
     pkgs.gitleaks
+    # Fearlezz reads the stills and films with it to compare them with the base.
+    pkgs.ffmpeg
   ];
 
   # Xcode builds everything: its SDK, compiler and linker. Nix's default stdenv would win on
