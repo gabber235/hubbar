@@ -15,20 +15,19 @@ public struct HubClient: Sendable {
         return try api.decodeAccounts(data, response: response)
     }
 
-    /// The account's quota windows, or none when hubbar cannot read this provider's quota. The plan
-    /// is looked up too unless `knownPlan` already holds it; failing to read it keeps the windows.
-    public func usage(for account: Account, knownPlan: String?) async throws -> AccountUsage {
+    /// The account's quota windows, or none when hubbar cannot read this provider's quota, with
+    /// the plan when the same answer says it.
+    public func usage(for account: Account) async throws -> AccountUsage {
         guard let probe = UsageProbe.for(account.provider) else { return AccountUsage(windows: []) }
         let (data, response) = try await send(api.usageRequest(probe, account: account.id))
-        var usage = try api.decodeUsage(probe, data: data, response: response)
-        if usage.plan == nil {
-            usage.plan = knownPlan
-        }
-        if usage.plan == nil, let request = api.planRequest(probe, account: account.id),
-           let (data, response) = try? await send(request) {
-            usage.plan = try? api.decodePlan(probe, data: data, response: response)
-        }
-        return usage
+        return try api.decodeUsage(probe, data: data, response: response)
+    }
+
+    /// The account's plan, for providers whose usage answer does not say it; nil for the others.
+    public func plan(for account: Account) async throws -> String? {
+        guard let probe = UsageProbe.for(account.provider), let request = api.planRequest(probe, account: account.id) else { return nil }
+        let (data, response) = try await send(request)
+        return try api.decodePlan(probe, data: data, response: response)
     }
 
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

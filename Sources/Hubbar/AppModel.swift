@@ -166,9 +166,14 @@ final class AppModel {
             if let fetched = quotaFetchedAt[account.id], now.timeIntervalSince(fetched) < interval { continue }
             quotaFetchedAt[account.id] = now
             // One provider failing must not hide the others; its last known windows stay shown.
-            if let usage = try? await client.usage(for: account, knownPlan: plans[account.id]) {
+            // The plan rarely changes: read once, apart from the windows, so a refused usage query
+            // does not hide it.
+            if plans[account.id] == nil, let plan = try? await client.plan(for: account) {
+                plans[account.id] = plan
+            }
+            if let usage = try? await client.usage(for: account) {
                 quotas[account.id] = usage.windows
-                plans[account.id] = usage.plan
+                if let plan = usage.plan { plans[account.id] = plan }
                 history?.record(usage.windows, account: account.id, at: now)
             } else if quotas[account.id] == nil, let stored = try? history?.store.lastKnownWindows(account: account.id, now: now), !stored.isEmpty {
                 // The provider refuses the query for now (often a rate limit); until it answers,
