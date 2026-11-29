@@ -190,17 +190,20 @@ struct Battery: View {
     var size = CGSize(width: 40, height: 18)
 
     var body: some View {
+        // The gap between case and charge matches the case's line, and the charge's corners
+        // follow the case's, so the two read as one shape at any size.
         let line = max(1, size.height / 12)
-        let gap = max(1, size.height / 9)
+        let gap = line
+        let radius = size.height * 0.28
         let nub = max(1.5, size.width / 16)
         let body = CGSize(width: size.width - nub - 1, height: size.height)
         let inner = CGSize(width: body.width - 2 * (line + gap), height: body.height - 2 * (line + gap))
         HStack(spacing: 1) {
-            RoundedRectangle(cornerRadius: size.height / 4)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(Color.secondary.opacity(0.7), lineWidth: line)
                 .frame(width: body.width, height: body.height)
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: max(1, size.height / 4 - line - gap))
+                    RoundedRectangle(cornerRadius: max(1, radius - line - gap), style: .continuous)
                         .fill(color)
                         .frame(width: max(0, inner.width * Meter.clamp(value)), height: inner.height)
                         .padding(.leading, line + gap)
