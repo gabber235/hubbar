@@ -231,8 +231,21 @@ MainActor.assumeIsolated {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
-            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook"), ("editor-menu-bar", "bar-outlook"), ("editor-tile", "menu-pace")] as [(String, String?)] {
-                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 1100, height: 1100), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook"), ("editor-menu-bar", "bar-outlook"), ("editor-tile", "menu-pace"), ("editor-pinned", "pinned"), ("editor-pools", "menu-pools"), ("editor-accounts", "menu-accounts")] as [(String, String?)] {
+                var shown = live.layout
+                shown.menu.insert(Block(id: "pinned", kind: .used, subject: .pool("claude-spare")), at: 1)
+                try still(LayoutEditor(layout: .constant(shown), content: live, selection: selected).frame(width: 1100, height: 1100), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            }
+            // Every kind's inspector at full length, on each surface it can go, so every setting
+            // and its previews show; and every look a kind offers, drawn as the block draws it.
+            for surface in [Surface.menu, .menuBar] {
+                for kind in surface.kinds {
+                    let block = Block(id: "inspected", kind: kind, width: surface == .menuBar ? .regular : .wide)
+                    try still(InspectorStill(block: block, on: surface, content: live), appearance: appearance, to: folder.appending(path: "inspector/\(surface.rawValue)-\(kind.rawValue).png"))
+                }
+                for kind in LookSheet.kinds(on: surface) {
+                    try still(LookSheet(kind: kind, on: surface, content: live), appearance: appearance, to: folder.appending(path: "looks/\(surface.rawValue)-\(kind.rawValue).png"))
+                }
             }
             // The pools' names, with one given a short name of its own.
             var named = pools

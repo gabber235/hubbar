@@ -18,6 +18,34 @@ struct PoolsBlock: View {
     }
 }
 
+extension PoolsBlock {
+    /// What a pool's row answers: its outlook, or how much is used or left now.
+    @MainActor
+    static func answer(_ pool: Pool, _ content: MenuContent, _ answer: String) -> String {
+        let used = content.used(pool)
+        return switch answer {
+        case "used": used.map { "\($0.percent) used" } ?? "unknown"
+        case "left": used.map { "\((100 - $0).percent) left" } ?? "unknown"
+        default: OutlookBlock.answer(pool, content)
+        }
+    }
+}
+
+/// A pool's small shape in a list: its zones as a bar or ring, or its use as cells.
+struct PoolShape: View {
+    let pool: Pool
+    let content: MenuContent
+    let look: Look
+
+    var body: some View {
+        switch look {
+        case .ring: SegmentRing(segments: OutlookBlock.segments(pool, content), size: 12, line: 2.5)
+        case .cells: Cells(value: (content.used(pool) ?? 0) / 100, color: OutlookBlock.tone(content.outlooks[pool.id]).fill, count: 10, cell: CGSize(width: 4, height: 9))
+        default: PoolMeter(pool: pool, content: content, height: 5).frame(width: 64)
+        }
+    }
+}
+
 private struct PoolRow: View {
     let pool: Pool
     let content: MenuContent
@@ -30,21 +58,9 @@ private struct PoolRow: View {
         HStack(spacing: 12) {
             Text(pool.name).lineLimit(1)
             Spacer(minLength: 8)
-            if look == .ring {
-                SegmentRing(segments: OutlookBlock.segments(pool, content), size: 12, line: 2.5)
-            } else if look == .cells {
-                Cells(value: (used ?? 0) / 100, color: OutlookBlock.tone(outlook).fill, count: 10, cell: CGSize(width: 4, height: 9))
-            } else {
-                PoolMeter(pool: pool, content: content, height: 5).frame(width: 64)
-            }
-            Group {
-                switch answer {
-                case "used": Text(verbatim: used.map { "\($0.percent) used" } ?? "unknown")
-                case "left": Text(verbatim: used.map { "\((100 - $0).percent) left" } ?? "unknown")
-                default: Text(verbatim: OutlookBlock.answer(pool, content))
-                }
-            }
-            .foregroundStyle(answer != "outlook" || outlook == nil || OutlookBlock.tone(outlook) == .plain ? Color.secondary : OutlookBlock.tone(outlook).text)
+            PoolShape(pool: pool, content: content, look: look)
+            Text(verbatim: PoolsBlock.answer(pool, content, answer))
+                .foregroundStyle(answer != "outlook" || outlook == nil || OutlookBlock.tone(outlook) == .plain ? Color.secondary : OutlookBlock.tone(outlook).text)
                 .frame(width: 92, alignment: .trailing)
                 .contentTransition(.numericText())
         }

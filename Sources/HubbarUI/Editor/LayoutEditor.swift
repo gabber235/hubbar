@@ -528,6 +528,30 @@ private struct PaletteTile: View {
 
 /// The selected block's settings, each shown the way it will look: the block large on its
 /// surface, then every choice as a tile drawn from live data, so picking one is seeing it.
+/// The inspector for one block, at its full length and the editor's column width, so a still
+/// shows every setting at once.
+public struct InspectorStill: View {
+    @State private var layout: HubbarCore.Layout
+    let block: Block
+    let surface: Surface
+    let content: MenuContent
+
+    public init(block: Block, on surface: Surface, content: MenuContent) {
+        var layout = content.layout
+        if layout.block(block.id) == nil { layout[surface].insert(block, at: 0) }
+        _layout = State(initialValue: layout)
+        self.block = block
+        self.surface = surface
+        self.content = content
+    }
+
+    public var body: some View {
+        BlockInspector(block: block, surface: surface, content: content.with(layout), layout: $layout, selection: .constant(block.id), rename: { _, _, _ in })
+            .form
+            .frame(width: 340)
+    }
+}
+
 private struct BlockInspector: View {
     let block: Block
     let surface: Surface
@@ -537,10 +561,18 @@ private struct BlockInspector: View {
     let rename: ((Pool, String, String) -> Void)?
 
     var body: some View {
+        ScrollView { form }
+            .scrollIndicators(.never)
+            .animation(.snappy(duration: 0.25), value: layout.block(block.id) ?? block)
+    }
+
+    /// Everything the inspector shows, top to bottom, without the scrolling.
+    @ViewBuilder
+    var form: some View {
         let current = layout.block(block.id) ?? block
         let info = BlockInfo.of(block.kind)
         let settings = BlockSettings.of(block.kind, on: surface)
-        ScrollView {
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 14) {
                     Hero(block: current, surface: surface, content: content)
@@ -552,12 +584,30 @@ private struct BlockInspector: View {
                 }
 
                 if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
+                    // Following the pool in use and keeping to one pool are different kinds of
+                    // choice, so they are two tiles; which pool comes after, only for the second.
                     InspectorSection("About") {
-                        Flow(spacing: 6) {
-                            Chip(title: "Pool in use", selected: current.subject == .inUse) { update { $0.subject = .inUse } }
-                            ForEach(content.pools) { pool in
-                                Chip(title: pool.name, selected: current.subject == .pool(pool.id)) { update { $0.subject = .pool(pool.id) } }
+                        let follows = current.subject == .inUse
+                        Gallery(columns: 2) {
+                            ChoiceTile(label: "Pool in use", selected: follows) {
+                                SubjectFace(symbol: "arrow.triangle.2.circlepath", detail: content.pool(.inUse).map { "now \($0.name)" } ?? "follows the hub")
+                            } action: {
+                                update { $0.subject = .inUse }
                             }
+                            ChoiceTile(label: "One pool", selected: !follows) {
+                                SubjectFace(symbol: "pin", detail: follows ? "always the same" : content.pool(current.subject)?.name ?? "choose one")
+                            } action: {
+                                guard follows, let pool = content.pool(.inUse) ?? content.pools.first else { return }
+                                update { $0.subject = .pool(pool.id) }
+                            }
+                        }
+                        if !follows {
+                            RowGroup(rows: content.pools) { pool in
+                                PoolChoiceRow(pool: pool, selected: current.subject == .pool(pool.id)) {
+                                    update { $0.subject = .pool(pool.id) }
+                                }
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
                 }
@@ -569,6 +619,12 @@ private struct BlockInspector: View {
                                 ChoiceTile(label: choice.label, selected: current.choice(setting.key, on: surface) == choice.value) {
                                     if setting.key == .look {
                                         lookPreview(choice.value)
+                                    } else if setting.key == .count, surface != .menuBar {
+                                        countPreview(choice.value)
+                                    } else if setting.key == .answer, let pool = content.pool(.inUse) {
+                                        Text(verbatim: PoolsBlock.answer(pool, content, choice.value))
+                                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                            .monospacedDigit()
                                     } else {
                                         preview(with: [setting.key: choice.value])
                                     }
@@ -617,12 +673,18 @@ private struct BlockInspector: View {
                 if !switches.isEmpty {
                     InspectorSection("Details") {
                         RowGroup(rows: switches) { setting in
-                            Toggle(setting.title, isOn: Binding(
-                                get: { current.isOn(setting.key, on: surface) },
-                                set: { on in update { $0.options[setting.key.rawValue] = on ? "on" : "off" } }
-                            ))
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
+                            // The label on the left and the switch at the far right, like System Settings.
+                            HStack {
+                                Text(setting.title)
+                                Spacer(minLength: 12)
+                                Toggle(setting.title, isOn: Binding(
+                                    get: { current.isOn(setting.key, on: surface) },
+                                    set: { on in update { $0.options[setting.key.rawValue] = on ? "on" : "off" } }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            }
                         }
                     }
                 }
@@ -637,23 +699,53 @@ private struct BlockInspector: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
+            removeButton
+                .padding(.horizontal, 18)
+                .padding(.bottom, 18)
         }
-        .scrollIndicators(.never)
-        .animation(.snappy(duration: 0.25), value: current)
-        .toolbar {
-            ToolbarItem {
-                Button("Remove", systemImage: "trash", role: .destructive) {
-                    layout.remove(block.id)
-                    selection = nil
+    }
+
+    /// Removing ends the inspector, as the last thing in it.
+    private var removeButton: some View {
+        Button(role: .destructive) {
+            layout.remove(block.id)
+            selection = nil
+        } label: {
+            Label("Remove block", systemImage: "trash")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .foregroundStyle(Palette.out)
+                .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Remove this block (Delete)")
+    }
+
+    /// A count shown by the number it reads, as the block would say it.
+    @ViewBuilder
+    private func countPreview(_ value: String) -> some View {
+        var shown = layout.block(block.id) ?? block
+        let _ = shown.options[BlockSetting.Key.count.rawValue] = value
+        if let reading = BlockView.reading(shown, content) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(verbatim: reading.value)
+                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .foregroundStyle(reading.tone.text)
+                if let unit = reading.unit {
+                    Text(verbatim: unit).font(.callout).foregroundStyle(.secondary)
                 }
-                .help("Remove this block")
             }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
         }
     }
 
     /// Two tiles a row; a wide block's whole preview gets a row of its own.
     private func columns(for setting: BlockSetting) -> Int {
-        if surface == .menuBar || setting.key == .look { return 2 }
+        if surface == .menuBar || setting.key == .look || setting.key == .count { return 2 }
+        if setting.key == .answer { return 3 }
         let current = layout.block(block.id) ?? block
         return current.width == .wide || BlockView.takesRow(block.kind) ? 1 : 2
     }
@@ -672,8 +764,22 @@ private struct BlockInspector: View {
     private func lookPreview(_ value: String) -> some View {
         var shown = layout.block(block.id) ?? block
         let _ = shown.options[BlockSetting.Key.look.rawValue] = value
-        if surface != .menuBar, let figure = BlockView.figure(shown, content) {
-            FigureView(figure: figure, height: 40)
+        let look = Look(rawValue: value) ?? .none
+        if block.kind == .pools {
+            // A list shows its look as the shapes of its first rows, without the words.
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(content.pools.prefix(3)) { PoolShape(pool: $0, content: content, look: look) }
+            }
+        } else if block.kind == .accounts {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(content.accounts.prefix(3)) { account in
+                    HStack(spacing: 6) {
+                        ForEach(content.quotas[account.id] ?? [], id: \.length) { WindowRing(window: $0, now: content.now, look: look) }
+                    }
+                }
+            }
+        } else if surface != .menuBar, let figure = BlockView.figure(shown, content) {
+            FigureView(figure: figure.withoutLabels, height: 40)
                 .frame(maxWidth: .infinity, maxHeight: 64)
                 .allowsHitTesting(false)
         } else if surface != .menuBar, value == Look.none.rawValue, let reading = BlockView.reading(shown, content) {

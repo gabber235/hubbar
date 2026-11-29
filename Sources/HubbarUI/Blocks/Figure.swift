@@ -54,6 +54,12 @@ enum Figure: Equatable {
     case dot(Color)
     case symbol(String, color: Color)
 
+    /// The same figure without words, for a small preview where they would not fit.
+    var withoutLabels: Figure {
+        if case let .timeline(now, out, color, _) = self { return .timeline(now: now, out: out, color: color) }
+        return self
+    }
+
     /// Whether the graph reads well taller, so it fills the room a row gives it. A single line or
     /// ring would only look stretched, so those keep their size.
     var stretches: Bool {

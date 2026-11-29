@@ -38,29 +38,19 @@ struct Hero: View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         Group {
             if surface == .menuBar {
-                VStack(spacing: 0) {
-                    HStack {
-                        Spacer()
-                        TilePreview(block: block, surface: surface, content: content)
-                            .padding(.horizontal, 10)
-                        Spacer()
-                    }
-                    .frame(height: 38)
-                    .background(.ultraThinMaterial)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: 74)
-                .background(LinearGradient(colors: [Color(red: 0.36, green: 0.50, blue: 0.78), Color(red: 0.62, green: 0.42, blue: 0.70)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                // A stretch of menu bar, the item in it drawn larger; no made-up desktop behind.
+                TilePreview(block: block, surface: surface, content: content, anchor: .center)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(Color.primary.opacity(0.05))
             } else {
+                // One panel, the block on it at its width in the menu.
                 BlockView(block: block, content: content)
                     .allowsHitTesting(false)
+                    .frame(maxWidth: Self.width(block) - 32, alignment: .leading)
                     .padding(16)
-                    .frame(width: Self.width(block), alignment: .leading)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                    .padding(.vertical, 22)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.primary.opacity(0.045))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.regularMaterial)
             }
         }
         .clipShape(shape)
@@ -84,6 +74,8 @@ struct TilePreview: View {
     let block: Block
     let surface: Surface
     let content: MenuContent
+    /// Where the larger drawing grows from; a tile's left edge stays put, so nothing is cut off.
+    var anchor: UnitPoint = .leading
 
     var body: some View {
         Group {
@@ -99,7 +91,7 @@ struct TilePreview: View {
                 .monospacedDigit()
                 .fixedSize()
                 // Menu bar items are tiny; drawn larger, the differences between tiles show.
-                .scaleEffect(1.4)
+                .scaleEffect(1.4, anchor: anchor)
             } else {
                 BlockView(block: block, content: content)
                     .environment(\.blockTitleHidden, true)
@@ -135,10 +127,11 @@ struct ChoiceTile<Preview: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 preview
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .padding(9)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .padding(10)
+                    .clipShape(shape)
                     .background(Color.primary.opacity(hovering ? 0.07 : 0.045), in: shape)
                     .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.14 : 0.06), lineWidth: selected ? 2 : 1))
                     .overlay(alignment: .topTrailing) {
@@ -154,12 +147,55 @@ struct ChoiceTile<Preview: View>: View {
                     .font(.caption.weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .primary : .secondary)
                     .lineLimit(1)
+                    .padding(.leading, 2)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// What an "about" tile shows: a symbol for the kind of choice, and which pool it means now.
+struct SubjectFace: View {
+    let symbol: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(Color.primary.opacity(0.6))
+            Text(verbatim: detail).font(.callout).lineLimit(1)
+        }
+    }
+}
+
+/// One pool in the list of pools a block can keep to: its name, its short name, and a check
+/// when chosen.
+struct PoolChoiceRow: View {
+    let pool: Pool
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(pool.name)
+                Text(pool.short)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark").font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
