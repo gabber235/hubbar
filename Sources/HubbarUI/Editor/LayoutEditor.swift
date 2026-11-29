@@ -571,7 +571,7 @@ private struct BlockInspector: View {
     var form: some View {
         let current = layout.block(block.id) ?? block
         let info = BlockInfo.of(block.kind)
-        let settings = BlockSettings.of(block.kind, on: surface)
+        let settings = offered(BlockSettings.of(block.kind, on: surface), for: current)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -705,6 +705,19 @@ private struct BlockInspector: View {
             removeButton
                 .padding(.horizontal, 18)
                 .padding(.bottom, 18)
+        }
+    }
+
+    /// The settings with every choice that would draw the same as a shorter one left out, and a
+    /// setting left with one choice dropped. Days ahead stop at the reset, so two weeks shows
+    /// nothing more than one when the reset is within a week.
+    private func offered(_ settings: [BlockSetting], for block: Block) -> [BlockSetting] {
+        guard block.kind == .days else { return settings }
+        let ahead = content.pool(block.subject).flatMap { content.outlooks[$0.id]?.days.count } ?? 0
+        return settings.compactMap { setting in
+            guard setting.key == .days else { return setting }
+            let choices = setting.choices.filter { (Int($0.value) ?? 0) <= max(ahead, 7) }
+            return choices.count > 1 ? BlockSetting(key: setting.key, title: setting.title, choices: choices, fallback: setting.fallback) : nil
         }
     }
 
