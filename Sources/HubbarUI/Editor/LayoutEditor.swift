@@ -54,7 +54,7 @@ public struct LayoutEditor: View {
                     BlockPalette(content: content.with(layout), handle: handle, dragging: drag?.kind)
                 }
             }
-            .inspectorColumnWidth(300)
+            .inspectorColumnWidth(340)
         }
         .overlay(alignment: .topLeading) {
             if let drag {
@@ -526,33 +526,8 @@ private struct PaletteTile: View {
     }
 }
 
-/// The selected block's settings: how it looks now, which pool it is about, how wide it is, and
-/// the names of the pools it shows.
-/// One setting of a block: a switch for on and off, otherwise its choices side by side, or in a
-/// menu when there are many.
-private struct SettingRow: View {
-    let setting: BlockSetting
-    @Binding var value: String
-
-    var body: some View {
-        if setting.isSwitch {
-            Toggle(setting.title, isOn: Binding(get: { value == "on" }, set: { value = $0 ? "on" : "off" }))
-        } else if setting.choices.count <= 3 {
-            picker.pickerStyle(.segmented)
-        } else {
-            picker.pickerStyle(.menu)
-        }
-    }
-
-    private var picker: some View {
-        Picker(setting.title, selection: $value) {
-            ForEach(setting.choices, id: \.self) { choice in
-                Text(choice.label).tag(choice.value)
-            }
-        }
-    }
-}
-
+/// The selected block's settings, each shown the way it will look: the block large on its
+/// surface, then every choice as a tile drawn from live data, so picking one is seeing it.
 private struct BlockInspector: View {
     let block: Block
     let surface: Surface
@@ -562,57 +537,109 @@ private struct BlockInspector: View {
     let rename: ((Pool, String, String) -> Void)?
 
     var body: some View {
+        let current = layout.block(block.id) ?? block
         let info = BlockInfo.of(block.kind)
-        Form {
-            Section {
-                BlockFace(block: block, surface: surface, content: content)
-                    .allowsHitTesting(false)
-            } header: {
-                Text(info.title)
-            } footer: {
-                Text(info.summary)
-            }
+        let settings = BlockSettings.of(block.kind, on: surface)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Hero(block: current, surface: surface, content: content)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(info.title).font(.title3.weight(.semibold))
+                        Text(info.summary).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
 
-            if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
-                Picker("Pool", selection: binding(\.subject)) {
-                    Text("Pool in use").tag(Block.Subject.inUse)
-                    ForEach(content.pools) { pool in
-                        Text(pool.name).tag(Block.Subject.pool(pool.id))
+                if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
+                    InspectorSection("About") {
+                        Flow(spacing: 6) {
+                            Chip(title: "Pool in use", selected: current.subject == .inUse) { update { $0.subject = .inUse } }
+                            ForEach(content.pools) { pool in
+                                Chip(title: pool.name, selected: current.subject == .pool(pool.id)) { update { $0.subject = .pool(pool.id) } }
+                            }
+                        }
                     }
                 }
-            }
-            // In the menu bar the block's own settings say what it shows; width is for the menu.
-            if info.hasWidths, surface != .menuBar {
-                Picker("Width", selection: binding(\.width)) {
-                    ForEach(Block.Width.allCases, id: \.self) { width in
-                        Text(width.title).tag(width)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-            let settings = BlockSettings.of(block.kind, on: surface)
-            if !settings.isEmpty {
-                Section("Show") {
-                    ForEach(settings) { setting in
-                        SettingRow(setting: setting, value: Binding(get: { choice(setting) }, set: { choose(setting, $0) }))
-                    }
-                }
-            }
 
-            if let rename, !named.isEmpty {
-                Section {
-                    ForEach(named) { pool in
-                        PoolNameRow(pool: pool, rename: rename).id("\(pool.id)/\(pool.name)/\(pool.short)")
+                ForEach(settings.filter { !$0.isSwitch && $0.key != .number && $0.key != .word }) { setting in
+                    InspectorSection(setting.title) {
+                        Gallery(columns: columns(for: setting)) {
+                            ForEach(setting.choices, id: \.self) { choice in
+                                ChoiceTile(label: choice.label, selected: current.choice(setting.key, on: surface) == choice.value) {
+                                    if setting.key == .look {
+                                        lookPreview(choice.value)
+                                    } else {
+                                        preview(with: [setting.key: choice.value])
+                                    }
+                                } action: {
+                                    update { $0.options[setting.key.rawValue] = choice.value }
+                                }
+                            }
+                        }
                     }
-                } header: {
-                    Text(named.count == 1 ? "Pool name" : "Pool names")
-                } footer: {
-                    Text("The short name stands for the pool where room is tight, like the menu bar.")
+                }
+
+                // In the menu bar the number and its word read as one choice of how much text
+                // goes with the shape.
+                if settings.contains(where: { $0.key == .number }) {
+                    InspectorSection("Text") {
+                        Gallery(columns: 2) {
+                            ForEach(TextChoice.allCases, id: \.self) { text in
+                                ChoiceTile(label: text.title, selected: TextChoice(current, surface) == text) {
+                                    preview(with: [.number: text.number, .word: text.word])
+                                } action: {
+                                    update {
+                                        $0.options[BlockSetting.Key.number.rawValue] = text.number
+                                        $0.options[BlockSetting.Key.word.rawValue] = text.word
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if info.hasWidths, surface != .menuBar {
+                    InspectorSection("Width") {
+                        Gallery(columns: 3) {
+                            ForEach(Block.Width.allCases, id: \.self) { width in
+                                ChoiceTile(label: width.title, selected: current.width == width) {
+                                    WidthDiagram(width: width, selected: current.width == width)
+                                } action: {
+                                    update { $0.width = width }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let switches = settings.filter(\.isSwitch).filter { $0.key != .number && $0.key != .word }
+                if !switches.isEmpty {
+                    InspectorSection("Details") {
+                        RowGroup(rows: switches) { setting in
+                            Toggle(setting.title, isOn: Binding(
+                                get: { current.isOn(setting.key, on: surface) },
+                                set: { on in update { $0.options[setting.key.rawValue] = on ? "on" : "off" } }
+                            ))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+
+                if let rename, !named.isEmpty {
+                    InspectorSection(named.count == 1 ? "Pool name" : "Pool names", note: "The short name stands in where room is tight, like the menu bar.") {
+                        RowGroup(rows: named) { pool in
+                            PoolNameRow(pool: pool, rename: rename).id("\(pool.id)/\(pool.name)/\(pool.short)")
+                        }
+                    }
                 }
             }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .scrollIndicators(.never)
+        .animation(.snappy(duration: 0.25), value: current)
         .toolbar {
             ToolbarItem {
                 Button("Remove", systemImage: "trash", role: .destructive) {
@@ -624,30 +651,51 @@ private struct BlockInspector: View {
         }
     }
 
+    /// Two tiles a row; a wide block's whole preview gets a row of its own.
+    private func columns(for setting: BlockSetting) -> Int {
+        if surface == .menuBar || setting.key == .look { return 2 }
+        let current = layout.block(block.id) ?? block
+        return current.width == .wide || BlockView.takesRow(block.kind) ? 1 : 2
+    }
+
+    /// The block as it would look with these options, for a choice's tile.
+    private func preview(with options: [BlockSetting.Key: String]) -> some View {
+        var shown = layout.block(block.id) ?? block
+        for (key, value) in options { shown.options[key.rawValue] = value }
+        return TilePreview(block: shown, surface: surface, content: content)
+    }
+
+    /// A look shown by its graph alone, larger, so the tiles differ only where the looks do. A
+    /// look without a graph shows the number alone; one the block draws itself (the day curve,
+    /// the columns) shows the block.
+    @ViewBuilder
+    private func lookPreview(_ value: String) -> some View {
+        var shown = layout.block(block.id) ?? block
+        let _ = shown.options[BlockSetting.Key.look.rawValue] = value
+        if surface != .menuBar, let figure = BlockView.figure(shown, content) {
+            FigureView(figure: figure, height: 40)
+                .frame(maxWidth: .infinity, maxHeight: 64)
+                .allowsHitTesting(false)
+        } else if surface != .menuBar, value == Look.none.rawValue, let reading = BlockView.reading(shown, content) {
+            Text(verbatim: reading.value)
+                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .foregroundStyle(reading.tone.text)
+                .monospacedDigit()
+        } else {
+            TilePreview(block: shown, surface: surface, content: content)
+        }
+    }
+
+    private func update(_ change: (inout Block) -> Void) {
+        guard var current = layout.block(block.id) else { return }
+        change(&current)
+        layout.update(current)
+    }
+
     /// The pools whose names this block shows.
     private var named: [Pool] {
         if block.kind == .pools || block.kind == .accounts { return content.pools }
         return content.pool(block.subject).map { [$0] } ?? []
     }
 
-    private func choice(_ setting: BlockSetting) -> String {
-        (layout.block(block.id) ?? block).choice(setting.key, on: surface) ?? setting.fallback(block)
-    }
-
-    private func choose(_ setting: BlockSetting, _ value: String) {
-        guard var current = layout.block(block.id) else { return }
-        current.options[setting.key.rawValue] = value
-        layout.update(current)
-    }
-
-    private func binding<Value>(_ path: WritableKeyPath<Block, Value>) -> Binding<Value> {
-        Binding(
-            get: { layout.block(block.id)?[keyPath: path] ?? block[keyPath: path] },
-            set: { value in
-                guard var current = layout.block(block.id) else { return }
-                current[keyPath: path] = value
-                layout.update(current)
-            }
-        )
-    }
 }

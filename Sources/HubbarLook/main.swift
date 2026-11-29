@@ -231,8 +231,8 @@ MainActor.assumeIsolated {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
-            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {
-                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 1000, height: 860), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook"), ("editor-menu-bar", "bar-outlook"), ("editor-tile", "menu-pace")] as [(String, String?)] {
+                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 1100, height: 1100), appearance: appearance, to: folder.appending(path: "\(name).png"))
             }
             // The pools' names, with one given a short name of its own.
             var named = pools

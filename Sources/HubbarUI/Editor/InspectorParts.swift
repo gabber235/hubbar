@@ -1,0 +1,284 @@
+import HubbarCore
+import SwiftUI
+
+// The pieces the block inspector is built from. Every choice is a tile that shows its result,
+// so the inspector reads as a set of previews rather than a form.
+
+/// A titled group of the inspector, with an optional note under it.
+struct InspectorSection<Content: View>: View {
+    let title: String
+    var note: String?
+    @ViewBuilder let content: Content
+
+    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.note = note
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.subheadline.weight(.semibold))
+            content
+            if let note {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The selected block large, on the surface it sits on: a stretch of menu bar over the desktop,
+/// or a menu panel.
+struct Hero: View {
+    let block: Block
+    let surface: Surface
+    let content: MenuContent
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Group {
+            if surface == .menuBar {
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer()
+                        TilePreview(block: block, surface: surface, content: content)
+                            .padding(.horizontal, 10)
+                        Spacer()
+                    }
+                    .frame(height: 38)
+                    .background(.ultraThinMaterial)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: 74)
+                .background(LinearGradient(colors: [Color(red: 0.36, green: 0.50, blue: 0.78), Color(red: 0.62, green: 0.42, blue: 0.70)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            } else {
+                BlockView(block: block, content: content)
+                    .allowsHitTesting(false)
+                    .padding(16)
+                    .frame(width: Self.width(block), alignment: .leading)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    .padding(.vertical, 22)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.primary.opacity(0.045))
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
+    }
+
+    /// The block's width in the menu, so the preview keeps its real proportions.
+    static func width(_ block: Block) -> CGFloat {
+        if BlockView.takesRow(block.kind) { return 300 }
+        return switch block.width {
+        case .wide: 300
+        case .regular: 160
+        case .compact: 110
+        }
+    }
+}
+
+/// A block drawn small for a choice's tile: the menu bar item at its size, or the menu block
+/// with its title left out, cut off softly when tall.
+struct TilePreview: View {
+    let block: Block
+    let surface: Surface
+    let content: MenuContent
+
+    var body: some View {
+        Group {
+            if surface == .menuBar {
+                Group {
+                    if MenuBarItem.shows(block, content) {
+                        MenuBarItem(block: block, content: content)
+                    } else {
+                        Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .fixedSize()
+                // Menu bar items are tiny; drawn larger, the differences between tiles show.
+                .scaleEffect(1.4)
+            } else {
+                BlockView(block: block, content: content)
+                    .environment(\.blockTitleHidden, true)
+                    .frame(maxWidth: .infinity, maxHeight: 96, alignment: .topLeading)
+                    .clipped()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Choices in a grid of equal tiles.
+struct Gallery<Content: View>: View {
+    let columns: Int
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: columns), spacing: 8) {
+            content
+        }
+    }
+}
+
+/// One choice: its result drawn in a tile, its name under it. The chosen one carries the accent
+/// ring and a check.
+struct ChoiceTile<Preview: View>: View {
+    let label: String
+    let selected: Bool
+    @ViewBuilder let preview: Preview
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                preview
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .padding(9)
+                    .background(Color.primary.opacity(hovering ? 0.07 : 0.045), in: shape)
+                    .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.14 : 0.06), lineWidth: selected ? 2 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white, Color.accentColor)
+                                .padding(5)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                Text(label)
+                    .font(.caption.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A choice among names, as a capsule; the chosen one filled with the accent.
+struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.callout.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.1 : 0.06), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Rows in one rounded group, a hairline between them.
+struct RowGroup<Item, Row: View>: View {
+    let rows: [Item]
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, item in
+                if index > 0 { Divider() }
+                row(item).padding(.horizontal, 12).padding(.vertical, 9)
+            }
+        }
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// How much of a menu row a width takes: one of three slots, half, or all of it.
+struct WidthDiagram: View {
+    let width: Block.Width
+    let selected: Bool
+
+    var body: some View {
+        let slots = switch width {
+        case .compact: 3
+        case .regular: 2
+        case .wide: 1
+        }
+        HStack(spacing: 3) {
+            ForEach(0 ..< slots, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(index == 0 ? (selected ? Color.accentColor : Color.secondary.opacity(0.55)) : Color.primary.opacity(0.08))
+            }
+        }
+        .frame(height: 18)
+    }
+}
+
+/// How much text goes with a menu bar shape: none, the number, or the number and its word.
+enum TextChoice: CaseIterable {
+    case shape, number, word
+
+    init(_ block: Block, _ surface: Surface) {
+        self = !block.isOn(.number, on: surface) ? .shape : block.isOn(.word, on: surface) ? .word : .number
+    }
+
+    var title: String {
+        switch self {
+        case .shape: "Shape only"
+        case .number: "Number"
+        case .word: "With word"
+        }
+    }
+
+    var number: String { self == .shape ? "off" : "on" }
+    var word: String { self == .word ? "on" : "off" }
+}
+
+/// Lays its children out in rows, wrapping to the next row when one is full.
+struct Flow: SwiftUI.Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: rows.last.map { $0.y + $0.height } ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [(items: [Int], y: CGFloat, width: CGFloat, height: CGFloat)] {
+        var rows: [(items: [Int], y: CGFloat, width: CGFloat, height: CGFloat)] = []
+        var items: [Int] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            if !items.isEmpty, x + size.width > width {
+                rows.append((items, y, x - spacing, height))
+                y += height + spacing
+                items = []; x = 0; height = 0
+            }
+            items.append(index)
+            x += size.width + spacing
+            height = max(height, size.height)
+        }
+        if !items.isEmpty { rows.append((items, y, x - spacing, height)) }
+        return rows
+    }
+}
