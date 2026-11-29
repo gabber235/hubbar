@@ -12,6 +12,7 @@ final class AppModel {
     private(set) var connection = Connection.notConfigured
     private(set) var activity = Activity()
     private(set) var quotas: [AccountID: [QuotaWindow]] = [:]
+    private(set) var plans: [AccountID: String] = [:]
     private(set) var hubURL: URL?
     private(set) var usageKeeperURL: URL?
     private(set) var history: HistorySync?
@@ -49,7 +50,7 @@ final class AppModel {
     var pools: [Pool] { Pool.resolve(poolConfig, accounts: activity.ordered) }
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
+        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, plans: plans, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
     }
 
     func start() {
@@ -138,6 +139,7 @@ final class AppModel {
         self.client = client
         activity = Activity()
         quotas = [:]
+        plans = [:]
         quotaFetchedAt = [:]
         connection = .connecting
         loop = Task { [weak self] in
@@ -164,9 +166,15 @@ final class AppModel {
             if let fetched = quotaFetchedAt[account.id], now.timeIntervalSince(fetched) < interval { continue }
             quotaFetchedAt[account.id] = now
             // One provider failing must not hide the others; its last known windows stay shown.
-            if let windows = try? await client.quota(for: account) {
-                quotas[account.id] = windows
-                history?.record(windows, account: account.id, at: now)
+            // The plan rarely changes: read once, apart from the windows, so a refused usage query
+            // does not hide it.
+            if plans[account.id] == nil, let plan = try? await client.plan(for: account) {
+                plans[account.id] = plan
+            }
+            if let usage = try? await client.usage(for: account) {
+                quotas[account.id] = usage.windows
+                if let plan = usage.plan { plans[account.id] = plan }
+                history?.record(usage.windows, account: account.id, at: now)
             } else if quotas[account.id] == nil, let stored = try? history?.store.lastKnownWindows(account: account.id, now: now), !stored.isEmpty {
                 // The provider refuses the query for now (often a rate limit); until it answers,
                 // the latest stored reading of each window still holds.

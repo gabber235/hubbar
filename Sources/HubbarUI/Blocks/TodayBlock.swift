@@ -19,16 +19,6 @@ enum TodayBlock {
         )
     }
 
-    /// Today against usual by now, as a bar and a tick.
-    static func mark(_ pool: Pool, _ content: MenuContent) -> some View {
-        let stats = content.stats[pool.id]
-        let today = stats?.spentToday ?? 0
-        let usual = stats?.usualToday
-        let top = max(today, usual ?? 0, 0.01) * 1.25
-        return Meter(value: today / top, tick: usual.map { $0 / top }, color: (reading(pool, content)?.tone ?? .plain).fill, height: 5)
-            .frame(width: 24)
-    }
-
     struct Graph: View {
         let pool: Pool
         let content: MenuContent
@@ -57,7 +47,7 @@ enum TodayBlock {
                 .chartXScale(domain: 0 ... 24)
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
-                .frame(height: wide ? 56 : 30)
+                .frame(minHeight: wide ? 56 : 30, idealHeight: wide ? 56 : 30, maxHeight: .infinity)
                 .smoothly(value: stats.todayHours)
                 .accessibilityHidden(true)
             }

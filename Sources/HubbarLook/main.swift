@@ -27,6 +27,7 @@ let accounts = [
     Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex-c@example.com", status: .active, requestsServed: 2, recentRequests: [0, 0, 0, 0]),
     Account(id: AccountID(rawValue: "d"), provider: .codex, label: "codex-d@example.com", status: .active, requestsServed: 0, recentRequests: []),
 ]
+let plans: [AccountID: String] = [AccountID(rawValue: "b"): "Max 20x", AccountID(rawValue: "a"): "Max 5x", AccountID(rawValue: "c"): "Plus"]
 let quotas: [AccountID: [QuotaWindow]] = [
     AccountID(rawValue: "b"): [QuotaWindow(length: .weekly, usedPercent: 4, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660))],
     AccountID(rawValue: "a"): [
@@ -74,13 +75,20 @@ let stats = [
         usualToday: 2, todayHours: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.6], usualHours: usualDay.map { $0 / 10 }
     ),
 ]
-let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
+let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
 let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
+
+/// A block set to a look, for the looks stills.
+func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width: Block.Width = .regular) -> Block {
+    Block(id: id, kind: kind, width: width, options: options)
+}
 
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.
 @MainActor
 func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throws {
     let host = NSHostingView(rootView: view
+        // A still shows where things end up, never a frame partway through an animation.
+        .transaction { $0.disablesAnimations = true }
         .environment(\.locale, locale)
         .environment(\.timeZone, utc)
         .environment(\.calendar, calendar)
@@ -177,13 +185,67 @@ MainActor.assumeIsolated {
                 content.layout.menu = [Block.Kind.pace, .perDay, .today, .reset, .chance, .spend, .models, .pastDays].map { Block(id: $0.rawValue, kind: $0, width: width) }
                 try still(MenuView(content: content), appearance: appearance, to: folder.appending(path: "menu-stats-\(width.rawValue).png"))
             }
+            // The menu bar looks: each shape, counting down, and a shape alone.
+            var looks = live
+            looks.layout.menuBar = [
+                looked("battery", .used, ["look": "battery", "count": "down"]),
+                looked("dial", .outlook, ["look": "dial"]),
+                looked("arrow", .pace, ["look": "arrow"]),
+                looked("timer", .reset, ["look": "timer", "count": "down"]),
+                looked("heat", .pastDays, ["look": "heat", "number": "off"]),
+                looked("light", .gauge, ["look": "light"]),
+            ]
+            try still(MenuBarLabel(content: looks).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-looks.png"))
+            // Every block's other looks in the menu, two stills of them.
+            looks.layout.menu = [
+                looked("used-battery", .used, ["look": "battery", "count": "down"]),
+                looked("used-cells", .used, ["look": "cells"]),
+                looked("forecast", .outlook, ["look": "forecast"], width: .wide),
+                looked("timeline", .outlook, ["look": "timeline"], width: .wide),
+                Block(id: "timeline-out", kind: .outlook, subject: .pool("claude-spare"), width: .wide, options: ["look": "timeline"]),
+                looked("ahead", .pace, ["look": "aheadBehind"]),
+                looked("speed", .pace, ["look": "speedometer"]),
+                looked("compare", .perDay, ["look": "compare"]),
+                looked("days-left", .perDay, ["look": "daysLeft"]),
+                looked("hours", .today, ["look": "hours"], width: .wide),
+            ]
+            try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks.png"))
+            looks.layout.menu = [
+                looked("dots", .chance, ["look": "dots"]),
+                looked("chance-dial", .chance, ["look": "dial"]),
+                looked("timer", .reset, ["look": "timer", "count": "down"]),
+                looked("strip", .reset, ["look": "strip"]),
+                looked("list", .models, ["look": "list"]),
+                looked("donut", .models, ["look": "ring"]),
+                looked("total", .spend, ["look": "total"]),
+                looked("gauge-light", .gauge, ["look": "light"]),
+                looked("filling", .days, ["look": "filling"], width: .wide),
+                Block(id: "filling-out", kind: .days, subject: .pool("claude-spare"), width: .wide, options: ["look": "filling"]),
+                looked("heat", .pastDays, ["look": "heat"], width: .wide),
+                Block(id: "pools-cells", kind: .pools, options: ["look": "cells", "answer": "used"]),
+                Block(id: "accounts-battery", kind: .accounts, options: ["look": "battery"]),
+            ]
+            try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks-more.png"))
             // The pop-up over each pool: one on track, one running out, one still learning.
             for pool in pools where pool.id != "d" {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))
             }
             // The layout editor, with nothing selected (the palette) and with a block selected.
-            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook")] as [(String, String?)] {
-                try still(LayoutEditor(layout: .constant(live.layout), content: live, selection: selected).frame(width: 1000, height: 860), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook"), ("editor-menu-bar", "bar-outlook"), ("editor-tile", "menu-pace"), ("editor-pinned", "pinned"), ("editor-pools", "menu-pools"), ("editor-accounts", "menu-accounts")] as [(String, String?)] {
+                var shown = live.layout
+                shown.menu.insert(Block(id: "pinned", kind: .used, subject: .pool("claude-spare")), at: 1)
+                try still(LayoutEditor(layout: .constant(shown), content: live, selection: selected).frame(width: 1100, height: 1100), appearance: appearance, to: folder.appending(path: "\(name).png"))
+            }
+            // Every kind's inspector at full length, on each surface it can go, so every setting
+            // and its previews show; and every look a kind offers, drawn as the block draws it.
+            for surface in [Surface.menu, .menuBar] {
+                for kind in surface.kinds {
+                    let block = Block(id: "inspected", kind: kind, width: surface == .menuBar ? .regular : .wide)
+                    try still(InspectorStill(block: block, on: surface, content: live), appearance: appearance, to: folder.appending(path: "inspector/\(surface.rawValue)-\(kind.rawValue).png"))
+                }
+                for kind in LookSheet.kinds(on: surface) {
+                    try still(LookSheet(kind: kind, on: surface, content: live), appearance: appearance, to: folder.appending(path: "looks/\(surface.rawValue)-\(kind.rawValue).png"))
+                }
             }
             // The pools' names, with one given a short name of its own.
             var named = pools

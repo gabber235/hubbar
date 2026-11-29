@@ -31,7 +31,8 @@ public struct PoolNamesEditor: View {
     }
 }
 
-private struct PoolNameRow: View {
+/// One pool's name and short name, kept once a field loses focus or Return is pressed.
+struct PoolNameRow: View {
     let pool: Pool
     let rename: (Pool, String, String) -> Void
     @State private var name: String

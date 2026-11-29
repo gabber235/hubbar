@@ -98,8 +98,9 @@ struct StatBlockTests {
         #expect(12.4.share == "12%")
     }
 
-    @Test func pastDaysStaysOutOfTheMenuBar() {
-        #expect(!Surface.menuBar.kinds.contains(.pastDays))
+    @Test func listsOfEveryPoolStayOutOfTheMenuBar() {
+        #expect(!Surface.menuBar.kinds.contains(.pools))
+        #expect(!Surface.menuBar.kinds.contains(.accounts))
     }
 
     @Test func standardLayoutUsesOnlyKindsEachSurfaceTakes() {

@@ -50,22 +50,3 @@ extension Block.Width {
         }
     }
 }
-
-/// What a drag carries: a block being moved, or a new block of a kind from the palette.
-enum DragItem {
-    case block(String)
-    case kind(Block.Kind)
-
-    init?(_ text: String) {
-        if text.hasPrefix("block:") { self = .block(String(text.dropFirst(6))) }
-        else if text.hasPrefix("kind:") { self = .kind(Block.Kind(rawValue: String(text.dropFirst(5)))) }
-        else { return nil }
-    }
-
-    var text: String {
-        switch self {
-        case let .block(id): "block:\(id)"
-        case let .kind(kind): "kind:\(kind.rawValue)"
-        }
-    }
-}

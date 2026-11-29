@@ -9,7 +9,7 @@ public enum Surface: String, CaseIterable, Sendable, Codable {
     public var kinds: [Block.Kind] {
         let stats: [Block.Kind] = [.pace, .perDay, .today, .spend, .models, .chance, .reset]
         return switch self {
-        case .menuBar: [.name, .used, .outlook, .gauge] + stats
+        case .menuBar: [.name, .used, .outlook, .gauge] + stats + [.days, .pastDays]
         case .menu: [.outlook, .days, .pools, .used, .name, .gauge, .accounts] + stats + [.pastDays]
         case .hover: [.outlook, .days, .used, .name, .gauge] + stats + [.pastDays]
         }

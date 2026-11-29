@@ -15,11 +15,19 @@ public struct HubClient: Sendable {
         return try api.decodeAccounts(data, response: response)
     }
 
-    /// The account's quota windows, or an empty list when hubbar cannot read this provider's quota.
-    public func quota(for account: Account) async throws -> [QuotaWindow] {
-        guard let probe = UsageProbe.for(account.provider) else { return [] }
+    /// The account's quota windows, or none when hubbar cannot read this provider's quota, with
+    /// the plan when the same answer says it.
+    public func usage(for account: Account) async throws -> AccountUsage {
+        guard let probe = UsageProbe.for(account.provider) else { return AccountUsage(windows: []) }
         let (data, response) = try await send(api.usageRequest(probe, account: account.id))
         return try api.decodeUsage(probe, data: data, response: response)
+    }
+
+    /// The account's plan, for providers whose usage answer does not say it; nil for the others.
+    public func plan(for account: Account) async throws -> String? {
+        guard let probe = UsageProbe.for(account.provider), let request = api.planRequest(probe, account: account.id) else { return nil }
+        let (data, response) = try await send(request)
+        return try api.decodePlan(probe, data: data, response: response)
     }
 
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

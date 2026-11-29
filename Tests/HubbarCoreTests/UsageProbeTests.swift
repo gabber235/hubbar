@@ -26,14 +26,14 @@ struct UsageProbeTests {
     }
 
     @Test func claudeWeeklyWindowWithoutFiveHourWindow() throws {
-        let windows = try api.decodeUsage(.for(.claude)!, data: fixture("claude-usage"), response: httpResponse(200))
+        let windows = try api.decodeUsage(.for(.claude)!, data: fixture("claude-usage"), response: httpResponse(200)).windows
         #expect(windows == [
             QuotaWindow(length: .weekly, usedPercent: 16, resetsAt: date("2026-12-02T16:00:00.289412Z")),
         ])
     }
 
     @Test func claudeIdleFiveHourWindowHasNoReset() throws {
-        let windows = try api.decodeUsage(.for(.claude)!, data: fixture("claude-usage-idle-5h"), response: httpResponse(200))
+        let windows = try api.decodeUsage(.for(.claude)!, data: fixture("claude-usage-idle-5h"), response: httpResponse(200)).windows
         #expect(windows == [
             QuotaWindow(length: .fiveHours, usedPercent: 0, resetsAt: nil),
             QuotaWindow(length: .weekly, usedPercent: 3, resetsAt: date("2026-12-04T04:00:00.033439Z")),
@@ -41,10 +41,29 @@ struct UsageProbeTests {
     }
 
     @Test func codexWindowLengthComesFromTheResponse() throws {
-        let windows = try api.decodeUsage(.for(.codex)!, data: fixture("codex-usage"), response: httpResponse(200))
+        let windows = try api.decodeUsage(.for(.codex)!, data: fixture("codex-usage"), response: httpResponse(200)).windows
         #expect(windows == [
             QuotaWindow(length: .seconds(2_592_000), usedPercent: 4, resetsAt: Date(timeIntervalSince1970: 1_798_155_264)),
         ])
+    }
+
+    @Test func codexUsageNamesThePlan() throws {
+        #expect(try api.decodeUsage(.for(.codex)!, data: fixture("codex-usage"), response: httpResponse(200)).plan == "Free")
+    }
+
+    @Test func claudeAsksItsProfileForThePlan() throws {
+        let probe = try #require(UsageProbe.for(.claude))
+        let request = try #require(api.planRequest(probe, account: claude))
+        let body = try #require(request.httpBody)
+        let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["url"] as? String == "https://api.anthropic.com/api/oauth/profile")
+        #expect(try api.decodePlan(probe, data: fixture("claude-profile"), response: httpResponse(200)) == "Max 20x")
+        #expect(api.planRequest(.for(.codex)!, account: claude) == nil)
+    }
+
+    @Test func claudePlanWithoutASizeComesFromItsType() throws {
+        let body = #"{"organization":{"organization_type":"claude_pro","rate_limit_tier":"default_claude_ai"}}"#
+        #expect(try UsageProbe.for(.claude)!.parsePlan(Data(body.utf8)) == "Pro")
     }
 
     @Test func providerRefusalCarriesItsStatus() {

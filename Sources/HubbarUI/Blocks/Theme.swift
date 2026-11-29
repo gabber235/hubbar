@@ -87,7 +87,7 @@ struct Meter: View {
 
 /// A capsule bar made of segments laid end to end, each a share of 100.
 struct SegmentBar: View {
-    struct Segment: Identifiable {
+    struct Segment: Identifiable, Equatable {
         let id: String
         let value: Double
         let color: Color

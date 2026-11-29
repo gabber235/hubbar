@@ -68,8 +68,8 @@ public struct MenuBarStrip: View {
     }
 }
 
-/// One block in the menu bar, by width: compact is the number alone, regular adds the block's
-/// shape before it, and wide adds its word after. The tone colors the number.
+/// One block in the menu bar, as it is set: a small shape, its number, and the number's word,
+/// each when asked. The tone colors the number.
 struct MenuBarItem: View {
     let block: Block
     let content: MenuContent
@@ -78,18 +78,21 @@ struct MenuBarItem: View {
         if let pool = content.pool(block.subject) {
             switch block.kind {
             case .name:
-                Text(block.width == .compact ? pool.short : pool.name)
+                Text(block.choice(.name, on: .menuBar) == "short" ? pool.short : pool.name)
             case .gauge:
-                Image(systemName: GaugeBlock.symbol(content.outlooks[pool.id]))
-                    .foregroundStyle(OutlookBlock.tone(content.outlooks[pool.id]).fill)
+                if let figure = BlockView.figure(block, content, on: .menuBar) {
+                    FigureView(figure: figure, small: true)
+                }
             default:
-                if let reading = BlockView.reading(block, content) {
+                if let reading = BlockView.reading(block, content, on: .menuBar) {
                     HStack(spacing: 4) {
-                        if block.width != .compact {
-                            mark(pool)
+                        if let figure = BlockView.figure(block, content, on: .menuBar) {
+                            FigureView(figure: figure, small: true)
                         }
-                        Text(verbatim: reading.value + suffix(reading))
-                            .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+                        if block.isOn(.number, on: .menuBar) {
+                            Text(verbatim: reading.value + suffix(reading))
+                                .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+                        }
                     }
                     .help(reading.help)
                 }
@@ -98,26 +101,7 @@ struct MenuBarItem: View {
     }
 
     private func suffix(_ reading: Reading) -> String {
-        switch block.width {
-        case .compact: ""
-        case .regular: reading.barUnit ?? ""
-        case .wide: reading.unit.map { " \($0)" } ?? ""
-        }
-    }
-
-    @ViewBuilder
-    private func mark(_ pool: Pool) -> some View {
-        switch block.kind {
-        case .outlook: PoolMeter(pool: pool, content: content, height: 5).frame(width: 24)
-        case .used: UsedBlock.mark(pool, content)
-        case .pace: PaceBlock.mark(pool, content)
-        case .today: TodayBlock.mark(pool, content)
-        case .spend: SpendBlock.mark(pool, content)
-        case .models: ModelsBlock.mark(pool, content)
-        case .chance: ChanceBlock.mark(pool, content)
-        case .reset: ResetBlock.mark(pool, content)
-        default: EmptyView()
-        }
+        block.isOn(.word, on: .menuBar) ? reading.unit.map { " \($0)" } ?? "" : reading.barUnit ?? ""
     }
 
     @MainActor
