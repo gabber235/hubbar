@@ -38,9 +38,15 @@ extension BlockView {
             case .forecast, .timeline:
                 guard let now = content.windowProgress(pool), let length = content.windowLength(pool) else { return nil }
                 let out = outlook?.runsOutAt.map { now + $0.timeIntervalSince(content.now) / length }
-                return look == .forecast
-                    ? .forecast(now: now, used: content.used(pool) ?? 0, headed: headed, out: out, color: tone.fill)
-                    : .timeline(now: now, out: out, color: tone.fill)
+                guard look == .timeline else {
+                    return .forecast(now: now, used: content.used(pool) ?? 0, headed: headed, out: out, color: tone.fill)
+                }
+                let labels = TimelineLabels(
+                    end: content.resetsAt(pool).map { "resets \(content.weekday($0))" } ?? "reset",
+                    outcome: outlook.flatMap { $0.runsOutAt == nil ? "\($0.spare.percent) spare" : nil },
+                    out: outlook?.runsOutAt.map { "runs out \(content.moment($0))" }
+                )
+                return .timeline(now: now, out: out, color: tone.fill, labels: labels)
             default: return nil
             }
 
@@ -133,10 +139,7 @@ extension BlockView {
             case .columns where surface == .menuBar: return .columns(days.map(\.usualPercent), color: Palette.used)
             case .line: return .line(days.map(\.usualPercent))
             case .filling:
-                let color = OutlookBlock.tone(outlook).fill
-                return .segments([SegmentBar.Segment(id: "used", value: used, color: color)] + days.enumerated().map { index, day in
-                    SegmentBar.Segment(id: "\(index)", value: day.usualPercent, color: color.opacity(index.isMultiple(of: 2) ? 0.45 : 0.28))
-                })
+                return .filling(used: used, days: days.map { Piece(label: String(content.weekday($0.start).prefix(2)), value: $0.usualPercent) }, color: OutlookBlock.tone(outlook).fill)
             default: return nil
             }
 

@@ -38,8 +38,12 @@ enum Figure: Equatable {
     /// The window from start to reset: use so far, then where usual days take it, against the
     /// full line. `now` and `out` are shares of the window's time, `used` and `headed` percents.
     case forecast(now: Double, used: Double, headed: Double, out: Double?, color: Color)
-    /// The window as a line from now to the reset, marked where it runs out.
-    case timeline(now: Double, out: Double?, color: Color)
+    /// The window as a line from its start to the reset: time passed solid, the rest dashed, and
+    /// where it runs out marked; in the menu, labels say when now, the end, and running out are.
+    case timeline(now: Double, out: Double?, color: Color, labels: TimelineLabels? = nil)
+    /// The room filling up: used so far, then each day ahead as its own piece with its day under
+    /// it, against the full bar; past the end the pieces turn to the warning color.
+    case filling(used: Double, days: [Piece], color: Color)
     /// A chance as ten dots, as many lit as in ten futures.
     case dots(Double, color: Color)
     /// What is left of the window as a timer's slice.
@@ -128,8 +132,10 @@ struct FigureView: View {
                 .frame(width: small ? 30 : nil, height: small ? 12 : nil)
         case let .forecast(now, used, headed, out, color):
             Forecast(now: now, used: used, headed: headed, out: out, color: color)
-        case let .timeline(now, out, color):
-            Timeline(now: now, out: out, color: color).frame(width: barWidth, height: small ? 8 : 12)
+        case let .timeline(now, out, color, labels):
+            Timeline(now: now, out: out, color: color, labels: small ? nil : labels).frame(width: barWidth)
+        case let .filling(used, days, color):
+            Filling(used: used, days: days, color: color, labels: !small).frame(width: small ? 30 : nil)
         case let .dots(chance, color):
             Dots(chance: chance, color: color, size: small ? 3 : 7).frame(width: small ? 20 : nil)
         case let .timer(left):
@@ -184,19 +190,23 @@ struct Battery: View {
     var size = CGSize(width: 40, height: 18)
 
     var body: some View {
-        let inset = max(1.5, size.height / 8)
+        let line = max(1, size.height / 12)
+        let gap = max(1, size.height / 9)
+        let nub = max(1.5, size.width / 16)
+        let body = CGSize(width: size.width - nub - 1, height: size.height)
+        let inner = CGSize(width: body.width - 2 * (line + gap), height: body.height - 2 * (line + gap))
         HStack(spacing: 1) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: size.height / 4).strokeBorder(Color.secondary.opacity(0.7), lineWidth: max(1, size.height / 12))
-                GeometryReader { geometry in
-                    RoundedRectangle(cornerRadius: size.height / 6)
+            RoundedRectangle(cornerRadius: size.height / 4)
+                .strokeBorder(Color.secondary.opacity(0.7), lineWidth: line)
+                .frame(width: body.width, height: body.height)
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: max(1, size.height / 4 - line - gap))
                         .fill(color)
-                        .frame(width: max(0, (geometry.size.width) * Meter.clamp(value)))
+                        .frame(width: max(0, inner.width * Meter.clamp(value)), height: inner.height)
+                        .padding(.leading, line + gap)
                 }
-                .padding(inset)
-            }
             RoundedRectangle(cornerRadius: 1).fill(Color.secondary.opacity(0.7))
-                .frame(width: max(1.5, size.width / 16), height: size.height / 2.5)
+                .frame(width: nub, height: size.height / 2.5)
         }
         .frame(width: size.width, height: size.height)
         .smoothly(value: value)
@@ -492,34 +502,154 @@ struct Forecast: View {
     }
 }
 
-/// The window as a line: a dot for now, a dot for the reset, and a mark where it runs out.
+/// What a timeline says under its marks.
+struct TimelineLabels: Equatable {
+    /// At the end: "resets Fri", with what is left then when it lasts: "38% spare".
+    var end: String
+    var outcome: String?
+    /// At the mark where it runs out: "runs out Tue 14:00".
+    var out: String?
+}
+
+/// One day ahead in a filling bar: its share of the pool and its short name.
+struct Piece: Equatable {
+    var label: String
+    var value: Double
+}
+
+/// The window from start to reset: the time passed solid, the rest dashed, a dot for now, and a
+/// flag at the end; running out turns the line red from that point on.
 struct Timeline: View {
     let now: Double
     let out: Double?
     let color: Color
+    var labels: TimelineLabels?
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let middle = geometry.size.height / 2
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.track).frame(height: 3)
-                Capsule().fill(color.opacity(0.6)).frame(width: width * Meter.clamp(now), height: 3)
-                if let out {
-                    Capsule().fill(Palette.out).frame(width: max(2, width * (1 - Meter.clamp(out))), height: 3)
-                        .offset(x: width * Meter.clamp(out))
-                    Capsule().fill(Palette.out).frame(width: 2, height: geometry.size.height)
-                        .offset(x: width * Meter.clamp(out) - 1)
+        let mark: CGFloat = labels == nil ? 6 : 9
+        VStack(alignment: .leading, spacing: 4) {
+            // Running out is named above its mark, so it never crowds the labels at either end.
+            if let label = labels?.out, let out {
+                GeometryReader { geometry in
+                    Text(verbatim: label)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.out)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: geometry.size.width, alignment: .leading)
+                        .alignmentGuide(.leading) { text in text[.leading] }
+                        .offset(x: Self.labelOffset(at: out, width: geometry.size.width))
                 }
-                Circle().fill(color).frame(width: middle * 1.3, height: middle * 1.3)
-                    .offset(x: width * Meter.clamp(now) - middle * 0.65)
-                Circle().fill(Color.secondary).frame(width: middle, height: middle)
-                    .offset(x: width - middle)
+                .frame(height: 12)
             }
-            .frame(height: geometry.size.height)
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let x = { (share: Double) in width * Meter.clamp(share) }
+                let middle = geometry.size.height / 2
+                ZStack(alignment: .topLeading) {
+                    Path { path in
+                        path.move(to: CGPoint(x: x(now), y: middle))
+                        path.addLine(to: CGPoint(x: x(out ?? 1), y: middle))
+                    }
+                    .stroke(color.opacity(0.5), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 3]))
+                    Capsule().fill(color).frame(width: x(now), height: 3).offset(y: middle - 1.5)
+                    if let out {
+                        Capsule().fill(Palette.out).frame(width: max(3, x(1) - x(out)), height: 3).offset(x: x(out), y: middle - 1.5)
+                        Capsule().fill(Palette.out).frame(width: 2, height: geometry.size.height).offset(x: x(out) - 1)
+                    }
+                    Circle().fill(color).frame(width: mark, height: mark).offset(x: x(now) - mark / 2, y: middle - mark / 2)
+                    // The reset: a filled end when the pool lasts, an empty one when it runs dry.
+                    Circle().strokeBorder(out == nil ? color : Palette.out, lineWidth: 2)
+                        .background(Circle().fill(out == nil ? color.opacity(0.35) : .clear))
+                        .frame(width: mark, height: mark)
+                        .offset(x: width - mark, y: middle - mark / 2)
+                }
+            }
+            .frame(height: labels == nil ? 8 : 12)
+            if let labels {
+                HStack(spacing: 6) {
+                    Text("now")
+                    Spacer(minLength: 4)
+                    Text(verbatim: labels.end)
+                    if let outcome = labels.outcome {
+                        Text(verbatim: outcome).foregroundStyle(color)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
         }
         .smoothly(value: [now, out ?? -1])
         .accessibilityHidden(true)
+    }
+
+    /// Where the running out label starts: centered on its mark, kept inside the line, assuming
+    /// a label of about 90 points.
+    static func labelOffset(at share: Double, width: CGFloat) -> CGFloat {
+        let label: CGFloat = 90
+        return min(max(0, width * Meter.clamp(share) - label / 2), max(0, width - label))
+    }
+}
+
+/// The pool as a bar that fills up: what is used solid, then each day ahead as its own piece with
+/// a small gap between, and the room left empty at the end. Pieces past the end are cut off
+/// there and the bar turns to the warning color.
+struct Filling: View {
+    let used: Double
+    let days: [Piece]
+    let color: Color
+    var labels = true
+
+    var body: some View {
+        let height: CGFloat = labels ? 8 : 5
+        let gap: CGFloat = labels ? 2 : 1
+        let overflows = used + days.reduce(0) { $0 + $1.value } > 100
+        let tint = overflows ? Palette.out : color
+        let pieces = Self.clip([Piece(label: "", value: used)] + days)
+        VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { geometry in
+                let width = geometry.size.width - gap * CGFloat(max(0, pieces.count - 1))
+                HStack(spacing: gap) {
+                    ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(index == 0 ? tint : tint.opacity(0.45))
+                            .frame(width: max(0, width * piece.value / 100))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .background(RoundedRectangle(cornerRadius: 2).fill(Palette.track))
+            }
+            .frame(height: height)
+            if labels {
+                GeometryReader { geometry in
+                    let width = geometry.size.width - gap * CGFloat(max(0, pieces.count - 1))
+                    HStack(spacing: gap) {
+                        ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+                            // A day too narrow for its name stays unnamed rather than crowding.
+                            Text(verbatim: width * piece.value / 100 >= 14 ? piece.label : "")
+                                .frame(width: max(0, width * piece.value / 100), alignment: .center)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .frame(height: 11)
+            }
+        }
+        .smoothly(value: pieces.map(\.value))
+        .accessibilityHidden(true)
+    }
+
+    /// The pieces, cut off where they reach 100.
+    static func clip(_ pieces: [Piece]) -> [Piece] {
+        var total = 0.0
+        return pieces.compactMap { piece in
+            let value = min(piece.value, max(0, 100 - total))
+            total += piece.value
+            return value > 0 || piece.label.isEmpty ? Piece(label: piece.label, value: value) : nil
+        }
     }
 }
 
