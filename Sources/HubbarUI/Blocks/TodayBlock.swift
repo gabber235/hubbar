@@ -19,14 +19,12 @@ enum TodayBlock {
         )
     }
 
-    /// Today against usual by now, as a bar and a tick.
-    static func mark(_ pool: Pool, _ content: MenuContent) -> some View {
-        let stats = content.stats[pool.id]
-        let today = stats?.spentToday ?? 0
-        let usual = stats?.usualToday
-        let top = max(today, usual ?? 0, 0.01) * 1.25
-        return Meter(value: today / top, tick: usual.map { $0 / top }, color: (reading(pool, content)?.tone ?? .plain).fill, height: 5)
-            .frame(width: 24)
+    /// Today against usual by now, as a share with a tick; the line look draws `Graph` instead.
+    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
+        guard let stats = content.stats[pool.id] else { return nil }
+        let usual = stats.usualToday
+        let top = max(stats.spentToday, usual ?? 0, 0.01) * 1.25
+        return .share(stats.spentToday / top, tick: usual.map { $0 / top }, color: (reading(pool, content)?.tone ?? .plain).fill)
     }
 
     struct Graph: View {

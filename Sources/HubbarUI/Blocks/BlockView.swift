@@ -9,50 +9,83 @@ struct BlockView: View {
 
     var body: some View {
         let wide = block.width == .wide
+        let look = block.look(on: .menu)
         switch block.kind {
         case .name: NameBlock(block: block, content: content)
         case .outlook: OutlookBlock.View(block: block, content: content)
-        case .pools: PoolsBlock(content: content)
-        case .accounts: AccountsBlock(content: content)
+        case .pools: PoolsBlock(block: block, content: content)
+        case .accounts: AccountsBlock(block: block, content: content)
         case .gauge: GaugeBlock.View(block: block, content: content)
         case .pastDays: PastDaysBlock(block: block, content: content)
         case .days: DaysBlock(block: block, content: content)
-        case .used: stat(UsedBlock.reading) { UsedBlock.graphic($0, content) }
-        case .pace: stat(PaceBlock.reading) { PaceBlock.graphic($0, content) }
-        case .perDay: stat(PerDayBlock.reading) { PerDayBlock.graphic($0, content) }
-        case .today: stat(TodayBlock.reading) { TodayBlock.Graph(pool: $0, content: content, wide: wide) }
-        case .spend: stat(SpendBlock.reading) { SpendBlock.graphic($0, content, wide: wide) }
-        case .models: stat(ModelsBlock.reading) { ModelsBlock.graphic($0, content, wide: wide) }
-        case .chance: stat(ChanceBlock.reading) { ChanceBlock.graphic($0, content) }
-        case .reset: stat(ResetBlock.reading) { ResetBlock.graphic($0, content) }
-        default: EmptyView()
+        case .today:
+            stat { pool in
+                if look == .line {
+                    TodayBlock.Graph(pool: pool, content: content, wide: wide)
+                } else {
+                    figure(pool, look)
+                }
+            }
+        case .models:
+            stat { ModelsBlock.graphic($0, content, look: look, legend: block.isOn(.legend, on: .menu)) }
+        default:
+            stat { figure($0, look) }
         }
     }
 
     @ViewBuilder
-    private func stat<Graphic: View>(_ reading: (Pool, MenuContent) -> Reading?, @ViewBuilder graphic: @escaping (Pool) -> Graphic) -> some View {
-        if let pool = content.pool(block.subject), let reading = reading(pool, content) {
+    private func stat<Graphic: View>(@ViewBuilder graphic: @escaping (Pool) -> Graphic) -> some View {
+        if let pool = content.pool(block.subject), let reading = Self.reading(block, content) {
             StatView(reading: reading, width: block.width) { graphic(pool) }
         }
     }
 
-    /// The block's reading, for the kinds that have one.
+    @ViewBuilder
+    private func figure(_ pool: Pool, _ look: Look) -> some View {
+        if let figure = Self.figure(block, content) {
+            FigureView(figure: figure, look: look, height: block.width == .wide ? 40 : 28)
+        }
+    }
+
+    /// The block's reading, for the kinds that have one, counted the way it is set on `surface`.
     @MainActor
-    static func reading(_ block: Block, _ content: MenuContent) -> Reading? {
+    static func reading(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Reading? {
         guard let pool = content.pool(block.subject) else { return nil }
+        let down = block.countsDown(on: surface)
         return switch block.kind {
         case .name: Reading(title: "Name", value: pool.name, help: pool.name)
-        case .outlook: OutlookBlock.reading(pool, content)
-        case .used: UsedBlock.reading(pool, content)
+        case .outlook: OutlookBlock.reading(pool, content, down: down)
+        case .used: UsedBlock.reading(pool, content, down: down)
         case .pace: PaceBlock.reading(pool, content)
         case .perDay: PerDayBlock.reading(pool, content)
         case .today: TodayBlock.reading(pool, content)
         case .spend: SpendBlock.reading(pool, content)
         case .models: ModelsBlock.reading(pool, content)
-        case .chance: ChanceBlock.reading(pool, content)
-        case .reset: ResetBlock.reading(pool, content)
+        case .chance: ChanceBlock.reading(pool, content, down: down)
+        case .reset: ResetBlock.reading(pool, content, down: down)
         case .days: DaysBlock.reading(pool, content)
-        case .pastDays: PastDaysBlock.reading(pool, content)
+        case .pastDays: PastDaysBlock.reading(pool, content, days: surface == .menuBar ? 7 : DaysBlock.count(block))
+        default: nil
+        }
+    }
+
+    /// What the block's graph shows, for any look to draw, counted the way it is set on `surface`.
+    @MainActor
+    static func figure(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Figure? {
+        guard let pool = content.pool(block.subject) else { return nil }
+        let down = block.countsDown(on: surface)
+        return switch block.kind {
+        case .outlook: OutlookBlock.figure(pool, content)
+        case .used: UsedBlock.figure(pool, content, down: down)
+        case .pace: PaceBlock.figure(pool, content)
+        case .perDay: PerDayBlock.figure(pool, content)
+        case .today: TodayBlock.figure(pool, content)
+        case .spend: SpendBlock.figure(pool, content)
+        case .models: ModelsBlock.figure(pool, content)
+        case .chance: ChanceBlock.figure(pool, content, down: down)
+        case .reset: ResetBlock.figure(pool, content, down: down)
+        case .days: DaysBlock.figure(pool, content)
+        case .pastDays: PastDaysBlock.figure(pool, content)
         default: nil
         }
     }

@@ -180,6 +180,27 @@ MainActor.assumeIsolated {
                 content.layout.menu = [Block.Kind.pace, .perDay, .today, .reset, .chance, .spend, .models, .pastDays].map { Block(id: $0.rawValue, kind: $0, width: width) }
                 try still(MenuView(content: content), appearance: appearance, to: folder.appending(path: "menu-stats-\(width.rawValue).png"))
             }
+            // The menu bar looks: each shape, counting down, and a shape alone.
+            var looks = live
+            looks.layout.menuBar = [
+                Block(id: "ring-left", kind: .used, options: ["look": "ring", "count": "down", "word": "on"]),
+                Block(id: "dial", kind: .outlook, options: ["look": "dial"]),
+                Block(id: "countdown", kind: .reset, options: ["look": "none", "count": "down"]),
+                Block(id: "columns", kind: .pastDays, options: ["look": "columns", "number": "off"]),
+                Block(id: "dot", kind: .gauge, options: ["look": "dot"]),
+            ]
+            try still(MenuBarLabel(content: looks).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-looks.png"))
+            // The same blocks in the menu, drawn in their other looks.
+            looks.layout.menu = [
+                Block(id: "used-ring", kind: .used, options: ["look": "ring", "count": "down"]),
+                Block(id: "chance-dial", kind: .chance, options: ["look": "dial", "count": "down"]),
+                Block(id: "today-bar", kind: .today, options: ["look": "bar"]),
+                Block(id: "spend-columns", kind: .spend, options: ["look": "columns"]),
+                Block(id: "days-line", kind: .days, width: .wide, options: ["look": "line"]),
+                Block(id: "pools-ring", kind: .pools, options: ["look": "ring", "answer": "left"]),
+                Block(id: "accounts-bars", kind: .accounts, options: ["look": "bar", "mark": "off"]),
+            ]
+            try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks.png"))
             // The pop-up over each pool: one on track, one running out, one still learning.
             for pool in pools where pool.id != "d" {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))

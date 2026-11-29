@@ -18,7 +18,7 @@ struct LayoutEditingTests {
 
     @Test func aSurfaceRefusesKindsItCannotDraw() {
         var layout = start
-        let refused = layout.insert(.days, into: .menuBar, at: 0)
+        let refused = layout.insert(.pools, into: .menuBar, at: 0)
         #expect(refused == nil)
         layout.move("p", to: .hover, at: 0)
         #expect(layout.hover.isEmpty)

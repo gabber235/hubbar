@@ -7,7 +7,9 @@ import SwiftUI
 enum OutlookBlock {
     static let help = "If the rest of this window goes like your usual days: how much room is left unused at the reset, or when the pool runs out."
 
-    static func reading(_ pool: Pool, _ content: MenuContent) -> Reading? {
+    /// Counting down (the usual way), it reads what stays spare at the reset; counting up, how much
+    /// will be used by then.
+    static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = true) -> Reading? {
         guard let outlook = content.outlooks[pool.id] else {
             return Reading(title: pool.name, value: "learning", tone: .quiet, help: help)
         }
@@ -16,7 +18,7 @@ enum OutlookBlock {
             return Reading(title: pool.name, value: soon ? content.moment(out) : content.weekday(out), caption: "Runs out \(content.moment(out))", tone: .out, help: help)
         }
         return Reading(
-            title: pool.name, value: outlook.spare.percent, unit: "spare",
+            title: pool.name, value: (down ? outlook.spare : 100 - outlook.spare).percent, unit: down ? "spare" : "by reset",
             caption: "\(((1 - outlook.runOutChance) * 100).percent) likely, if the rest goes like usual days",
             tone: tone(outlook), help: help
         )
@@ -31,6 +33,23 @@ enum OutlookBlock {
         return "\(outlook.spare.percent) spare"
     }
 
+    /// Used now (solid) and what usual days add before the reset (soft); a pool that runs out
+    /// fills to the end in its warning color.
+    static func segments(_ pool: Pool, _ content: MenuContent) -> [SegmentBar.Segment] {
+        let outlook = content.outlooks[pool.id]
+        let used = content.used(pool) ?? 0
+        let headed = outlook.map { $0.runsOutAt != nil ? 100 : 100 - $0.spare } ?? used
+        let color = tone(outlook).fill
+        return [
+            .init(id: "used", value: used, color: color),
+            .init(id: "usual", value: max(0, min(headed, 100) - used), color: color.opacity(0.28)),
+        ]
+    }
+
+    static func figure(_ pool: Pool, _ content: MenuContent) -> Figure? {
+        .segments(segments(pool, content))
+    }
+
     /// Plain when there is room, tight when running out is a real chance, out when it runs out.
     static func tone(_ outlook: PoolOutlook?) -> Reading.Tone {
         guard let outlook else { return .quiet }
@@ -43,12 +62,21 @@ enum OutlookBlock {
         let content: MenuContent
 
         var body: some SwiftUI.View {
-            if let pool = content.pool(block.subject), let reading = OutlookBlock.reading(pool, content) {
+            let down = block.countsDown(on: .menu)
+            if let pool = content.pool(block.subject), let reading = OutlookBlock.reading(pool, content, down: down) {
+                let look = block.look(on: .menu)
                 if block.width == .wide {
-                    headline(pool, reading)
+                    VStack(alignment: .leading, spacing: 10) {
+                        headline(pool, reading, down: down)
+                        if let figure = OutlookBlock.figure(pool, content), look != .none {
+                            FigureView(figure: figure, look: look)
+                        }
+                    }
                 } else {
                     StatView(reading: reading, width: block.width) {
-                        PoolMeter(pool: pool, content: content)
+                        if let figure = OutlookBlock.figure(pool, content) {
+                            FigureView(figure: figure, look: look)
+                        }
                     }
                 }
             }
@@ -61,7 +89,7 @@ enum OutlookBlock {
         }
 
         /// The menu's headline: the pool, the answer large, and how sure it is.
-        private func headline(_ pool: Pool, _ reading: Reading) -> some SwiftUI.View {
+        private func headline(_ pool: Pool, _ reading: Reading, down: Bool) -> some SwiftUI.View {
             let outlook = content.outlooks[pool.id]
             return VStack(alignment: .leading, spacing: 3) {
                 Text(pool.name).font(.callout).foregroundStyle(.secondary)
@@ -69,7 +97,7 @@ enum OutlookBlock {
                     if let out = outlook?.runsOutAt {
                         Text(verbatim: "Runs out \(content.moment(out))")
                     } else if let outlook {
-                        Text(verbatim: "\(outlook.spare.percent) to spare")
+                        Text(verbatim: down ? "\(outlook.spare.percent) to spare" : "\((100 - outlook.spare).percent) by reset")
                     } else {
                         Text(verbatim: "Learning")
                     }
@@ -96,13 +124,6 @@ struct PoolMeter: View {
     var height: CGFloat = 6
 
     var body: some View {
-        let outlook = content.outlooks[pool.id]
-        let used = content.used(pool) ?? 0
-        let headed = outlook.map { $0.runsOutAt != nil ? 100 : 100 - $0.spare } ?? used
-        let color = OutlookBlock.tone(outlook).fill
-        SegmentBar(segments: [
-            .init(id: "used", value: used, color: color),
-            .init(id: "usual", value: max(0, min(headed, 100) - used), color: color.opacity(0.28)),
-        ], height: height)
+        SegmentBar(segments: OutlookBlock.segments(pool, content), height: height)
     }
 }

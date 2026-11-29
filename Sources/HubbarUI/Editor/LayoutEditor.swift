@@ -528,6 +528,31 @@ private struct PaletteTile: View {
 
 /// The selected block's settings: how it looks now, which pool it is about, how wide it is, and
 /// the names of the pools it shows.
+/// One setting of a block: a switch for on and off, otherwise its choices side by side, or in a
+/// menu when there are many.
+private struct SettingRow: View {
+    let setting: BlockSetting
+    @Binding var value: String
+
+    var body: some View {
+        if setting.isSwitch {
+            Toggle(setting.title, isOn: Binding(get: { value == "on" }, set: { value = $0 ? "on" : "off" }))
+        } else if setting.choices.count <= 3 {
+            picker.pickerStyle(.segmented)
+        } else {
+            picker.pickerStyle(.menu)
+        }
+    }
+
+    private var picker: some View {
+        Picker(setting.title, selection: $value) {
+            ForEach(setting.choices, id: \.self) { choice in
+                Text(choice.label).tag(choice.value)
+            }
+        }
+    }
+}
+
 private struct BlockInspector: View {
     let block: Block
     let surface: Surface
@@ -556,13 +581,22 @@ private struct BlockInspector: View {
                     }
                 }
             }
-            if info.hasWidths {
+            // In the menu bar the block's own settings say what it shows; width is for the menu.
+            if info.hasWidths, surface != .menuBar {
                 Picker("Width", selection: binding(\.width)) {
                     ForEach(Block.Width.allCases, id: \.self) { width in
                         Text(width.title).tag(width)
                     }
                 }
                 .pickerStyle(.segmented)
+            }
+            let settings = BlockSettings.of(block.kind, on: surface)
+            if !settings.isEmpty {
+                Section("Show") {
+                    ForEach(settings) { setting in
+                        SettingRow(setting: setting, value: Binding(get: { choice(setting) }, set: { choose(setting, $0) }))
+                    }
+                }
             }
 
             if let rename, !named.isEmpty {
@@ -594,6 +628,16 @@ private struct BlockInspector: View {
     private var named: [Pool] {
         if block.kind == .pools || block.kind == .accounts { return content.pools }
         return content.pool(block.subject).map { [$0] } ?? []
+    }
+
+    private func choice(_ setting: BlockSetting) -> String {
+        (layout.block(block.id) ?? block).choice(setting.key, on: surface) ?? setting.fallback(block)
+    }
+
+    private func choose(_ setting: BlockSetting, _ value: String) {
+        guard var current = layout.block(block.id) else { return }
+        current.options[setting.key.rawValue] = value
+        layout.update(current)
     }
 
     private func binding<Value>(_ path: WritableKeyPath<Block, Value>) -> Binding<Value> {
