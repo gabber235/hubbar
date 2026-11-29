@@ -6,3 +6,7 @@ inputs:
   # Runs the project's checks (fearlezz.toml) and reports only what fails.
   fearlezz:
     url: github:fearlezz-dev/fearlezz/v0.5.3
+nixpkgs:
+  # The 1Password CLI (`op`, devenv.nix) is the only unfree package.
+  permitted_unfree_packages:
+    - 1password-cli

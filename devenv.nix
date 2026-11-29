@@ -10,6 +10,9 @@
     pkgs.ffmpeg
     # Fearlezz's actions check audits the GitHub workflows with it.
     pkgs.zizmor
+    # The release signing identity comes from 1Password through them (secretspec.toml).
+    pkgs.secretspec
+    pkgs._1password-cli
   ];
 
   # Xcode builds everything: its SDK, compiler and linker. Nix's default stdenv would win on
@@ -50,6 +53,28 @@
     package-app.exec = ''
       set -euo pipefail
       cd "${config.devenv.root}"
+      # With the release identity given (CI, from secretspec.toml), sign with it from a keychain
+      # of its own; otherwise build-app signs with this machine's identity.
+      if [ -n "''${HUBBAR_SIGNING_P12:-}" ]; then
+        keychain="$(mktemp -d)/release.keychain-db"
+        password="$(openssl rand -hex 16)"
+        security create-keychain -p "$password" "$keychain"
+        security set-keychain-settings "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        # security import tells the format from the file's extension.
+        p12="$(mktemp -d)/release.p12"
+        printf '%s' "$HUBBAR_SIGNING_P12" | base64 --decode > "$p12"
+        security import "$p12" -k "$keychain" -P "$HUBBAR_SIGNING_PASSWORD" -T /usr/bin/codesign
+        rm -f "$p12"
+        # Apple's intermediate that issues Apple Development certificates, so codesign trusts it.
+        curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$keychain.wwdr.cer"
+        security import "$keychain.wwdr.cer" -k "$keychain" || true
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+        security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+        HUBBAR_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)"
+        export HUBBAR_SIGN_IDENTITY
+        trap 'security delete-keychain "$keychain"' EXIT
+      fi
       app="$(build-app | tail -1)"
       version="''${HUBBAR_VERSION:-0.0.0-dev}"
       mkdir -p dist
