@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/gabber235/hubbar/compare/v0.1.0...v0.1.1) (2026-11-30)
+
+
+### Bug fixes
+
+* **release:** stop when the release signing identity is not valid ([#16](https://github.com/gabber235/hubbar/issues/16)) ([d8ea8fa](https://github.com/gabber235/hubbar/commit/d8ea8faa9920cafb617c5dfd3a6743858960d1ea))
+
 ## 0.1.0 (2026-11-30)
 
 
