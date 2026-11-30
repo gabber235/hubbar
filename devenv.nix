@@ -92,6 +92,13 @@
         security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
         security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
         HUBBAR_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)"
+        # A release must carry this identity: an expired or untrusted one would leave the app
+        # signed ad hoc, which macOS treats as a new app on every update.
+        if [ -z "$HUBBAR_SIGN_IDENTITY" ]; then
+          security find-identity -p codesigning "$keychain" >&2
+          echo "The release identity from secretspec.toml is not a valid Apple Development identity." >&2
+          exit 1
+        fi
         export HUBBAR_SIGN_IDENTITY
         trap 'security delete-keychain "$keychain"' EXIT
       fi
