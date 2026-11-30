@@ -10,6 +10,8 @@
     pkgs.ffmpeg
     # Fearlezz's actions check audits the GitHub workflows with it.
     pkgs.zizmor
+    # Fearlezz's osv-scanner check looks up Package.resolved's dependencies in osv.dev with it.
+    pkgs.osv-scanner
     # The release signing identity comes from 1Password through them (secretspec.toml).
     pkgs.secretspec
     pkgs._1password-cli
@@ -24,6 +26,24 @@
     # Runs the unit tests, printing only failures and the summary.
     test.exec = ''
       swift test --quiet "$@"
+    '';
+
+    # Runs the unit tests with coverage and writes it as lcov to the folder given (Fearlezz's
+    # tests check reads it), leaving out the tests and the dependencies under .build.
+    test-coverage.exec = ''
+      set -euo pipefail
+      out="$1"; shift
+      swift test --quiet --enable-code-coverage "$@"
+      bin="$(swift build --show-bin-path)"
+      # One bundle per test target, each named after it.
+      objects=()
+      for bundle in "$bin"/*.xctest; do
+        objects+=(-object "$bundle/Contents/MacOS/$(basename "$bundle" .xctest)")
+      done
+      xcrun llvm-cov export -format=lcov \
+        -instr-profile "$bin/codecov/default.profdata" \
+        -ignore-filename-regex '(/\.build/|/Tests/)' \
+        "''${objects[@]}" > "$out/lcov.info"
     '';
 
     # Builds build/Hubbar.app, signed with the Apple Development identity when one is present.
