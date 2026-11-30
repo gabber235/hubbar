@@ -1,0 +1,83 @@
+name: release
+
+# release-please keeps a release pull request open with the next version and its changelog, both
+# from the Conventional Commit titles on main. Merging it tags the release; the publish job then
+# builds and signs the app and `fearlezz run --release` puts the zip on the GitHub release.
+#
+# The release pull request is opened with the built in token, so it starts no workflows by
+# itself: edit it (its title or body) once to run the proof, which includes the release dry run.
+#
+# Run it by hand with an existing tag to build and upload that release again; Fearlezz skips a
+# release that already has its file.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and upload again, for example v0.1.0
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.out.outputs.tag }}
+    steps:
+      - name: Release pull request, or the release when it was merged
+        id: rp
+        if: github.event_name == 'push'
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+      - name: What to publish
+        id: out
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          CREATED: ${{ steps.rp.outputs.release_created }}
+          CREATED_TAG: ${{ steps.rp.outputs.tag_name }}
+        run: |
+          tag=${INPUT_TAG:-}
+          if [[ -z $tag && $CREATED == true ]]; then tag=$CREATED_TAG; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    # The app builds with Xcode 26 on macOS 26.
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # Reads the release profile of secretspec.toml (the signing identity) from 1Password.
+      OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: devenv
+      - run: nix profile install nixpkgs#devenv
+
+      - name: Build, sign and zip the app
+        run: >-
+          devenv shell -- secretspec run --profile release
+          --provider "onepassword://Seamlezz"
+          --reason "sign the hubbar release in CI"
+          -- package-app
+
+      - name: Put the zip on the GitHub release
+        run: devenv shell -- fearlezz run --release
