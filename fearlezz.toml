@@ -10,14 +10,17 @@ fearlezz = "0.6.0"
 # Built in pieces; override any field below, or drop a check with `off = true`.
 # `safety` scans for leaked secrets with gitleaks. `commits` holds pull request titles to
 # Conventional Commits, which release-please makes versions and release notes from.
-# `actions` audits the GitHub workflows with zizmor.
-use = ["devenv", "safety", "commits", "actions", "github"]
+# `actions` audits the GitHub workflows with zizmor. `osv-scanner` flags dependencies with known
+# vulnerabilities (GRDB, through Package.resolved).
+use = ["devenv", "safety", "commits", "actions", "github", "osv-scanner"]
 
 no_proof = ["*.md", "docs/**"]
 
-# The core's unit tests: hub and Usage Keeper parsing, activity, config, Keychain.
+# The unit tests: hub and Usage Keeper parsing, forecasts, layout, config, Keychain. Their
+# coverage (lcov) lets Fearlezz name changed lines no test ran.
 [check.tests]
-run = "swift test --quiet --xunit-output \"$FEARLEZZ_OUT/junit.xml\""
+run = "test-coverage \"$FEARLEZZ_OUT\" --xunit-output \"$FEARLEZZ_OUT/junit.xml\""
+coverage = "lcov"
 stage = "working"
 
 # The menu bar app itself, which no test target depends on.
@@ -39,6 +42,15 @@ stills = "stills/**/*.png"
 run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
 films = "films/**/*.mp4"
+
+# The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
+# once with the same sample data as HubbarLook, so the still holds no one's accounts. Fearlezz
+# records the window, which needs Screen Recording, so it runs on a developer's Mac, not in CI.
+[check.app-look]
+run = 'app="$(build-app | tail -1)" && exec "$app/Contents/MacOS/Hubbar" --look'
+stage = "look"
+# The app never quits by itself, so Fearlezz stops it after a few seconds.
+record = { still = "window", seconds = 5 }
 
 # The signed app, zipped, on the GitHub release of v{version}. release-please bumps the version
 # in Info.plist; its dry run builds the zip, so a release pull request proves it packages.
