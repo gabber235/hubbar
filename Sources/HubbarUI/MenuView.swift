@@ -6,14 +6,17 @@ import SwiftUI
 /// controls below.
 public struct MenuView: View {
     let content: MenuContent
+    /// Shows the connection settings; a problem in the menu is a button that calls it.
+    let openConnection: (() -> Void)?
     @Environment(\.openWindow) private var openWindow
 
     /// The id of the window that holds the layout editor and the rest of the settings.
     public static let settingsWindow = "settings"
     @Environment(\.dismiss) private var dismiss
 
-    public init(content: MenuContent) {
+    public init(content: MenuContent, openConnection: (() -> Void)? = nil) {
         self.content = content
+        self.openConnection = openConnection
     }
 
     public var body: some View {
@@ -26,15 +29,13 @@ public struct MenuView: View {
                 case .connecting where content.accounts.isEmpty:
                     ProgressView().frame(maxWidth: .infinity)
                 case let .failed(message):
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Palette.tight)
+                    problem(Label(message, systemImage: "exclamationmark.triangle"))
                 default:
                     EmptyView()
                 }
-                if let problem = content.historyProblem {
-                    Label(problem, systemImage: "clock.badge.exclamationmark")
+                if let historyProblem = content.historyProblem {
+                    problem(Label(historyProblem, systemImage: "clock.badge.exclamationmark"))
                         .font(.caption)
-                        .foregroundStyle(Palette.tight)
                 }
             }
 
@@ -45,21 +46,7 @@ public struct MenuView: View {
 
             Divider().padding(.top, 14).padding(.bottom, 8)
             HStack {
-                Button("Settings…") {
-                    // hubbar has no Dock icon, so it is not the active app while the menu is open,
-                    // and Settings would open behind the active app's windows. Activating hubbar is
-                    // not enough on its own: the window opens at its old place in the stack, so it is
-                    // brought to the front once it is there.
-                    dismiss()
-                    NSApplication.shared.activate()
-                    openWindow(id: Self.settingsWindow)
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(100))
-                        for window in NSApplication.shared.windows where window.isVisible && window.canBecomeMain {
-                            window.makeKeyAndOrderFront(nil)
-                        }
-                    }
-                }
+                Button("Settings…", action: openSettings)
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }
@@ -70,6 +57,40 @@ public struct MenuView: View {
         .padding(.top, 16)
         .padding(.bottom, 14)
         .frame(width: 320)
+    }
+
+    /// A problem, as a button to the connection settings where it can be looked into.
+    @ViewBuilder
+    private func problem(_ label: some View) -> some View {
+        if let openConnection {
+            Button {
+                openSettings()
+                openConnection()
+            } label: {
+                label.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.tight)
+            .help("Open the connection settings")
+        } else {
+            label.foregroundStyle(Palette.tight)
+        }
+    }
+
+    private func openSettings() {
+        // hubbar has no Dock icon, so it is not the active app while the menu is open, and
+        // Settings would open behind the active app's windows. Activating hubbar is not enough on
+        // its own: the window opens at its old place in the stack, so it is brought to the front
+        // once it is there.
+        dismiss()
+        NSApplication.shared.activate()
+        openWindow(id: Self.settingsWindow)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(100))
+            for window in NSApplication.shared.windows where window.isVisible && window.canBecomeMain {
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 }
 

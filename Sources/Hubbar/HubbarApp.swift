@@ -19,7 +19,7 @@ struct HubbarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(content: model.content)
+            MenuView(content: model.content) { model.showingConnection = true }
         } label: {
             MenuBarLabel(content: model.content)
         }

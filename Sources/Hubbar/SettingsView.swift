@@ -5,7 +5,6 @@ import SwiftUI
 /// The settings window: the layout editor, the pools' names, and where the services are.
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @State private var connecting = false
 
     var body: some View {
         // The window is the layout editor. Pools are renamed from the blocks that show them, and
@@ -21,11 +20,11 @@ struct SettingsView: View {
         .navigationTitle("hubbar")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Connection", systemImage: "network") { connecting = true }
+                Button("Connection", systemImage: "network") { model.showingConnection = true }
                     .help("The hub and Usage Keeper addresses and keys")
             }
         }
-        .sheet(isPresented: $connecting) {
+        .sheet(isPresented: $model.showingConnection) {
             ConnectionSettings(model: model)
         }
         .frame(minWidth: 1000, minHeight: 700)
@@ -51,6 +50,9 @@ struct ConnectionSettings: View {
             Section("Usage Keeper") {
                 TextField("Address", text: $keeperURL, prompt: Text("https://usage.example.net"))
                 SecureField("Password", text: $keeperPassword, prompt: Text("Leave empty to keep the stored password"))
+            }
+            if let history = model.history {
+                SyncStatusSection(history: history)
             }
             if let error {
                 Text(error).foregroundStyle(.red).font(.caption)
@@ -97,5 +99,68 @@ struct ConnectionSettings: View {
     private static func address(_ text: String) -> URL? {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespaces)), url.scheme?.hasPrefix("http") == true else { return nil }
         return url
+    }
+}
+
+/// How the Usage Keeper sync is doing, when it next runs, and a way to run it now.
+struct SyncStatusSection: View {
+    let history: HistorySync
+
+    var body: some View {
+        let status = history.status
+        Section("History sync") {
+            LabeledContent("Status") {
+                if status.syncing {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Syncing…")
+                    }
+                } else if let failure = status.failure {
+                    Label(Self.describe(failure), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.trailing)
+                } else if status.lastSuccess != nil {
+                    Label("Up to date", systemImage: "checkmark.circle").foregroundStyle(.green)
+                } else {
+                    Text("Waiting for the first sync").foregroundStyle(.secondary)
+                }
+            }
+            if status.failuresInARow > 0, let failedAt = status.failedAt {
+                LabeledContent("Failed") {
+                    Text("\(status.failuresInARow) in a row, last at \(failedAt, style: .time)")
+                }
+            }
+            LabeledContent("Last synced") {
+                if let last = status.lastSuccess {
+                    Text("\(last, style: .time) (\(last, style: .relative) ago)")
+                } else {
+                    Text("Not yet").foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("Next sync") {
+                if status.syncing {
+                    Text("Running now")
+                } else if let next = status.nextAttempt {
+                    Text("\(next, style: .time) (in \(next, style: .relative))")
+                } else {
+                    Text("Soon").foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Text(status.failure == nil ? "Syncs every 5 minutes." : "Retries sooner after a failure, then every 5 minutes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Sync Now", action: history.syncNow)
+                    .disabled(status.syncing)
+            }
+        }
+    }
+
+    private static func describe(_ failure: SyncStatus.Failure) -> String {
+        switch failure {
+        case .refused: "Usage Keeper refused the password."
+        case let .other(message): message
+        }
     }
 }
