@@ -38,6 +38,17 @@ final class AppModel {
     private var client: HubClient?
     private var loop: Task<Void, Never>?
     private let configStore = ConfigStore()
+    /// Fixed sample data shown instead of the hub's, for recording the real window (`--look`).
+    /// Nothing is read from or written to the config, the Keychain or the history then.
+    private let sample: MenuContent?
+
+    init(sample: MenuContent? = nil) {
+        self.sample = sample
+        if let sample {
+            layout = sample.layout
+            savedLayout = sample.layout
+        }
+    }
 
     /// Accounts are listed every 15 s; quota windows come from the provider through the hub, so they
     /// are read every 5 min, and every minute for the busy account.
@@ -47,13 +58,18 @@ final class AppModel {
     /// The forecast moves slowly; replaying the history every few minutes is plenty.
     private static let outlookInterval: TimeInterval = 300
 
-    var pools: [Pool] { Pool.resolve(poolConfig, accounts: activity.ordered) }
+    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: activity.ordered) }
 
     var content: MenuContent {
-        MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, plans: plans, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
+        if var sample {
+            sample.layout = layout
+            return sample
+        }
+        return MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, plans: plans, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
     }
 
     func start() {
+        guard sample == nil else { return }
         do {
             let config = try configStore.load()
             hubURL = config.hub?.url
@@ -77,7 +93,7 @@ final class AppModel {
     }
 
     private func saveLayoutIfChanged() {
-        guard layout != savedLayout else { return }
+        guard sample == nil, layout != savedLayout else { return }
         do {
             try LayoutStore().save(layout)
             savedLayout = layout
@@ -90,6 +106,7 @@ final class AppModel {
     /// Gives a pool a new name and short name. A pool hubbar made for a lone account is written
     /// to the config as a pool of that one account, so it keeps its name.
     func rename(_ pool: Pool, name: String, short: String) {
+        guard sample == nil else { return }
         do {
             var config = try configStore.load()
             var pools = config.pools ?? []

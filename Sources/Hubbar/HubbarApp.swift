@@ -1,4 +1,5 @@
 import HubbarCore
+import HubbarSample
 import HubbarUI
 import SwiftUI
 
@@ -6,8 +7,12 @@ import SwiftUI
 struct HubbarApp: App {
     @State private var model: AppModel
 
+    /// Launched with `--look`, the app opens its window at once with fixed sample data on a pinned
+    /// clock and locale, so the look check can record the real window without anyone's accounts.
+    private static let look = CommandLine.arguments.contains("--look")
+
     init() {
-        let model = AppModel()
+        let model = AppModel(sample: Self.look ? Sample.live : nil)
         model.start()
         _model = State(initialValue: model)
     }
@@ -24,8 +29,14 @@ struct HubbarApp: App {
         // the title, the way preference panes with tabs look, and this window is an editor.
         Window("hubbar", id: MenuView.settingsWindow) {
             SettingsView(model: model)
+                .environment(\.locale, Self.look ? Sample.locale : .autoupdatingCurrent)
+                .environment(\.timeZone, Self.look ? Sample.utc : .autoupdatingCurrent)
+                .environment(\.calendar, Self.look ? Sample.calendar : .autoupdatingCurrent)
+                // One size on every machine, whatever size the window last had there.
+                .frame(width: Self.look ? 1200 : nil, height: Self.look ? 800 : nil)
         }
+        .defaultLaunchBehavior(Self.look ? .presented : .automatic)
         .windowToolbarStyle(.unified)
-        .windowResizability(.contentMinSize)
+        .windowResizability(Self.look ? .contentSize : .contentMinSize)
     }
 }
