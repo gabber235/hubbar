@@ -5,7 +5,7 @@
 
 # The lowest Fearlezz this config needs; an older one refuses it. Raise it when the
 # config uses something a newer Fearlezz added.
-fearlezz = "0.5.3"
+fearlezz = "0.6.0"
 
 # Built in pieces; override any field below, or drop a check with `off = true`.
 # `safety` scans for leaked secrets with gitleaks. `commits` holds pull request titles to

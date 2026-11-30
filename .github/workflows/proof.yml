@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The same Fearlezz release as devenv.yaml pins, so CI writes the same skill files.
-      - uses: fearlezz-dev/fearlezz@dc1c497e6a55c1fbde8155c7f7a696b0dfa83c75 # v0.5.3
+      - uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
         with:
-          version: v0.5.3
+          version: v0.6.0
           devenv: true
