@@ -40,7 +40,7 @@ public struct SyncStatusSection: View {
             }
             if let streak = status.streak {
                 LabeledContent("Failed") {
-                    Text("\(streak.count) in a row, last at \(time(streak.lastAt))")
+                    Text("\(streak.count) in a row, last at \(Self.time(streak.lastAt, locale: locale, timeZone: timeZone))")
                 }
             }
             LabeledContent("Last synced") {
@@ -61,8 +61,7 @@ public struct SyncStatusSection: View {
                 LabeledContent("On this Mac") { warning(localProblem) }
             }
             HStack {
-                let every = "every \(Int(SyncStatus.interval / 60)) minutes"
-                Text(status.streak == nil ? "Syncs \(every)." : "Retries sooner after a failure, then \(every).")
+                Text(Self.pace(status))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -78,19 +77,30 @@ public struct SyncStatusSection: View {
             .multilineTextAlignment(.trailing)
     }
 
-    /// A time of day with how far it is from now, such as "08:36 (in 5 min)".
+    /// A time of day with how far it is from now, ticking with the clock.
     private func moment(_ date: Date) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let relative = RelativeDateTimeFormatter()
-            let _ = relative.locale = locale
-            let _ = relative.unitsStyle = .short
-            Text("\(time(date)) (\(relative.localizedString(for: date, relativeTo: now ?? context.date)))")
+            Text(Self.moment(date, now: now ?? context.date, locale: locale, timeZone: timeZone))
                 .monospacedDigit()
         }
     }
 
-    private func time(_ date: Date) -> String {
+    /// Such as "08:36 (in 5 min.)".
+    static func moment(_ date: Date, now: Date, locale: Locale, timeZone: TimeZone) -> String {
+        let relative = RelativeDateTimeFormatter()
+        relative.locale = locale
+        relative.unitsStyle = .short
+        return "\(time(date, locale: locale, timeZone: timeZone)) (\(relative.localizedString(for: date, relativeTo: now)))"
+    }
+
+    static func time(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
+    }
+
+    /// How often it syncs, as the line beside the button says it.
+    static func pace(_ status: SyncStatus) -> String {
+        let every = "every \(Int(SyncStatus.interval / 60)) minutes"
+        return status.streak == nil ? "Syncs \(every)." : "Retries sooner after a failure, then \(every)."
     }
 }
 
