@@ -33,6 +33,9 @@ final class AppModel {
     private var computingOutlook = false
     /// When the last poll finished; relative times in the menu count from it.
     private(set) var lastPoll = Date()
+    /// Whether the settings window shows the connection sheet; the menu sets it when a problem
+    /// is clicked.
+    var showingConnection = false
 
     private var quotaFetchedAt: [AccountID: Date] = [:]
     private var client: HubClient?

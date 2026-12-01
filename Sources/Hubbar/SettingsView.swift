@@ -5,7 +5,6 @@ import SwiftUI
 /// The settings window: the layout editor, the pools' names, and where the services are.
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @State private var connecting = false
 
     var body: some View {
         // The window is the layout editor. Pools are renamed from the blocks that show them, and
@@ -21,11 +20,11 @@ struct SettingsView: View {
         .navigationTitle("hubbar")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Connection", systemImage: "network") { connecting = true }
+                Button("Connection", systemImage: "network") { model.showingConnection = true }
                     .help("The hub and Usage Keeper addresses and keys")
             }
         }
-        .sheet(isPresented: $connecting) {
+        .sheet(isPresented: $model.showingConnection) {
             ConnectionSettings(model: model)
         }
         .frame(minWidth: 1000, minHeight: 700)
@@ -51,6 +50,9 @@ struct ConnectionSettings: View {
             Section("Usage Keeper") {
                 TextField("Address", text: $keeperURL, prompt: Text("https://usage.example.net"))
                 SecureField("Password", text: $keeperPassword, prompt: Text("Leave empty to keep the stored password"))
+            }
+            if let history = model.history {
+                SyncStatusSection(status: history.status, localProblem: history.storeProblem, syncNow: history.syncNow)
             }
             if let error {
                 Text(error).foregroundStyle(.red).font(.caption)

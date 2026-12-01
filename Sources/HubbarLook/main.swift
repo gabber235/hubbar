@@ -25,6 +25,27 @@ func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width
     Block(id: id, kind: kind, width: width, options: options)
 }
 
+/// The connection sheet's history sync section, with the sync in the given state.
+func syncSheet(_ status: SyncStatus) -> some View {
+    Form {
+        SyncStatusSection(status: status, now: now) {}
+    }
+    .formStyle(.grouped)
+    .frame(width: 460, height: 280)
+}
+
+/// The sync after it worked a few minutes ago, while it runs, and after two timeouts in a row.
+let syncStates: [(String, SyncStatus)] = {
+    var healthy = SyncStatus()
+    healthy.succeeded(at: now.addingTimeInterval(-160))
+    var running = healthy
+    running.began()
+    var failing = healthy
+    failing.failed(.other("The request timed out."), at: now.addingTimeInterval(-70))
+    failing.failed(.other("The request timed out."), at: now.addingTimeInterval(-20))
+    return [("ok", healthy), ("syncing", running), ("failing", failing)]
+}()
+
 /// Draws a view offscreen at its own size, at 2x, with the given appearance.
 @MainActor
 func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throws {
@@ -95,6 +116,13 @@ MainActor.assumeIsolated {
             let folder = output.appending(path: name)
             try still(MenuView(content: live), appearance: appearance, to: folder.appending(path: "menu.png"))
             try still(MenuView(content: unconfigured), appearance: appearance, to: folder.appending(path: "menu-not-configured.png"))
+            // A history problem, which opens the connection settings when clicked.
+            var stale = live
+            stale.historyProblem = "Usage Keeper: The request timed out."
+            try still(MenuView(content: stale) {}, appearance: appearance, to: folder.appending(path: "menu-history-problem.png"))
+            for (name, status) in syncStates {
+                try still(syncSheet(status), appearance: appearance, to: folder.appending(path: "connection-sync-\(name).png"))
+            }
             try still(MenuBarLabel(content: live).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar.png"))
             // Every menu bar block at every width, one line each.
             for width in Block.Width.allCases {
