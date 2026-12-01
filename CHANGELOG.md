@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/gabber235/hubbar/compare/v0.1.1...v0.1.2) (2026-12-01)
+
+
+### Bug fixes
+
+* **history:** retry a failed Usage Keeper sync sooner and show its status ([#18](https://github.com/gabber235/hubbar/issues/18)) ([7df8017](https://github.com/gabber235/hubbar/commit/7df8017115a8cf44b168af65721bb66285569b5d))
+
 ## [0.1.1](https://github.com/gabber235/hubbar/compare/v0.1.0...v0.1.1) (2026-11-30)
 
 
