@@ -67,7 +67,11 @@ public struct MenuView: View {
                 openSettings()
                 openConnection()
             } label: {
-                label.contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    label
+                    Image(systemName: "chevron.right").imageScale(.small).opacity(0.7)
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Palette.tight)
