@@ -1,5 +1,6 @@
 import Foundation
 import HubbarCore
+import HubbarUI
 import Observation
 
 /// Keeps the local usage history current: syncs Usage Keeper every few minutes (sooner after a
@@ -11,7 +12,7 @@ final class HistorySync {
     /// Where the Usage Keeper sync stands, for the menu and the connection settings.
     private(set) var status = SyncStatus()
     /// A failure to store or import history, apart from the sync itself.
-    private var storeProblem: String?
+    private(set) var storeProblem: String?
 
     /// Why the history is not current, when it is worth telling.
     var problem: String? { status.problem ?? storeProblem }

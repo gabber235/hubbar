@@ -52,7 +52,7 @@ struct ConnectionSettings: View {
                 SecureField("Password", text: $keeperPassword, prompt: Text("Leave empty to keep the stored password"))
             }
             if let history = model.history {
-                SyncStatusSection(status: history.status, syncNow: history.syncNow)
+                SyncStatusSection(status: history.status, localProblem: history.storeProblem, syncNow: history.syncNow)
             }
             if let error {
                 Text(error).foregroundStyle(.red).font(.caption)

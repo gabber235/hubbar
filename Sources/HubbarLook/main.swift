@@ -25,17 +25,13 @@ func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width
     Block(id: id, kind: kind, width: width, options: options)
 }
 
-/// The Usage Keeper part of the connection sheet, with the sync in the given state.
+/// The connection sheet's history sync section, with the sync in the given state.
 func syncSheet(_ status: SyncStatus) -> some View {
     Form {
-        Section("Usage Keeper") {
-            TextField("Address", text: .constant("https://usage.example.net"))
-            SecureField("Password", text: .constant(""), prompt: Text("Leave empty to keep the stored password"))
-        }
         SyncStatusSection(status: status, now: now) {}
     }
     .formStyle(.grouped)
-    .frame(width: 460, height: 420)
+    .frame(width: 460, height: 280)
 }
 
 /// The sync after it worked a few minutes ago, while it runs, and after two timeouts in a row.

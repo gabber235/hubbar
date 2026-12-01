@@ -2,18 +2,22 @@ import Foundation
 import HubbarCore
 import SwiftUI
 
-/// The connection settings' account of the Usage Keeper sync: how it is doing, when it last
-/// worked, when it runs next, and a button to run it now. Goes inside a `Form`.
+/// The connection settings' account of the usage history: how the Usage Keeper sync is doing, when
+/// it last worked and runs next, any trouble storing history on this Mac, and a button to sync now.
+/// Goes inside a `Form`.
 public struct SyncStatusSection: View {
     let status: SyncStatus
+    /// A failure to store or import history on this Mac, apart from the sync.
+    let localProblem: String?
     /// The clock relative times count from; nil follows the real clock, ticking every second.
     let now: Date?
     let syncNow: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
 
-    public init(status: SyncStatus, now: Date? = nil, syncNow: @escaping () -> Void) {
+    public init(status: SyncStatus, localProblem: String? = nil, now: Date? = nil, syncNow: @escaping () -> Void) {
         self.status = status
+        self.localProblem = localProblem
         self.now = now
         self.syncNow = syncNow
     }
@@ -26,19 +30,17 @@ public struct SyncStatusSection: View {
                         ProgressView().controlSize(.small)
                         Text("Syncing…")
                     }
-                } else if let failure = status.failure {
-                    Label(Self.describe(failure), systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Palette.tight)
-                        .multilineTextAlignment(.trailing)
+                } else if let streak = status.streak {
+                    warning(streak.failure.message)
                 } else if status.lastSuccess != nil {
                     Label("Up to date", systemImage: "checkmark.circle").foregroundStyle(.green)
                 } else {
                     Text("Waiting for the first sync").foregroundStyle(.secondary)
                 }
             }
-            if status.failuresInARow > 0, let failedAt = status.failedAt {
+            if let streak = status.streak {
                 LabeledContent("Failed") {
-                    Text("\(status.failuresInARow) in a row, last at \(time(failedAt))")
+                    Text("\(streak.count) in a row, last at \(time(streak.lastAt))")
                 }
             }
             LabeledContent("Last synced") {
@@ -49,16 +51,18 @@ public struct SyncStatusSection: View {
                 }
             }
             LabeledContent("Next sync") {
-                if status.syncing {
-                    Text("Running now")
-                } else if let next = status.nextAttempt {
-                    moment(next)
-                } else {
-                    Text("Soon").foregroundStyle(.secondary)
+                switch status.phase {
+                case .syncing: Text("Running now")
+                case let .waiting(until): moment(until)
+                case .pending: Text("Soon").foregroundStyle(.secondary)
                 }
             }
+            if let localProblem {
+                LabeledContent("On this Mac") { warning(localProblem) }
+            }
             HStack {
-                Text(status.failure == nil ? "Syncs every 5 minutes." : "Retries sooner after a failure, then every 5 minutes.")
+                let every = "every \(Int(SyncStatus.interval / 60)) minutes"
+                Text(status.streak == nil ? "Syncs \(every)." : "Retries sooner after a failure, then \(every).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -66,6 +70,12 @@ public struct SyncStatusSection: View {
                     .disabled(status.syncing)
             }
         }
+    }
+
+    private func warning(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .foregroundStyle(Palette.tight)
+            .multilineTextAlignment(.trailing)
     }
 
     /// A time of day with how far it is from now, such as "08:36 (in 5 min)".
@@ -82,11 +92,22 @@ public struct SyncStatusSection: View {
     private func time(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
     }
+}
 
-    private static func describe(_ failure: SyncStatus.Failure) -> String {
-        switch failure {
+extension SyncStatus.Failure {
+    /// The failure in a sentence, as the settings show it.
+    public var message: String {
+        switch self {
         case .refused: "Usage Keeper refused the password."
         case let .other(message): message
         }
+    }
+}
+
+extension SyncStatus {
+    /// What the menu shows, once the failures are worth showing.
+    public var problem: String? {
+        guard warns, let failure = streak?.failure else { return nil }
+        return failure == .refused ? failure.message : "Usage Keeper: \(failure.message)"
     }
 }

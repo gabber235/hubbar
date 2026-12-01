@@ -15,14 +15,25 @@ public struct SyncStatus: Equatable, Sendable {
         case other(String)
     }
 
+    /// The syncs that failed since the last one that worked.
+    public struct Streak: Equatable, Sendable {
+        /// What went wrong the latest time.
+        public var failure: Failure
+        public var count: Int
+        public var lastAt: Date
+    }
+
+    public enum Phase: Equatable, Sendable {
+        /// No sync is running or scheduled yet.
+        case pending
+        case syncing
+        case waiting(until: Date)
+    }
+
+    public private(set) var phase = Phase.pending
     public private(set) var lastSuccess: Date?
-    /// What went wrong in the latest sync, while syncs keep failing; nil once one works.
-    public private(set) var failure: Failure?
-    public private(set) var failedAt: Date?
-    public private(set) var failuresInARow = 0
-    /// When the next sync starts; nil while one is running or before the first.
-    public private(set) var nextAttempt: Date?
-    public private(set) var syncing = false
+    /// Nil once a sync works.
+    public private(set) var streak: Streak?
 
     /// How often a healthy sync runs.
     public static let interval: TimeInterval = 300
@@ -32,56 +43,48 @@ public struct SyncStatus: Equatable, Sendable {
 
     public init() {}
 
+    public var syncing: Bool { phase == .syncing }
+
+    /// Whether the failures so far are worth showing in the menu.
+    public var warns: Bool {
+        guard let streak else { return false }
+        return streak.failure == .refused || streak.count >= Self.warnAfter
+    }
+
     public mutating func began() {
-        syncing = true
-        nextAttempt = nil
+        phase = .syncing
     }
 
     /// Returns how long to wait before the next sync.
     @discardableResult
     public mutating func succeeded(at date: Date) -> TimeInterval {
-        syncing = false
         lastSuccess = date
-        failure = nil
-        failedAt = nil
-        failuresInARow = 0
-        return schedule(after: Self.interval, from: date)
+        streak = nil
+        return wait(Self.interval, from: date)
     }
 
     /// Returns how long to wait before the next sync.
     @discardableResult
     public mutating func failed(_ failure: Failure, at date: Date) -> TimeInterval {
-        syncing = false
-        self.failure = failure
-        failedAt = date
-        failuresInARow += 1
-        return schedule(after: retryDelay, from: date)
+        let count = (streak?.count ?? 0) + 1
+        streak = Streak(failure: failure, count: count, lastAt: date)
+        return wait(Self.retryDelay(after: failure, count: count), from: date)
     }
 
     /// The sync was stopped before it finished; nothing is learned from it.
     public mutating func cancelled() {
-        syncing = false
+        phase = .pending
     }
 
-    /// How long to wait after the latest failure: 30 s, 1, 2 and 4 min, then the normal interval.
-    var retryDelay: TimeInterval {
-        if failure == .refused { return Self.interval }
-        let doubled = Self.firstRetry * pow(2, Double(max(0, failuresInARow - 1)))
-        return min(doubled, Self.interval)
+    /// How long to wait after `count` failures in a row: 30 s, 1, 2 and 4 min, then the normal
+    /// interval.
+    static func retryDelay(after failure: Failure, count: Int) -> TimeInterval {
+        if failure == .refused { return interval }
+        return min(firstRetry * pow(2, Double(max(0, count - 1))), interval)
     }
 
-    /// What the menu shows, if anything.
-    public var problem: String? {
-        switch failure {
-        case nil: nil
-        case .refused: "Usage Keeper refused the password."
-        case let .other(message) where failuresInARow >= Self.warnAfter: "Usage Keeper: \(message)"
-        case .other: nil
-        }
-    }
-
-    private mutating func schedule(after delay: TimeInterval, from date: Date) -> TimeInterval {
-        nextAttempt = date.addingTimeInterval(delay)
+    private mutating func wait(_ delay: TimeInterval, from date: Date) -> TimeInterval {
+        phase = .waiting(until: date.addingTimeInterval(delay))
         return delay
     }
 }
