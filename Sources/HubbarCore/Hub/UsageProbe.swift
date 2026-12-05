@@ -38,7 +38,7 @@ public struct UsageProbe: Sendable, Equatable {
                 planURL: nil,
                 header: ["Authorization": "Bearer $TOKEN$"]
             )
-        case .other:
+        case .antigravity, .other:
             nil
         }
     }
@@ -57,7 +57,7 @@ public struct UsageProbe: Sendable, Equatable {
                 windows: [usage.rateLimit?.primaryWindow, usage.rateLimit?.secondaryWindow].compactMap { $0?.window },
                 plan: usage.planType.map(Self.planName)
             )
-        case .other:
+        case .antigravity, .other:
             return AccountUsage(windows: [])
         }
     }

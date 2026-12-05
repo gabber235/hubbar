@@ -120,4 +120,48 @@ struct OutlookTests {
         #expect(stats.usualUsed == nil)
         #expect(stats.percent(10) == nil)
     }
+
+    @Test func selfBookkeepingForecastsAndComputesStatsWithoutUsageKeeper() throws {
+        let agy = AccountID(rawValue: "antigravity:gemini-models")
+        let agyAccount = Account(id: agy, provider: .antigravity, label: "Gemini Models", status: .active, requestsServed: 0, recentRequests: [], sourceID: "antigravity")
+
+        // Record 14 days of self-bookkept quota readings (no Usage Keeper events at all!).
+        // Every day uses 20% between 10:00 and 11:00; weekly window resets every 7 days.
+        var samples: [QuotaSample] = []
+        var day = date("2026-11-02T00:00:00Z")
+        var reset = date("2026-11-06T00:00:00Z")
+        var cumulative = 0.0
+        while day < now {
+            if day >= reset {
+                reset += 7 * 86_400
+                cumulative = 0
+            }
+            samples.append(QuotaSample(account: agy, observedAt: day + 10 * 3600, window: QuotaWindow(length: .weekly, usedPercent: cumulative, resetsAt: reset)))
+            cumulative += 20
+            samples.append(QuotaSample(account: agy, observedAt: day + 11 * 3600, window: QuotaWindow(length: .weekly, usedPercent: cumulative, resetsAt: reset)))
+            day += 86_400
+        }
+        try store.record(samples)
+
+        // Current reading at 16 Nov 00:00: 60% used (from 13, 14, 15 Nov), resets 20 Nov 00:00.
+        let current = weekly(60, resets: "2026-11-20T00:00:00Z")
+        let pools = Pool.resolve([], accounts: [agyAccount])
+        let outlook = Outlook(pools: pools, accounts: [agyAccount], quotas: [agy: [current]], settings: [:], calendar: utc)
+
+        let computed = try outlook.compute(store: store, now: now)
+        let poolOutlook = try #require(computed[agy.rawValue])
+        // 40% left at 20% a day -> runs out on 17 Nov at 10:00 (when the 10:00..11:00 hour finishes the remaining 20%).
+        #expect(poolOutlook.runsOutAt == date("2026-11-17T10:00:00Z"))
+        #expect(poolOutlook.spareAtReset[agy] == 0)
+        #expect(poolOutlook.days.map(\.usualPercent) == [20, 20, 0, 0])
+
+        let allStats = try outlook.stats(store: store, now: now)
+        let agyStats = try #require(allStats[agy.rawValue])
+        #expect(agyStats.hasDollarSpend == false)
+        #expect(agyStats.dollarsPerPercent == 1.0)
+        #expect(agyStats.models.isEmpty)
+        #expect(abs((agyStats.usualUsed ?? 0) - 60) < 1e-6)
+        #expect(abs(agyStats.usualHours[10] - 20) < 1e-6)
+        #expect(agyStats.pastDays.count == 14)
+    }
 }

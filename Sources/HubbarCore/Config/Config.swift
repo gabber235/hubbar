@@ -10,12 +10,26 @@ public struct Config: Codable, Equatable, Sendable {
     public var pools: [Pool]?
     /// Settings per account, keyed by the hub's account id (`auth_index`).
     public var accounts: [String: AccountSettings]?
+    /// Configured telemetry & usage sources (CLIProxy hubs, Antigravity CLI, machines, cloud credits).
+    /// When nil, legacy `hub` and `usageKeeper` fields are synthesized as a single `.cliProxy` source.
+    public var sources: [SourceConfig]?
 
-    public init(hub: Service? = nil, usageKeeper: Service? = nil, pools: [Pool]? = nil, accounts: [String: AccountSettings]? = nil) {
+    public init(hub: Service? = nil, usageKeeper: Service? = nil, pools: [Pool]? = nil, accounts: [String: AccountSettings]? = nil, sources: [SourceConfig]? = nil) {
         self.hub = hub
         self.usageKeeper = usageKeeper
         self.pools = pools
         self.accounts = accounts
+        self.sources = sources
+    }
+
+    /// All configured sources, synthesizing the legacy `hub` / `usageKeeper` pair when `sources`
+    /// has not been written yet (or does not already include a `.cliProxy` entry).
+    public var resolvedSources: [SourceConfig] {
+        var list = sources ?? []
+        if let hub, !list.contains(where: { $0.kind == .cliProxy }) {
+            list.insert(.cliProxy(id: "hub", url: hub.url, usageKeeperURL: usageKeeper?.url), at: 0)
+        }
+        return list
     }
 
     public struct Pool: Codable, Equatable, Sendable {
