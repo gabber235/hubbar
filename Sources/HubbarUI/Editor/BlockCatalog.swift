@@ -26,6 +26,14 @@ struct BlockInfo {
         case .models: BlockInfo(title: "Models", summary: "Which models this window's use went to.", symbol: "cpu", hasWidths: true)
         case .chance: BlockInfo(title: "Run out chance", summary: "The chance the pool runs out before it resets.", symbol: "dice", hasWidths: true)
         case .reset: BlockInfo(title: "Resets", summary: "When the pool's room comes back.", symbol: "arrow.counterclockwise", hasWidths: true)
+        case .machines: BlockInfo(title: "Machines", summary: "Every monitored machine with CPU, memory, and active T3 threads.", symbol: "desktopcomputer", hasWidths: false)
+        case .machineCPU: BlockInfo(title: "Machine CPU", summary: "Live CPU utilization, load average, and recent history.", symbol: "cpu", hasWidths: true)
+        case .machineMemory: BlockInfo(title: "Machine Memory", summary: "Memory and swap usage for a monitored machine.", symbol: "memorychip", hasWidths: true)
+        case .machineProcesses: BlockInfo(title: "Processes & T3", summary: "Top resource-hungry processes and T3 Code worktree threads.", symbol: "list.bullet.rectangle", hasWidths: false)
+        case .credits: BlockInfo(title: "Cloud Credits", summary: "All cloud credit providers with remaining balance and runway.", symbol: "creditcard", hasWidths: false)
+        case .creditBalance: BlockInfo(title: "Credit Balance", summary: "Remaining prepaid balance and forecast days to zero.", symbol: "banknote", hasWidths: true)
+        case .creditBurn: BlockInfo(title: "Credit Burn", summary: "Daily cloud spend history against typical burn rate.", symbol: "flame", hasWidths: true)
+        case .creditBreakdown: BlockInfo(title: "Spend Breakdown", summary: "Cloud spend split by API key, model, or task.", symbol: "chart.pie", hasWidths: true)
         default: BlockInfo(title: kind.rawValue, summary: "Made by a newer hubbar; kept as it is.", symbol: "questionmark.square.dashed", hasWidths: false)
         }
     }

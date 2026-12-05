@@ -12,7 +12,7 @@ struct PoolsBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             ListTitle(text: "Pools")
             ForEach(content.pools) { pool in
-                PoolRow(pool: pool, content: content, look: block.look(on: .menu), answer: block.choice(.answer, on: .menu) ?? "outlook")
+                PoolRow(pool: pool, content: content, look: block.look(on: .menu), answer: block.choice(.answer, on: .menu) ?? "outlook", hoverPanelID: block.options["hoverPanel"])
             }
         }
     }
@@ -51,10 +51,10 @@ private struct PoolRow: View {
     let content: MenuContent
     let look: Look
     let answer: String
+    var hoverPanelID: String?
 
     var body: some View {
         let outlook = content.outlooks[pool.id]
-        let used = content.used(pool)
         HStack(spacing: 12) {
             Text(pool.name).lineLimit(1)
             Spacer(minLength: 8)
@@ -67,6 +67,6 @@ private struct PoolRow: View {
         .font(.callout)
         .monospacedDigit()
         .modifier(HoverHighlight())
-        .hoverPopUp(for: pool, content: content)
+        .hoverPopUp(for: pool, content: content, panelID: hoverPanelID)
     }
 }

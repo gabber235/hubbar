@@ -28,6 +28,7 @@ struct ProviderMark: View {
             switch provider {
             case .claude: self = .anthropic
             case .codex: self = .openAI
+            case .antigravity: self = .google
             case let .other(name):
                 let name = name.lowercased()
                 if ["gemini", "vertex", "antigravity"].contains(where: name.contains) { self = .google } else { return nil }

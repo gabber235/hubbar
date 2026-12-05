@@ -1,17 +1,262 @@
 import Foundation
 
-/// What the menu bar item, the menu, and the pop-up over a pool show, as lists of blocks. Every
-/// surface draws from this one value, and the settings editor changes only it.
-public struct Layout: Codable, Equatable, Sendable {
+/// A point on the infinite configuration canvas.
+public struct CanvasPoint: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+}
+
+/// An explicit connection wire between two nodes on the infinite canvas.
+public struct CanvasWire: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    /// Source node id (for example: "source:hub", "pool:claude", "item:main").
+    public var fromNode: String
+    public var fromPort: String
+    /// Target node id (for example: "pool:claude-spare", "item:main", "hover:pool-default").
+    public var toNode: String
+    public var toPort: String
+
+    public init(id: String = UUID().uuidString, fromNode: String, fromPort: String = "out", toNode: String, toPort: String = "in") {
+        self.id = id
+        self.fromNode = fromNode
+        self.fromPort = fromPort
+        self.toNode = toNode
+        self.toPort = toPort
+    }
+}
+
+/// Saved node positions and explicit wires for the unified infinite canvas studio.
+public struct CanvasLayout: Codable, Equatable, Sendable {
+    public var positions: [String: CanvasPoint]
+    public var wires: [CanvasWire]
+
+    public init(positions: [String: CanvasPoint] = [:], wires: [CanvasWire] = []) {
+        self.positions = positions
+        self.wires = wires
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        positions = try container.decodeIfPresent([String: CanvasPoint].self, forKey: .positions) ?? [:]
+        wires = try container.decodeIfPresent([CanvasWire].self, forKey: .wires) ?? []
+    }
+}
+
+/// One column (or swipeable page) inside a menu bar item's popover pane.
+public struct MenuColumn: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var title: String?
+    public var width: Double
+    public var blocks: [Block]
+
+    public init(id: String = UUID().uuidString, title: String? = nil, width: Double = 320, blocks: [Block] = []) {
+        self.id = id
+        self.title = title
+        self.width = width
+        self.blocks = blocks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 320
+        blocks = try container.decodeIfPresent([Block].self, forKey: .blocks) ?? []
+    }
+}
+
+/// One independent macOS menu bar item, with its own menu bar strip and its own multi-column or
+/// swipeable popover menu.
+public struct MenuBarEntry: Codable, Equatable, Sendable, Identifiable {
+    public enum Presentation: String, Codable, Sendable, CaseIterable {
+        /// All columns shown side-by-side in one wide dashboard pane.
+        case columns
+        /// Columns shown as swipeable / tabbed pages.
+        case pages
+    }
+
+    public var id: String
+    public var name: String
     public var menuBar: [Block]
-    public var menu: [Block]
-    /// Shown when hovering a pool in the menu; its subject is that pool.
-    public var hover: [Block]
+    public var columns: [MenuColumn]
+    public var presentation: Presentation
+    /// Default hover panel id opened by hoverable rows inside this menu.
+    public var defaultHoverID: String?
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String = "Main",
+        menuBar: [Block] = [],
+        columns: [MenuColumn] = [MenuColumn(id: "col-1", blocks: [])],
+        presentation: Presentation = .columns,
+        defaultHoverID: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.menuBar = menuBar
+        self.columns = columns.isEmpty ? [MenuColumn(id: "col-1", blocks: [])] : columns
+        self.presentation = presentation
+        self.defaultHoverID = defaultHoverID
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Main"
+        menuBar = try container.decodeIfPresent([Block].self, forKey: .menuBar) ?? []
+        let decodedColumns = try container.decodeIfPresent([MenuColumn].self, forKey: .columns) ?? []
+        columns = decodedColumns.isEmpty ? [MenuColumn(id: "col-1", blocks: [])] : decodedColumns
+        presentation = try container.decodeIfPresent(Presentation.self, forKey: .presentation) ?? .columns
+        defaultHoverID = try container.decodeIfPresent(String.self, forKey: .defaultHoverID)
+    }
+}
+
+/// A named hover submenu panel that opens beside a hovered pool, machine, credit account, or block.
+public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
+    public enum Trigger: String, Codable, Sendable, CaseIterable {
+        case pool
+        case machine
+        case creditAccount
+        case custom
+    }
+
+    public var id: String
+    public var name: String
+    public var trigger: Trigger
+    public var width: Double
+    public var blocks: [Block]
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String = "Pool details",
+        trigger: Trigger = .pool,
+        width: Double = 300,
+        blocks: [Block] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.trigger = trigger
+        self.width = width
+        self.blocks = blocks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Details"
+        trigger = try container.decodeIfPresent(Trigger.self, forKey: .trigger) ?? .pool
+        width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 300
+        blocks = try container.decodeIfPresent([Block].self, forKey: .blocks) ?? []
+    }
+}
+
+/// Everything hubbar draws across all menu bar items, their multi-column/swipeable menus, their
+/// named hover submenus, and the infinite canvas studio layout.
+///
+/// Backwards compatible with single-item layouts: `menuBar`, `menu`, and `hover` read and write the
+/// primary menu bar item's strip, its first column, and the primary hover panel.
+public struct Layout: Codable, Equatable, Sendable {
+    public var items: [MenuBarEntry]
+    public var hoverPanels: [HoverPanelLayout]
+    public var canvas: CanvasLayout
+
+    public init(items: [MenuBarEntry], hoverPanels: [HoverPanelLayout] = [], canvas: CanvasLayout = CanvasLayout()) {
+        self.items = items.isEmpty ? [MenuBarEntry(id: "main", name: "Main")] : items
+        self.hoverPanels = hoverPanels
+        self.canvas = canvas
+    }
 
     public init(menuBar: [Block], menu: [Block], hover: [Block]) {
-        self.menuBar = menuBar
-        self.menu = menu
-        self.hover = hover
+        self.items = [
+            MenuBarEntry(
+                id: "main",
+                name: "Main",
+                menuBar: menuBar,
+                columns: [MenuColumn(id: "col-1", blocks: menu)],
+                presentation: .columns,
+                defaultHoverID: "pool-default"
+            ),
+        ]
+        self.hoverPanels = [
+            HoverPanelLayout(id: "pool-default", name: "Pool details", trigger: .pool, width: 300, blocks: hover),
+        ]
+        self.canvas = CanvasLayout()
+    }
+
+    /// The primary menu bar item's strip blocks.
+    public var menuBar: [Block] {
+        get { items.first?.menuBar ?? [] }
+        set {
+            ensurePrimaryItem()
+            items[0].menuBar = newValue
+        }
+    }
+
+    /// The primary menu bar item's first column blocks.
+    public var menu: [Block] {
+        get { items.first?.columns.first?.blocks ?? [] }
+        set {
+            ensurePrimaryItem()
+            if items[0].columns.isEmpty { items[0].columns = [MenuColumn(id: "col-1", blocks: newValue)] }
+            else { items[0].columns[0].blocks = newValue }
+        }
+    }
+
+    /// The primary hover panel's blocks.
+    public var hover: [Block] {
+        get { hoverPanels.first?.blocks ?? [] }
+        set {
+            if hoverPanels.isEmpty {
+                hoverPanels = [HoverPanelLayout(id: "pool-default", name: "Pool details", trigger: .pool, blocks: newValue)]
+            } else {
+                hoverPanels[0].blocks = newValue
+            }
+        }
+    }
+
+    private mutating func ensurePrimaryItem() {
+        if items.isEmpty {
+            items = [MenuBarEntry(id: "main", name: "Main")]
+        }
+    }
+
+    /// Resolves the hover panel for an optional explicit panel id, menu default, or trigger kind.
+    public func hoverPanel(id: String? = nil, fallbackID: String? = nil, trigger: HoverPanelLayout.Trigger = .pool) -> HoverPanelLayout? {
+        if let id, let found = hoverPanels.first(where: { $0.id == id }) { return found }
+        if let fallbackID, let found = hoverPanels.first(where: { $0.id == fallbackID }) { return found }
+        return hoverPanels.first(where: { $0.trigger == trigger }) ?? hoverPanels.first
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case items, hoverPanels, canvas
+        // Legacy v1 keys
+        case menuBar, menu, hover
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let decodedItems = try container.decodeIfPresent([MenuBarEntry].self, forKey: .items), !decodedItems.isEmpty {
+            let decodedHovers = try container.decodeIfPresent([HoverPanelLayout].self, forKey: .hoverPanels) ?? []
+            let decodedCanvas = try container.decodeIfPresent(CanvasLayout.self, forKey: .canvas) ?? CanvasLayout()
+            self.init(items: decodedItems, hoverPanels: decodedHovers, canvas: decodedCanvas)
+        } else {
+            let bar = try container.decodeIfPresent([Block].self, forKey: .menuBar) ?? []
+            let menu = try container.decodeIfPresent([Block].self, forKey: .menu) ?? []
+            let hover = try container.decodeIfPresent([Block].self, forKey: .hover) ?? []
+            self.init(menuBar: bar, menu: menu, hover: hover)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(items, forKey: .items)
+        try container.encode(hoverPanels, forKey: .hoverPanels)
+        try container.encode(canvas, forKey: .canvas)
     }
 
     /// What hubbar shows before anyone changes it: the pool in use, by its short name, with its
@@ -43,7 +288,7 @@ public struct Layout: Codable, Equatable, Sendable {
     )
 }
 
-/// One piece of a surface: what it shows (`kind`), about which pool (`subject`), and how much
+/// One piece of a surface: what it shows (`kind`), about which subject (`subject`), and how much
 /// room it takes (`width`). Kinds this version does not know are kept as they are, so a layout
 /// written by a newer hubbar survives a round trip.
 public struct Block: Codable, Equatable, Sendable, Identifiable {
@@ -80,6 +325,7 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
             try container.encode(rawValue)
         }
 
+        // MARK: Quota & Pool blocks
         /// The pool's name.
         public static let name = Kind(rawValue: "name")
         /// How much of the pool's window is used now.
@@ -110,17 +356,49 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
         public static let chance = Kind(rawValue: "chance")
         /// When the pool's room comes back.
         public static let reset = Kind(rawValue: "reset")
+
+        // MARK: Machine monitoring blocks (Phase 3)
+        /// All monitored machines with live CPU & memory bars.
+        public static let machines = Kind(rawValue: "machines")
+        /// CPU utilization & sparkline for one machine.
+        public static let machineCPU = Kind(rawValue: "machineCPU")
+        /// Memory usage & pressure for one machine.
+        public static let machineMemory = Kind(rawValue: "machineMemory")
+        /// Top CPU/memory processes & T3 Code thread correlation for one machine.
+        public static let machineProcesses = Kind(rawValue: "machineProcesses")
+
+        // MARK: Cloud credits blocks (Phase 4)
+        /// All cloud credit providers with remaining balance & runway.
+        public static let credits = Kind(rawValue: "credits")
+        /// Remaining credit balance & runway for one provider.
+        public static let creditBalance = Kind(rawValue: "creditBalance")
+        /// Daily burn & spend history for one cloud credit provider.
+        public static let creditBurn = Kind(rawValue: "creditBurn")
+        /// Spend breakdown by API key, model, or task/workspace.
+        public static let creditBreakdown = Kind(rawValue: "creditBreakdown")
     }
 
-    /// Which pool a block is about.
+    /// Which entity a block is about.
     public enum Subject: Codable, Hashable, Sendable {
-        /// The pool of the account the hub is using right now, so the block follows it.
+        /// The pool of the account in use right now, so the block follows it.
         case inUse
         case pool(String)
+        case machine(String)
+        case creditAccount(String)
 
         public init(from decoder: any Decoder) throws {
             let text = try decoder.singleValueContainer().decode(String.self)
-            self = text == "inUse" ? .inUse : .pool(text.hasPrefix("pool:") ? String(text.dropFirst(5)) : text)
+            if text == "inUse" {
+                self = .inUse
+            } else if text.hasPrefix("machine:") {
+                self = .machine(String(text.dropFirst(8)))
+            } else if text.hasPrefix("credit:") {
+                self = .creditAccount(String(text.dropFirst(7)))
+            } else if text.hasPrefix("pool:") {
+                self = .pool(String(text.dropFirst(5)))
+            } else {
+                self = .pool(text)
+            }
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -128,6 +406,8 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
             switch self {
             case .inUse: try container.encode("inUse")
             case let .pool(id): try container.encode("pool:\(id)")
+            case let .machine(id): try container.encode("machine:\(id)")
+            case let .creditAccount(id): try container.encode("credit:\(id)")
             }
         }
     }

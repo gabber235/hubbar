@@ -89,7 +89,8 @@ extension BlockView {
             }
 
         case .spend:
-            guard let dollars = stats?.pastDays.map(\.dollars) else { return nil }
+            guard let stats, stats.hasDollarSpend else { return nil }
+            let dollars = stats.pastDays.map(\.dollars)
             return switch look {
             case .line: .line(dollars)
             case .columns: .columns(dollars)

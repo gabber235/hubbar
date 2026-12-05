@@ -19,6 +19,7 @@ public struct LayoutEditor: View {
     @State private var canvas: CGRect = .zero
     @State private var origin: CGPoint = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(layout: Binding<HubbarCore.Layout>, content: MenuContent, selection: String? = nil, rename: ((Pool, String, String) -> Void)? = nil) {
         _layout = layout
@@ -31,22 +32,25 @@ public struct LayoutEditor: View {
         let shown = drag.map { $0.apply(to: layout) } ?? layout
         let preview = content.with(shown)
         let handle = DragHandle(changed: dragChanged, ended: dragEnded)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                MenuBarPreview(blocks: shown.menuBar, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
-                HStack(alignment: .top, spacing: 32) {
-                    BlockColumn(surface: .menu, width: 320, blocks: shown.menu, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
-                    BlockColumn(surface: .hover, width: 300, blocks: shown.hover, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 32) {
+                    MenuBarPreview(blocks: shown.menuBar, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
+                    HStack(alignment: .top, spacing: 32) {
+                        BlockColumn(surface: .menu, width: 320, blocks: shown.menu, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
+                        BlockColumn(surface: .hover, width: 300, blocks: shown.hover, content: preview, selection: $selection, dragging: drag?.block.id, handle: handle)
+                    }
                 }
+                .padding(32)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollDisabled(drag != nil)
-        .contentShape(Rectangle())
-        .onTapGesture { selection = nil }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { canvas = $0 }
-        .inspector(isPresented: .constant(true)) {
+            .scrollDisabled(drag != nil)
+            .contentShape(Rectangle())
+            .onTapGesture { selection = nil }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { canvas = $0 }
+
+            Divider()
+
             Group {
                 if let id = selection, let block = layout.block(id), let surface = layout.locate(id)?.surface {
                     BlockInspector(block: block, surface: surface, content: content.with(layout), layout: $layout, selection: $selection, rename: rename)
@@ -54,8 +58,11 @@ public struct LayoutEditor: View {
                     BlockPalette(content: content.with(layout), handle: handle, dragging: drag?.kind)
                 }
             }
-            .inspectorColumnWidth(340)
+            .frame(width: 340)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.colorScheme, colorScheme)
         }
+        .foregroundStyle(.primary)
         .overlay(alignment: .topLeading) {
             if let drag {
                 Lifted(drag: drag, content: preview)
@@ -509,8 +516,8 @@ private struct PaletteTile: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.16 : 0.06)))
+        .background(Color(nsColor: .controlBackgroundColor), in: shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.16 : 0.08)))
         .shadow(color: .black.opacity(hovering ? 0.10 : 0.04), radius: hovering ? 8 : 3, y: hovering ? 3 : 1)
         .scaleEffect(hovering && !lifted ? 1.02 : 1)
         .opacity(lifted ? 0.4 : 1)
@@ -552,7 +559,7 @@ public struct InspectorStill: View {
     }
 }
 
-private struct BlockInspector: View {
+struct BlockInspector: View {
     let block: Block
     let surface: Surface
     let content: MenuContent
@@ -583,7 +590,43 @@ private struct BlockInspector: View {
                     }
                 }
 
-                if surface.choosesSubject, block.kind != .pools, block.kind != .accounts {
+                if [.machineCPU, .machineMemory, .machineProcesses].contains(block.kind), !content.machines.isEmpty {
+                    InspectorSection("Machine") {
+                        RowGroup(rows: content.machines) { machine in
+                            Button {
+                                update { $0.subject = .machine(machine.id) }
+                            } label: {
+                                HStack {
+                                    Text(machine.name)
+                                    Spacer()
+                                    if current.subject == .machine(machine.id) {
+                                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else if [.creditBalance, .creditBurn, .creditBreakdown].contains(block.kind), !content.credits.isEmpty {
+                    InspectorSection("Cloud Credits") {
+                        RowGroup(rows: content.credits) { credit in
+                            Button {
+                                update { $0.subject = .creditAccount(credit.sourceID) }
+                            } label: {
+                                HStack {
+                                    Text(credit.name)
+                                    Spacer()
+                                    if current.subject == .creditAccount(credit.sourceID) {
+                                        Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else if surface.choosesSubject, ![.pools, .accounts, .machines, .credits].contains(block.kind) {
                     // Following the pool in use and keeping to one pool are different kinds of
                     // choice, so they are two tiles; which pool comes after, only for the second.
                     InspectorSection("About") {
@@ -608,6 +651,28 @@ private struct BlockInspector: View {
                                 }
                             }
                             .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
+                }
+
+                if [.pools, .accounts].contains(block.kind), !layout.hoverPanels.isEmpty {
+                    let choices: [(id: String, name: String)] = [("", "Menu default")] + layout.hoverPanels.map { ($0.id, $0.name) }
+                    let selectedHover = current.options["hoverPanel"] ?? ""
+                    InspectorSection("Hover Submenu") {
+                        RowGroup(rows: choices) { item in
+                            Button {
+                                update { $0.options["hoverPanel"] = item.id.isEmpty ? nil : item.id }
+                            } label: {
+                                HStack {
+                                    Text(item.name).foregroundStyle(.primary)
+                                    Spacer()
+                                    if selectedHover == item.id {
+                                        Image(systemName: "checkmark").font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }

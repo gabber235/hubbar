@@ -28,13 +28,42 @@ public struct MenuContent: Sendable {
     /// By pool id; a pool is missing until the history has synced.
     public var stats: [String: PoolStats]
     public var layout: Layout
+    /// Configured telemetry/usage sources and their live health, rendered on the unified canvas studio.
+    public var sources: [SourceConfig]
+    public var sourceHealth: [String: SourceHealth]
+    /// Monitored physical/remote machines from `hubbar-node` agents.
+    public var machines: [MachineState]
+    /// Metered cloud credit providers and their runway forecasts.
+    public var credits: [CreditSnapshot]
     /// How times and days read: the person's own locale and time zone in the app, fixed ones in
     /// stills.
     public var locale: Locale
     public var timeZone: TimeZone
 
-    public init(connection: Connection, accounts: [Account], busy: AccountID?, quotas: [AccountID: [QuotaWindow]], plans: [AccountID: String] = [:], now: Date, historyProblem: String? = nil, pools: [Pool] = [], outlooks: [String: PoolOutlook] = [:], stats: [String: PoolStats] = [:], layout: Layout = .standard, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) {
+    public init(
+        connection: Connection,
+        accounts: [Account],
+        busy: AccountID?,
+        quotas: [AccountID: [QuotaWindow]],
+        plans: [AccountID: String] = [:],
+        now: Date,
+        historyProblem: String? = nil,
+        pools: [Pool] = [],
+        outlooks: [String: PoolOutlook] = [:],
+        stats: [String: PoolStats] = [:],
+        layout: Layout = .standard,
+        sources: [SourceConfig] = [],
+        sourceHealth: [String: SourceHealth] = [:],
+        machines: [MachineState] = [],
+        credits: [CreditSnapshot] = [],
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) {
         self.layout = layout
+        self.sources = sources
+        self.sourceHealth = sourceHealth
+        self.machines = machines
+        self.credits = credits
         self.locale = locale
         self.timeZone = timeZone
         self.stats = stats
@@ -59,6 +88,21 @@ public struct MenuContent: Sendable {
         switch subject {
         case let .pool(id): pools.first { $0.id == id }
         case .inUse: pools.first { pool in busy.map(pool.accounts.contains) ?? false } ?? pools.first
+        case .machine, .creditAccount: nil
+        }
+    }
+
+    public func machine(_ subject: Block.Subject) -> MachineState? {
+        switch subject {
+        case let .machine(id): machines.first { $0.id == id }
+        default: machines.first
+        }
+    }
+
+    public func credit(_ subject: Block.Subject) -> CreditSnapshot? {
+        switch subject {
+        case let .creditAccount(id): credits.first { $0.sourceID == id }
+        default: credits.first
         }
     }
 

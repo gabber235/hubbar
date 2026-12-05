@@ -28,6 +28,34 @@ struct BlockView: View {
             }
         case .models:
             stat { ModelsBlock.graphic($0, content, figure: Self.figure(block, content), legend: block.isOn(.legend, on: .menu)) }
+        case .machines:
+            MachinesBlock(block: block, content: content)
+        case .machineCPU:
+            if let machine = content.machine(block.subject) {
+                MachineCPUBlock.View(machine: machine, width: block.width)
+            }
+        case .machineMemory:
+            if let machine = content.machine(block.subject) {
+                MachineMemoryBlock.View(machine: machine, width: block.width)
+            }
+        case .machineProcesses:
+            if let machine = content.machine(block.subject) {
+                MachineProcessesBlock(machine: machine)
+            }
+        case .credits:
+            CreditsBlock(block: block, content: content)
+        case .creditBalance:
+            if let credit = content.credit(block.subject) {
+                CreditBalanceBlock.View(credit: credit, width: block.width)
+            }
+        case .creditBurn:
+            if let credit = content.credit(block.subject) {
+                CreditBurnBlock.View(credit: credit, width: block.width)
+            }
+        case .creditBreakdown:
+            if let credit = content.credit(block.subject) {
+                CreditBreakdownBlock(credit: credit)
+            }
         default:
             stat { figure($0, look) }
         }
@@ -50,6 +78,18 @@ struct BlockView: View {
     /// The block's reading, for the kinds that have one, counted the way it is set on `surface`.
     @MainActor
     static func reading(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Reading? {
+        switch block.kind {
+        case .machineCPU:
+            return content.machine(block.subject).map(MachineCPUBlock.reading)
+        case .machineMemory:
+            return content.machine(block.subject).map(MachineMemoryBlock.reading)
+        case .creditBalance:
+            return content.credit(block.subject).map(CreditBalanceBlock.reading)
+        case .creditBurn:
+            return content.credit(block.subject).map(CreditBurnBlock.reading)
+        default:
+            break
+        }
         guard let pool = content.pool(block.subject) else { return nil }
         let down = block.countsDown(on: surface)
         return switch block.kind {
@@ -76,13 +116,21 @@ struct BlockView: View {
         case .pools: !content.pools.isEmpty
         case .accounts: !content.accounts.isEmpty
         case .gauge: content.pool(block.subject) != nil
+        case .machines: !content.machines.isEmpty
+        case .machineCPU, .machineMemory: content.machine(block.subject) != nil
+        case .machineProcesses:
+            content.machine(block.subject).map { !$0.snapshot.topCPUProcesses.isEmpty || !$0.snapshot.t3Threads.isEmpty } ?? false
+        case .credits: !content.credits.isEmpty
+        case .creditBalance, .creditBurn: content.credit(block.subject) != nil
+        case .creditBreakdown:
+            content.credit(block.subject).map { !$0.breakdown.isEmpty } ?? false
         default: reading(block, content) != nil
         }
     }
 
     /// Kinds that always take a row of their own.
     static func takesRow(_ kind: Block.Kind) -> Bool {
-        [.pools, .accounts].contains(kind)
+        [.pools, .accounts, .machines, .machineProcesses, .credits, .creditBreakdown].contains(kind)
     }
 }
 

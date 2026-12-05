@@ -52,6 +52,7 @@ func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throw
     let host = NSHostingView(rootView: view
         // A still shows where things end up, never a frame partway through an animation.
         .transaction { $0.disablesAnimations = true }
+        .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light)
         .environment(\.locale, locale)
         .environment(\.timeZone, utc)
         .environment(\.calendar, calendar)
@@ -205,6 +206,37 @@ MainActor.assumeIsolated {
             var runningOut = live
             runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]
             try still(MenuView(content: runningOut), appearance: appearance, to: folder.appending(path: "menu-running-out.png"))
+
+            // Multi-column dashboard pane combining AI Quotas, Machines (with T3 threads), and Cloud Credits.
+            let wideEntry = MenuBarEntry(
+                id: "dashboard",
+                name: "Dashboard",
+                menuBar: [
+                    Block(kind: .name, width: .compact),
+                    Block(kind: .outlook, width: .regular),
+                    Block(kind: .machineCPU, subject: .machine("mac-studio"), width: .compact),
+                    Block(kind: .creditBalance, subject: .creditAccount("openrouter"), width: .compact),
+                ],
+                columns: [
+                    MenuColumn(id: "c1", title: "AI Quotas", width: 320, blocks: [
+                        Block(kind: .outlook, width: .wide),
+                        Block(kind: .pools, width: .wide),
+                    ]),
+                    MenuColumn(id: "c2", title: "Machines & Credits", width: 320, blocks: [
+                        Block(kind: .machines, width: .wide),
+                        Block(kind: .machineProcesses, subject: .machine("mac-studio"), width: .wide),
+                        Block(kind: .credits, width: .wide),
+                        Block(kind: .creditBreakdown, subject: .creditAccount("openrouter"), width: .wide),
+                    ]),
+                ],
+                presentation: .columns
+            )
+            try still(MenuView(content: live, entry: wideEntry), appearance: appearance, to: folder.appending(path: "menu-multi-column.png"))
+
+            // Unified Infinite Canvas Studio preview.
+            var studioLayout = live.layout
+            studioLayout.autoArrange(sourceIDs: live.sources.map(\.id), poolIDs: live.pools.map(\.id))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))
