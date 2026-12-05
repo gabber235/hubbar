@@ -1,0 +1,30 @@
+# hubbar-node
+
+Lightweight cross-platform Rust machine telemetry agent for **hubbar**.
+
+Samples CPU, per-core load, memory, swap, top CPU/memory processes, and correlates active processes to **T3 Code worktree threads** (`~/.t3/worktrees/<project>/<thread-id>`). Maintains a rolling 7-day history in JSONL and serves an authenticated HTTP JSON API.
+
+## Build & Run
+
+```sh
+cargo build --release --manifest-path agent/Cargo.toml
+
+# Bind on your Tailscale / LAN interface with a bearer token:
+./agent/target/release/hubbar-node \
+  --bind 0.0.0.0:9410 \
+  --token "your-secret-token" \
+  --interval 5
+```
+
+Or configure via environment variables:
+- `HUBBAR_NODE_BIND` (default `127.0.0.1:9410`)
+- `HUBBAR_NODE_TOKEN` (optional bearer secret; required for `/v1/snapshot` and `/v1/history` when set)
+- `HUBBAR_NODE_INTERVAL` (default `5` seconds)
+- `HUBBAR_NODE_HISTORY` (default `~/.local/share/hubbar-node/history.jsonl`, or `none`)
+- `HUBBAR_NODE_NAME` (override reported hostname)
+
+## Endpoints
+
+- `GET /v1/health` — liveness, version, hostname, uptime
+- `GET /v1/snapshot` — current CPU, memory, swap, load, top CPU/memory processes, and T3 Code thread breakdown
+- `GET /v1/history?hours=24&max_points=180` — rolling historical time series
