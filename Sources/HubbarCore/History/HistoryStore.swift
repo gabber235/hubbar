@@ -71,6 +71,24 @@ public struct HistoryStore: Sendable {
                 t.column("value", .text).notNull()
             }
         }
+        migrator.registerMigration("v2") { db in
+            try db.create(table: "creditLedger") { t in
+                t.primaryKey("id", .text)
+                t.column("sourceID", .text).notNull().indexed()
+                t.column("timestamp", .double).notNull()
+                t.column("amountDollars", .double).notNull()
+                t.column("note", .text)
+            }
+            try db.create(table: "machineSample") { t in
+                t.column("machineID", .text).notNull()
+                t.column("observedAt", .double).notNull()
+                t.column("cpuPercent", .double).notNull()
+                t.column("memoryUsedBytes", .integer).notNull()
+                t.column("memoryTotalBytes", .integer).notNull()
+                t.column("load1m", .double).notNull()
+                t.primaryKey(["machineID", "observedAt"])
+            }
+        }
         return migrator
     }
 
@@ -187,6 +205,52 @@ public struct HistoryStore: Sendable {
         }
     }
 
+    /// Stores only samples whose reading changed or whose heartbeat interval elapsed since the
+    /// previous stored reading for that account and window, keeping SQLite compact while preserving
+    /// exact active vs. idle timing for self-bookkeeping.
+    @discardableResult
+    public func recordIfChanged(_ samples: [QuotaSample], heartbeatInterval: TimeInterval = QuotaBookkeeper.defaultHeartbeat) throws -> Int {
+        try db.write { db in
+            var written = 0
+            for sample in samples {
+                let row = try Row.fetchOne(db, sql: """
+                    SELECT observedAt, usedPercent, resetsAt FROM quotaSample
+                    WHERE account = ? AND windowSeconds = ?
+                    ORDER BY observedAt DESC LIMIT 1
+                    """, arguments: [sample.account.rawValue, sample.window.length.seconds])
+                let previous: QuotaSample? = row.map { row in
+                    QuotaSample(
+                        account: sample.account,
+                        observedAt: Date(timeIntervalSince1970: row["observedAt"]),
+                        window: QuotaWindow(
+                            length: sample.window.length,
+                            usedPercent: row["usedPercent"],
+                            resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
+                        )
+                    )
+                }
+                guard QuotaBookkeeper.shouldRecord(sample, after: previous, heartbeatInterval: heartbeatInterval) else { continue }
+                try db.execute(sql: """
+                    INSERT OR REPLACE INTO quotaSample (account, windowSeconds, observedAt, usedPercent, resetsAt)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, arguments: [
+                        sample.account.rawValue, sample.window.length.seconds, sample.observedAt.timeIntervalSince1970,
+                        sample.window.usedPercent, sample.window.resetsAt?.timeIntervalSince1970,
+                    ])
+                written += 1
+            }
+            return written
+        }
+    }
+
+    /// The earliest moment Hubbar recorded a quota sample for `account`, if any.
+    public func firstQuotaSampleDate(account: AccountID) throws -> Date? {
+        try db.read { db in
+            let timestamp = try Double.fetchOne(db, sql: "SELECT MIN(observedAt) FROM quotaSample WHERE account = ?", arguments: [account.rawValue])
+            return timestamp.map(Date.init(timeIntervalSince1970:))
+        }
+    }
+
     /// The latest reading of each window length that has not reset by `now`.
     public func lastKnownWindows(account: AccountID, now: Date) throws -> [QuotaWindow] {
         let open = try quotaSamples(account: account).filter { ($0.window.resetsAt ?? .distantPast) > now }
@@ -207,6 +271,82 @@ public struct HistoryStore: Sendable {
                     )
                 )
             }
+        }
+    }
+
+    // MARK: Cloud Credit Ledger
+
+    public func addCreditLedgerEntry(_ entry: CreditLedgerEntry) throws {
+        try db.write { db in
+            try db.execute(sql: """
+                INSERT OR REPLACE INTO creditLedger (id, sourceID, timestamp, amountDollars, note)
+                VALUES (?, ?, ?, ?, ?)
+                """, arguments: [entry.id, entry.sourceID, entry.timestamp.timeIntervalSince1970, entry.amountDollars, entry.note])
+        }
+    }
+
+    public func deleteCreditLedgerEntry(id: String) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM creditLedger WHERE id = ?", arguments: [id])
+        }
+    }
+
+    public func creditLedger(for sourceID: String) throws -> [CreditLedgerEntry] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM creditLedger WHERE sourceID = ? ORDER BY timestamp DESC", arguments: [sourceID]).map { row in
+                CreditLedgerEntry(
+                    id: row["id"],
+                    sourceID: row["sourceID"],
+                    timestamp: Date(timeIntervalSince1970: row["timestamp"]),
+                    amountDollars: row["amountDollars"],
+                    note: row["note"]
+                )
+            }
+        }
+    }
+
+    // MARK: Machine History Cache
+
+    public func recordMachineSamples(_ samples: [MachineSample], machineID: String) throws {
+        try db.write { db in
+            let statement = try db.makeStatement(sql: """
+                INSERT OR REPLACE INTO machineSample (machineID, observedAt, cpuPercent, memoryUsedBytes, memoryTotalBytes, load1m)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """)
+            for sample in samples {
+                try statement.execute(arguments: [
+                    machineID,
+                    sample.observedAt.timeIntervalSince1970,
+                    sample.cpuPercent,
+                    Int64(bitPattern: sample.memoryUsedBytes),
+                    Int64(bitPattern: sample.memoryTotalBytes),
+                    sample.load1m,
+                ])
+            }
+        }
+    }
+
+    public func machineSamples(machineID: String, since start: Date) throws -> [MachineSample] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT * FROM machineSample WHERE machineID = ? AND observedAt >= ? ORDER BY observedAt
+                """, arguments: [machineID, start.timeIntervalSince1970]).map { row in
+                let used: Int64 = row["memoryUsedBytes"]
+                let total: Int64 = row["memoryTotalBytes"]
+                return MachineSample(
+                    observedAt: Date(timeIntervalSince1970: row["observedAt"]),
+                    cpuPercent: row["cpuPercent"],
+                    memoryUsedBytes: UInt64(bitPattern: used),
+                    memoryTotalBytes: UInt64(bitPattern: total),
+                    load1m: row["load1m"]
+                )
+            }
+        }
+    }
+
+    public func pruneMachineSamples(olderThan cutoff: Date) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM machineSample WHERE observedAt < ?", arguments: [cutoff.timeIntervalSince1970])
         }
     }
 }

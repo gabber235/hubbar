@@ -70,7 +70,7 @@ enum PerDayBlock {
 @MainActor
 enum SpendBlock {
     static func reading(_ pool: Pool, _ content: MenuContent) -> Reading? {
-        guard let stats = content.stats[pool.id] else { return nil }
+        guard let stats = content.stats[pool.id], stats.hasDollarSpend else { return nil }
         return Reading(
             title: "Spend", value: stats.spent.dollars,
             caption: "this window, at list price",
@@ -120,7 +120,7 @@ enum ModelsBlock {
 
     /// Each model's share of the window's spend, in percent, most first.
     static func shares(_ pool: Pool, _ content: MenuContent) -> [(model: String, part: Double)]? {
-        guard let stats = content.stats[pool.id], stats.spent > 0 else { return nil }
+        guard let stats = content.stats[pool.id], stats.hasDollarSpend, stats.spent > 0 else { return nil }
         return stats.models.map { ($0.model, $0.dollars / stats.spent * 100) }
     }
 }

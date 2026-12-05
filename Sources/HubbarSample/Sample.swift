@@ -73,7 +73,68 @@ public enum Sample {
             usualToday: 2, todayHours: [0, 0, 0, 0, 0, 0, 0, 0.4, 0.6], usualHours: usualDay.map { $0 / 10 }
         ),
     ]
-    public static let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, locale: locale, timeZone: utc)
+    public static let sources: [SourceConfig] = [
+        .cliProxy(id: "hub", name: "CLIProxy Hub", url: URL(string: "https://cliproxy.example.net")!, usageKeeperURL: URL(string: "https://usage.example.net")!),
+        .antigravity(id: "antigravity", name: "Antigravity CLI"),
+        SourceConfig(id: "mac-studio", kind: .machine, name: "Mac Studio", options: ["url": "http://mac-studio.local:9410"]),
+        SourceConfig(id: "openrouter", kind: .cloudCredits, name: "OpenRouter", options: ["provider": "openrouter"]),
+    ]
+    public static let sourceHealth: [String: SourceHealth] = [
+        "hub": .live(now),
+        "antigravity": .live(now),
+        "mac-studio": .live(now),
+        "openrouter": .live(now),
+    ]
+    public static let machines: [MachineState] = [
+        MachineState(
+            id: "mac-studio",
+            name: "Mac Studio",
+            snapshot: MachineSnapshot(
+                hostname: "mac-studio",
+                observedAt: now,
+                uptimeSeconds: 432_000,
+                cpuPercent: 38,
+                cpuCores: 24,
+                load1m: 4.12,
+                memoryUsedBytes: 42_949_672_960,
+                memoryTotalBytes: 68_719_476_736,
+                topCPUProcesses: [
+                    ProcessMetric(pid: 4102, name: "swift-frontend", cpuPercent: 21, memoryBytes: 3_200_000_000, project: "hubbar", t3ThreadID: "t3-0f15ee4e"),
+                    ProcessMetric(pid: 8821, name: "rustc", cpuPercent: 11, memoryBytes: 1_900_000_000, project: "hubbar", t3ThreadID: "t3-0f15ee4e"),
+                ],
+                t3Threads: [
+                    ThreadResourceUsage(project: "hubbar", threadID: "t3-0f15ee4e", cpuPercent: 32, memoryBytes: 5_100_000_000, processCount: 2, topProcess: "swift-frontend"),
+                ]
+            ),
+            history: [22, 26, 31, 48, 42, 35, 38].enumerated().map {
+                MachineSample(observedAt: now.addingTimeInterval(Double($0.offset - 6) * 300), cpuPercent: $0.element, memoryUsedBytes: 42_000_000_000, memoryTotalBytes: 68_719_476_736, load1m: 3.5)
+            }
+        ),
+    ]
+    public static let credits: [CreditSnapshot] = [
+        CreditSnapshot(
+            sourceID: "openrouter",
+            provider: .openRouter,
+            name: "OpenRouter",
+            observedAt: now,
+            remainingDollars: 142.50,
+            totalPurchasedDollars: 250.0,
+            spentTodayDollars: 4.80,
+            spent30dDollars: 107.50,
+            dailySpend: [3.2, 5.1, 4.4, 6.0, 2.8, 4.9, 4.8].enumerated().map {
+                CreditDaySpend(start: today.addingTimeInterval(Double($0.offset - 6) * 86_400), dollars: $0.element)
+            },
+            breakdown: [
+                CreditBreakdownItem(category: .model, label: "Claude Opus", dollars: 64.0),
+                CreditBreakdownItem(category: .model, label: "Gemini 4", dollars: 28.5),
+                CreditBreakdownItem(category: .apiKey, label: "t3-prod", dollars: 15.0),
+            ],
+            dailyBurnRate: 4.5,
+            runwayDays: 31.6,
+            runsOutAt: now.addingTimeInterval(31.6 * 86_400)
+        ),
+    ]
+    public static let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, sources: sources, sourceHealth: sourceHealth, machines: machines, credits: credits, locale: locale, timeZone: utc)
     public static let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
     /// The busy Claude pool partway through more use: used, spare at the reset, the chance it runs

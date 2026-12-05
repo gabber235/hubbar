@@ -9,7 +9,9 @@ import SwiftUI
 enum TodayBlock {
     static func reading(_ pool: Pool, _ content: MenuContent) -> Reading? {
         guard let stats = content.stats[pool.id] else { return nil }
-        let amount = { (dollars: Double) in stats.percent(dollars)?.share ?? dollars.dollars }
+        let amount = { (value: Double) in
+            stats.hasDollarSpend ? (stats.percent(value)?.share ?? value.dollars) : value.share
+        }
         let tone: Reading.Tone = stats.usualToday.map { usual in stats.spentToday > usual * 2 && stats.spentToday - usual > 1 ? .tight : .plain } ?? .plain
         return Reading(
             title: "Today", value: amount(stats.spentToday),

@@ -3,23 +3,25 @@ import HubbarCore
 import HubbarUI
 import Observation
 
-/// The app's live state: what the hub reports and how fresh it is. Owns the polling loop.
+/// The app's live state: every configured source, its health, accounts, quotas, history, and
+/// forecasts. Owns the per-source polling loops and local SQLite self-bookkeeping.
 @MainActor
 @Observable
 final class AppModel {
     typealias Connection = MenuContent.Connection
 
     private(set) var connection = Connection.notConfigured
-    private(set) var activity = Activity()
-    private(set) var quotas: [AccountID: [QuotaWindow]] = [:]
-    private(set) var plans: [AccountID: String] = [:]
-    private(set) var hubURL: URL?
-    private(set) var usageKeeperURL: URL?
-    private(set) var history: HistorySync?
+    private(set) var sourceHealth: [String: SourceHealth] = [:]
+    private(set) var sources: [SourceConfig] = []
+    private(set) var aggregator = SourceAggregator()
+    private(set) var machinesBySource: [String: MachineState] = [:]
+    private(set) var creditsBySource: [String: CreditSnapshot] = [:]
+    private(set) var historySyncs: [String: HistorySync] = [:]
+    private(set) var historyStoreProblem: String?
     private(set) var outlooks: [String: PoolOutlook] = [:]
     private(set) var stats: [String: PoolStats] = [:]
-    /// What the menu bar and menu show. The layout editor binds to it directly; every change
-    /// that differs from the file is written back to it.
+    /// What the menu bar and menu show. The studio binds to it directly; every change that differs
+    /// from the file is written back to it.
     var layout = Layout.standard {
         didSet { saveLayoutIfChanged() }
     }
@@ -33,15 +35,16 @@ final class AppModel {
     private var computingOutlook = false
     /// When the last poll finished; relative times in the menu count from it.
     private(set) var lastPoll = Date()
-    /// Whether the settings window shows the connection sheet; the menu sets it when a problem
-    /// is clicked.
-    var showingConnection = false
 
+    private var historyStore: HistoryStore?
+    private var hubActivity: [String: Activity] = [:]
     private var quotaFetchedAt: [AccountID: Date] = [:]
-    private var client: HubClient?
-    private var loop: Task<Void, Never>?
+    private var machinePrunedAt: [String: Date] = [:]
+    private var sourceLoops: [String: Task<Void, Never>] = [:]
+    private var outlookTask: Task<Void, Never>?
+    private var generation = 0
     private let configStore = ConfigStore()
-    /// Fixed sample data shown instead of the hub's, for recording the real window (`--look`).
+    /// Fixed sample data shown instead of live sources, for recording the real window (`--look`).
     /// Nothing is read from or written to the config, the Keychain or the history then.
     private let sample: MenuContent?
 
@@ -53,45 +56,469 @@ final class AppModel {
         }
     }
 
-    /// Accounts are listed every 15 s; quota windows come from the provider through the hub, so they
-    /// are read every 5 min, and every minute for the busy account.
+    /// Hub accounts are listed every 15 s; provider quotas are read every 5 min (every minute for
+    /// the busy account). Antigravity CLI polls every 2 min by default for fine-grained self-bookkeeping.
     private static let accountsInterval = Duration.seconds(15)
     private static let quotaInterval: TimeInterval = 300
     private static let busyQuotaInterval: TimeInterval = 60
+    private static let antigravityInterval: TimeInterval = 120
     /// The forecast moves slowly; replaying the history every few minutes is plenty.
     private static let outlookInterval: TimeInterval = 300
+    /// Retain 7 days of cached machine metrics in SQLite.
+    private static let machineRetention: TimeInterval = 7 * 86_400
 
-    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: activity.ordered) }
+    var accounts: [Account] { aggregator.orderedAccounts }
+    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: accounts) }
+    var machines: [MachineState] { machinesBySource.keys.sorted().compactMap { machinesBySource[$0] } }
+    var credits: [CreditSnapshot] { creditsBySource.keys.sorted().compactMap { creditsBySource[$0] } }
 
     var content: MenuContent {
         if var sample {
             sample.layout = layout
             return sample
         }
-        return MenuContent(connection: connection, accounts: activity.ordered, busy: activity.busy, quotas: quotas, plans: plans, now: lastPoll, historyProblem: history?.problem, pools: pools, outlooks: outlooks, stats: stats, layout: layout)
+        return MenuContent(
+            connection: connection,
+            accounts: accounts,
+            busy: aggregator.busy,
+            quotas: aggregator.quotas,
+            plans: aggregator.plans,
+            now: lastPoll,
+            historyProblem: combinedProblem,
+            pools: pools,
+            outlooks: outlooks,
+            stats: stats,
+            layout: layout,
+            sources: sources,
+            sourceHealth: sourceHealth,
+            machines: machines,
+            credits: credits
+        )
+    }
+
+    private var combinedProblem: String? {
+        if let problem = historySyncs.values.compactMap(\.problem).first { return problem }
+        if let problem = historyStoreProblem { return problem }
+        // If at least one source is live, surface a failing sibling source quietly in the banner.
+        if connection == .live {
+            for source in sources where source.enabled {
+                if case let .failed(message) = sourceHealth[source.id] {
+                    return "\(source.displayName): \(message)"
+                }
+            }
+        }
+        return nil
+    }
+
+    func syncHistoryNow() {
+        for sync in historySyncs.values {
+            sync.syncNow()
+        }
     }
 
     func start() {
         guard sample == nil else { return }
+        stopAllLoops()
         do {
             let config = try configStore.load()
-            hubURL = config.hub?.url
-            usageKeeperURL = config.usageKeeper?.url
             savedLayout = try LayoutStore().load()
             layout = savedLayout
             poolConfig = config.pools ?? []
             accountSettings = config.accounts ?? [:]
+            sources = config.resolvedSources
+
+            aggregator = SourceAggregator()
+            machinesBySource = [:]
+            creditsBySource = [:]
+            sourceHealth = [:]
+            hubActivity = [:]
+            quotaFetchedAt = [:]
+            machinePrunedAt = [:]
             outlooks = [:]
             stats = [:]
             outlookAt = nil
-            startHistory()
-            guard let url = hubURL, let key = try KeychainItem.managementKey.read() else {
-                connection = .notConfigured
-                return
-            }
-            connect(HubClient(api: HubAPI(baseURL: url, managementKey: key)))
+
+            openHistoryStore()
+            startUsageKeeperSync()
+            startConfiguredSources()
         } catch {
             connection = .failed(String(describing: error))
+        }
+    }
+
+    private func stopAllLoops() {
+        generation &+= 1
+        for task in sourceLoops.values { task.cancel() }
+        sourceLoops = [:]
+        outlookTask?.cancel()
+        outlookTask = nil
+        computingOutlook = false
+        for sync in historySyncs.values { sync.stop() }
+        historySyncs = [:]
+    }
+
+    /// Opens the local SQLite history database unconditionally so self-bookkeeping records quota
+    /// readings for every provider even when Usage Keeper is not configured.
+    private func openHistoryStore() {
+        if historyStore != nil { return }
+        do {
+            historyStore = try HistoryStore(file: HistoryStore.defaultFile())
+            historyStoreProblem = nil
+        } catch {
+            historyStoreProblem = "Could not open the local history store: \(error)"
+        }
+    }
+
+    private func startConfiguredSources() {
+        let enabled = sources.filter(\.enabled)
+        guard !enabled.isEmpty else {
+            connection = .notConfigured
+            return
+        }
+
+        var startedAny = false
+        for source in enabled {
+            switch source.kind {
+            case .cliProxy:
+                guard let url = source.url else {
+                    sourceHealth[source.id] = .failed("Missing or invalid hub URL.")
+                    continue
+                }
+                do {
+                    let key = try KeychainItem.secret(for: source.id, key: "management-key").read()
+                        ?? (source.id == "hub" ? try KeychainItem.managementKey.read() : nil)
+                    guard let key, !key.isEmpty else {
+                        sourceHealth[source.id] = .failed("Missing management key in Keychain.")
+                        continue
+                    }
+                    startedAny = true
+                    startCLIProxyLoop(source: source, client: HubClient(api: HubAPI(baseURL: url, managementKey: key)))
+                } catch {
+                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                }
+
+            case .antigravity:
+                startedAny = true
+                startAntigravityLoop(source: source)
+
+            case .machine:
+                guard let url = source.url else {
+                    sourceHealth[source.id] = .failed("Missing or invalid agent URL.")
+                    continue
+                }
+                do {
+                    let token = try KeychainItem.secret(for: source.id, key: "token").read()
+                    startedAny = true
+                    startMachineLoop(source: source, client: MachineClient(baseURL: url, token: token))
+                } catch {
+                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                }
+
+            case .cloudCredits:
+                do {
+                    let token = try KeychainItem.secret(for: source.id, key: "token").read()
+                    startedAny = true
+                    startCreditLoop(source: source, client: CreditClient(source: source, apiKey: token))
+                } catch {
+                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                }
+
+            default:
+                continue
+            }
+        }
+
+        if !startedAny && sourceHealth.isEmpty {
+            connection = .notConfigured
+        } else {
+            recomputeConnection()
+        }
+    }
+
+    private func namespacedAccountID(_ id: AccountID, sourceID: String) -> AccountID {
+        sourceID == "hub" ? id : AccountID(rawValue: "\(sourceID):\(id.rawValue)")
+    }
+
+    private func startCLIProxyLoop(source: SourceConfig, client: HubClient) {
+        let sourceID = source.id
+        let gen = generation
+        sourceHealth[sourceID] = .connecting
+        aggregator.setHealth(.connecting, for: sourceID)
+        hubActivity[sourceID] = Activity()
+        sourceLoops[sourceID] = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.pollCLIProxy(sourceID: sourceID, client: client, generation: gen)
+                try? await Task.sleep(for: Self.accountsInterval)
+            }
+        }
+    }
+
+    private func pollCLIProxy(sourceID: String, client: HubClient, generation gen: Int) async {
+        guard gen == self.generation, !Task.isCancelled else { return }
+        var activity = hubActivity[sourceID] ?? Activity()
+        do {
+            let snapshot = try await client.snapshot()
+            guard gen == self.generation, !Task.isCancelled else { return }
+            activity.observe(snapshot)
+            hubActivity[sourceID] = activity
+        } catch {
+            guard gen == self.generation, !Self.isCancellation(error) else { return }
+            let message = Self.describe(error, kind: .cliProxy)
+            sourceHealth[sourceID] = .failed(message)
+            aggregator.setHealth(.failed(message), for: sourceID)
+            recomputeConnection()
+            return
+        }
+
+        let now = Date()
+        var quotas = aggregator.snapshots[sourceID]?.quotas ?? [:]
+        var plans = aggregator.snapshots[sourceID]?.plans ?? [:]
+
+        for account in activity.ordered {
+            guard gen == self.generation, !Task.isCancelled else { return }
+            let scopedID = namespacedAccountID(account.id, sourceID: sourceID)
+            let interval = account.id == activity.busy ? Self.busyQuotaInterval : Self.quotaInterval
+            if let fetched = quotaFetchedAt[scopedID], now.timeIntervalSince(fetched) < interval { continue }
+            quotaFetchedAt[scopedID] = now
+
+            if plans[scopedID] == nil, let plan = try? await client.plan(for: account) {
+                plans[scopedID] = plan
+            }
+            if let usage = try? await client.usage(for: account) {
+                quotas[scopedID] = usage.windows
+                if let plan = usage.plan { plans[scopedID] = plan }
+                recordQuotaSamples(usage.windows, account: scopedID, at: now)
+            } else if quotas[scopedID] == nil, let stored = try? historyStore?.lastKnownWindows(account: scopedID, now: now), !stored.isEmpty {
+                quotas[scopedID] = stored
+            }
+        }
+
+        guard gen == self.generation, !Task.isCancelled else { return }
+        let taggedAccounts = activity.ordered.map { account in
+            Account(
+                id: namespacedAccountID(account.id, sourceID: sourceID),
+                provider: account.provider,
+                label: account.label,
+                status: account.status,
+                requestsServed: account.requestsServed,
+                recentRequests: account.recentRequests,
+                sourceID: sourceID
+            )
+        }
+        let active = Set(activity.lastGrown.map { namespacedAccountID($0, sourceID: sourceID) })
+        let sourceSnapshot = SourceSnapshot(
+            sourceID: sourceID,
+            observedAt: now,
+            accounts: taggedAccounts,
+            quotas: quotas,
+            plans: plans,
+            activeAccounts: active
+        )
+        aggregator.observe(sourceSnapshot)
+        sourceHealth[sourceID] = .live(now)
+        lastPoll = now
+        recomputeConnection()
+        refreshOutlook(now: now)
+    }
+
+    private func startAntigravityLoop(source: SourceConfig) {
+        let sourceID = source.id
+        let gen = generation
+        let cli = AntigravityCLI(sourceID: sourceID, executablePath: source.cliPath)
+        let interval = max(30, source.pollSeconds ?? Self.antigravityInterval)
+        sourceHealth[sourceID] = .connecting
+        aggregator.setHealth(.connecting, for: sourceID)
+        sourceLoops[sourceID] = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.pollAntigravity(sourceID: sourceID, cli: cli, generation: gen)
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    private func pollAntigravity(sourceID: String, cli: AntigravityCLI, generation gen: Int) async {
+        guard gen == self.generation, !Task.isCancelled else { return }
+        let now = Date()
+        let previous = aggregator.snapshots[sourceID]?.quotas ?? [:]
+        do {
+            let snapshot = try await cli.poll(now: now, previousQuotas: previous)
+            guard gen == self.generation, !Task.isCancelled else { return }
+            for (accountID, windows) in snapshot.quotas {
+                recordQuotaSamples(windows, account: accountID, at: now)
+            }
+            aggregator.observe(snapshot)
+            sourceHealth[sourceID] = .live(now)
+            lastPoll = now
+            recomputeConnection()
+            refreshOutlook(now: now)
+        } catch {
+            guard gen == self.generation, !Self.isCancellation(error) else { return }
+            let message = Self.describe(error, kind: .antigravity)
+            sourceHealth[sourceID] = .failed(message)
+            aggregator.setHealth(.failed(message), for: sourceID)
+            recomputeConnection()
+        }
+    }
+
+    private func startMachineLoop(source: SourceConfig, client: MachineClient) {
+        let sourceID = source.id
+        let gen = generation
+        let interval = max(3, source.pollSeconds ?? 10)
+        sourceHealth[sourceID] = .connecting
+        sourceLoops[sourceID] = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.pollMachine(source: source, client: client, generation: gen)
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    private func pollMachine(source: SourceConfig, client: MachineClient, generation gen: Int) async {
+        guard gen == self.generation, !Task.isCancelled else { return }
+        let now = Date()
+        let existing = machinesBySource[source.id]
+        let needsBackfill = existing == nil || (existing?.history.last.map { now.timeIntervalSince($0.observedAt) > 60 } ?? true)
+        let shouldPrune = machinePrunedAt[source.id].map { now.timeIntervalSince($0) >= 3600 } ?? true
+
+        do {
+            let snap = try await client.snapshot()
+            guard gen == self.generation, !Task.isCancelled else { return }
+            let sample = MachineSample(
+                observedAt: snap.observedAt,
+                cpuPercent: snap.cpuPercent,
+                memoryUsedBytes: snap.memoryUsedBytes,
+                memoryTotalBytes: snap.memoryTotalBytes,
+                load1m: snap.load1m
+            )
+            let remoteHistory: [MachineSample]
+            if needsBackfill {
+                remoteHistory = (try? await client.history(hours: 6, maxPoints: 120)) ?? []
+            } else {
+                remoteHistory = []
+            }
+            guard gen == self.generation, !Task.isCancelled else { return }
+
+            let toRecord = remoteHistory.isEmpty ? [sample] : remoteHistory
+            let store = historyStore
+            let machineID = source.id
+            let cutoff = now.addingTimeInterval(-6 * 3600)
+            let retentionCutoff = now.addingTimeInterval(-Self.machineRetention)
+
+            let (combinedHistory, storeErr): ([MachineSample], String?) = await Task.detached(priority: .utility) {
+                guard let store else { return (toRecord, nil) }
+                do {
+                    try store.recordMachineSamples(toRecord, machineID: machineID)
+                    if shouldPrune {
+                        try store.pruneMachineSamples(olderThan: retentionCutoff)
+                    }
+                    let samples = try store.machineSamples(machineID: machineID, since: cutoff)
+                    return (samples, nil)
+                } catch {
+                    return (toRecord, "Could not update machine history: \(error)")
+                }
+            }.value
+
+            guard gen == self.generation, !Task.isCancelled else { return }
+            if shouldPrune && storeErr == nil {
+                machinePrunedAt[source.id] = now
+            }
+            if let storeErr {
+                historyStoreProblem = storeErr
+            }
+            machinesBySource[source.id] = MachineState(id: source.id, name: source.name, snapshot: snap, history: combinedHistory)
+            sourceHealth[source.id] = .live(now)
+            lastPoll = now
+            recomputeConnection()
+        } catch {
+            guard gen == self.generation, !Self.isCancellation(error) else { return }
+            sourceHealth[source.id] = .failed(Self.describe(error, kind: .machine))
+            recomputeConnection()
+        }
+    }
+
+    private func startCreditLoop(source: SourceConfig, client: CreditClient) {
+        let sourceID = source.id
+        let gen = generation
+        let interval = max(60, source.pollSeconds ?? 300)
+        sourceHealth[sourceID] = .connecting
+        sourceLoops[sourceID] = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.pollCredits(source: source, client: client, generation: gen)
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    private func pollCredits(source: SourceConfig, client: CreditClient, generation gen: Int) async {
+        guard gen == self.generation, !Task.isCancelled else { return }
+        let now = Date()
+        let ledger: [CreditLedgerEntry]
+        do {
+            ledger = try historyStore?.creditLedger(for: source.id) ?? []
+        } catch {
+            historyStoreProblem = "Could not read credit ledger: \(error)"
+            ledger = []
+        }
+        do {
+            let snap = try await client.fetch(now: now, ledger: ledger)
+            guard gen == self.generation, !Task.isCancelled else { return }
+            creditsBySource[source.id] = snap
+            sourceHealth[source.id] = .live(now)
+            lastPoll = now
+            recomputeConnection()
+        } catch {
+            guard gen == self.generation, !Self.isCancellation(error) else { return }
+            sourceHealth[source.id] = .failed(Self.describe(error, kind: .cloudCredits))
+            recomputeConnection()
+        }
+    }
+
+    /// Adds a purchased credit top-up to the local SQLite ledger for a cloud credit source.
+    /// Returns an error description on persistence failure, else nil.
+    func addCreditTopUp(sourceID: String, dollars: Double, note: String?) -> String? {
+        guard sample == nil, dollars != 0 else { return nil }
+        guard let store = historyStore else {
+            return "Local history store is unavailable."
+        }
+        let entry = CreditLedgerEntry(sourceID: sourceID, timestamp: Date(), amountDollars: dollars, note: note)
+        do {
+            try store.addCreditLedgerEntry(entry)
+        } catch {
+            let message = "Could not save credit top-up: \(error.localizedDescription)"
+            historyStoreProblem = message
+            return message
+        }
+        if let source = sources.first(where: { $0.id == sourceID }) {
+            let gen = generation
+            let token = (try? KeychainItem.secret(for: source.id, key: "token").read())
+            let client = CreditClient(source: source, apiKey: token)
+            Task { await self.pollCredits(source: source, client: client, generation: gen) }
+        }
+        return nil
+    }
+
+    private func recordQuotaSamples(_ windows: [QuotaWindow], account: AccountID, at date: Date) {
+        let samples = windows.map { QuotaSample(account: account, observedAt: date, window: $0) }
+        do {
+            try historyStore?.recordIfChanged(samples)
+            historyStoreProblem = nil
+        } catch {
+            historyStoreProblem = "Could not store a quota reading: \(error)"
+        }
+    }
+
+    private func recomputeConnection() {
+        let states = sources.filter(\.enabled).compactMap { sourceHealth[$0.id] }
+        if states.isEmpty {
+            connection = .notConfigured
+        } else if states.contains(where: \.isLive) {
+            connection = .live
+        } else if states.contains(.connecting) {
+            connection = .connecting
+        } else if let message = states.compactMap(\.errorMessage).first {
+            connection = .failed(message)
+        } else {
+            connection = .notConfigured
         }
     }
 
@@ -128,92 +555,156 @@ final class AppModel {
         }
     }
 
-    func save(hubURL url: URL, managementKey key: String?, usageKeeperURL keeperURL: URL?, usageKeeperPassword password: String?) throws {
-        var config = try configStore.load()
-        config.hub = .init(url: url)
-        config.usageKeeper = keeperURL.map(Config.Service.init(url:))
-        try configStore.save(config)
-        if let key, !key.isEmpty { try KeychainItem.managementKey.write(key) }
-        if let password, !password.isEmpty { try KeychainItem.usageKeeperPassword.write(password) }
-        start()
-    }
-
-    /// History needs Usage Keeper; without it the menu still shows live quota.
-    private func startHistory() {
-        history?.stop()
-        history = nil
-        guard let url = usageKeeperURL else { return }
+    /// Saves or creates one source directly from the unified Infinite Canvas Studio, storing any
+    /// provided secrets in the login Keychain. Returns an error message on failure, else nil.
+    func upsertSource(_ source: SourceConfig, secrets: [String: String]) -> String? {
+        guard sample == nil else { return nil }
         do {
-            guard let password = try KeychainItem.usageKeeperPassword.read() else { return }
-            let store = try HistoryStore(file: HistoryStore.defaultFile())
-            let sync = HistorySync(store: store, client: UsageKeeperClient(api: UsageKeeperAPI(baseURL: url), password: password))
-            history = sync
-            sync.start()
-        } catch {
-            connection = .failed("Could not open the usage history: \(error)")
-        }
-    }
-
-    private func connect(_ client: HubClient) {
-        loop?.cancel()
-        self.client = client
-        activity = Activity()
-        quotas = [:]
-        plans = [:]
-        quotaFetchedAt = [:]
-        connection = .connecting
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.poll()
-                try? await Task.sleep(for: Self.accountsInterval)
+            var config = try configStore.load()
+            var list = config.resolvedSources
+            if let index = list.firstIndex(where: { $0.id == source.id }) {
+                list[index] = source
+            } else {
+                list.append(source)
             }
+            config.sources = list
+            if source.kind == .cliProxy, source.id == "hub" {
+                config.hub = source.url.map(Config.Service.init(url:))
+                config.usageKeeper = source.usageKeeperURL.map(Config.Service.init(url:))
+            }
+            try configStore.save(config)
+            for (key, value) in secrets where !value.isEmpty {
+                if source.id == "hub", key == "management-key" {
+                    try KeychainItem.managementKey.write(value)
+                } else if source.id == "hub", key == "usage-keeper-password" {
+                    try KeychainItem.usageKeeperPassword.write(value)
+                } else {
+                    try KeychainItem.secret(for: source.id, key: key).write(value)
+                }
+            }
+            start()
+            return nil
+        } catch {
+            return String(describing: error)
         }
     }
 
-    private func poll() async {
-        guard let client else { return }
+    func deleteSource(_ id: String) {
+        guard sample == nil else { return }
         do {
-            activity.observe(try await client.snapshot())
-            connection = .live
-            lastPoll = Date()
+            var config = try configStore.load()
+            var list = config.resolvedSources
+            list.removeAll { $0.id == id }
+            config.sources = list
+            if id == "hub" {
+                config.hub = nil
+                config.usageKeeper = nil
+            }
+            try configStore.save(config)
+            // Clean up Keychain secrets belonging to the removed source.
+            for key in ["token", "management-key", "usage-keeper-password"] {
+                try? KeychainItem.secret(for: id, key: key).delete()
+            }
+            if id == "hub" {
+                try? KeychainItem.managementKey.delete()
+                try? KeychainItem.usageKeeperPassword.delete()
+            }
+            start()
         } catch {
-            connection = .failed(Self.describe(error))
-            return
+            poolProblem = "Could not remove source: \(error.localizedDescription)"
         }
-        let now = Date()
-        for account in activity.ordered {
-            let interval = account.id == activity.busy ? Self.busyQuotaInterval : Self.quotaInterval
-            if let fetched = quotaFetchedAt[account.id], now.timeIntervalSince(fetched) < interval { continue }
-            quotaFetchedAt[account.id] = now
-            // One provider failing must not hide the others; its last known windows stay shown.
-            // The plan rarely changes: read once, apart from the windows, so a refused usage query
-            // does not hide it.
-            if plans[account.id] == nil, let plan = try? await client.plan(for: account) {
-                plans[account.id] = plan
+    }
+
+    func upsertPool(_ pool: Config.Pool) -> String? {
+        guard sample == nil else { return nil }
+        do {
+            var config = try configStore.load()
+            var list = config.pools ?? []
+            if let index = list.firstIndex(where: { $0.id == pool.id }) {
+                list[index] = pool
+            } else {
+                list.append(pool)
             }
-            if let usage = try? await client.usage(for: account) {
-                quotas[account.id] = usage.windows
-                if let plan = usage.plan { plans[account.id] = plan }
-                history?.record(usage.windows, account: account.id, at: now)
-            } else if quotas[account.id] == nil, let stored = try? history?.store.lastKnownWindows(account: account.id, now: now), !stored.isEmpty {
-                // The provider refuses the query for now (often a rate limit); until it answers,
-                // the latest stored reading of each window still holds.
-                quotas[account.id] = stored
+            config.pools = list
+            try configStore.save(config)
+            poolConfig = list
+            outlookAt = nil
+            refreshOutlook(now: Date())
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func deletePool(_ id: String) {
+        guard sample == nil else { return }
+        do {
+            var config = try configStore.load()
+            var list = config.pools ?? []
+            list.removeAll { $0.id == id }
+            for i in list.indices where list[i].overflow == id { list[i].overflow = nil }
+            config.pools = list
+            try configStore.save(config)
+            poolConfig = list
+            outlookAt = nil
+            refreshOutlook(now: Date())
+        } catch {
+            poolProblem = "Could not remove pool: \(error.localizedDescription)"
+        }
+    }
+
+    func setPoolOverflow(_ poolID: String, to overflowID: String?) {
+        guard sample == nil else { return }
+        if let existing = pools.first(where: { $0.id == poolID }) {
+            let updated = Config.Pool(
+                id: existing.id,
+                name: existing.name,
+                short: existing.short,
+                accounts: existing.accounts.map(\.rawValue),
+                overflow: overflowID == poolID ? nil : overflowID,
+                localLogs: existing.localLogs
+            )
+            _ = upsertPool(updated)
+        }
+    }
+
+    /// Usage Keeper sync is optional; starts one sync loop per enabled CLIProxy source with a
+    /// configured Usage Keeper URL. Without it, local quota self-bookkeeping still learns patterns.
+    private func startUsageKeeperSync() {
+        for sync in historySyncs.values { sync.stop() }
+        historySyncs = [:]
+        guard let store = historyStore else { return }
+
+        for source in sources where source.enabled && source.kind == .cliProxy {
+            guard let url = source.usageKeeperURL else { continue }
+            do {
+                let password = try KeychainItem.secret(for: source.id, key: "usage-keeper-password").read()
+                    ?? (source.id == "hub" ? try KeychainItem.usageKeeperPassword.read() : nil)
+                guard let password, !password.isEmpty else { continue }
+                let sync = HistorySync(
+                    store: store,
+                    client: UsageKeeperClient(api: UsageKeeperAPI(baseURL: url), password: password)
+                )
+                historySyncs[source.id] = sync
+                sync.start()
+            } catch {
+                historyStoreProblem = "Could not read the Usage Keeper password for \(source.displayName): \(error)"
             }
         }
-        refreshOutlook(now: now)
     }
 
     /// Replays the history and counts its use off the main actor; the menu keeps the last outlook
     /// and stats meanwhile.
     private func refreshOutlook(now: Date) {
-        guard let store = history?.store, !computingOutlook else { return }
+        guard let store = historyStore, !computingOutlook else { return }
         if let outlookAt, now.timeIntervalSince(outlookAt) < Self.outlookInterval { return }
         computingOutlook = true
-        let outlook = Outlook(pools: pools, accounts: activity.ordered, quotas: quotas, settings: accountSettings, calendar: .current)
-        Task.detached(priority: .utility) {
+        let gen = generation
+        let outlook = Outlook(pools: pools, accounts: accounts, quotas: aggregator.quotas, settings: accountSettings, calendar: .current)
+        outlookTask = Task.detached(priority: .utility) {
             let result = Result { (try outlook.compute(store: store, now: now), try outlook.stats(store: store, now: now)) }
             await MainActor.run {
+                guard gen == self.generation, !Task.isCancelled else { return }
                 self.computingOutlook = false
                 if case let .success((outlooks, stats)) = result {
                     self.outlooks = outlooks
@@ -224,12 +715,27 @@ final class AppModel {
         }
     }
 
-    private static func describe(_ error: any Error) -> String {
+    private static func isCancellation(_ error: any Error) -> Bool {
+        if Task.isCancelled || error is CancellationError { return true }
+        if let url = error as? URLError, url.code == .cancelled { return true }
+        return false
+    }
+
+    private static func describe(_ error: any Error, kind: SourceConfig.Kind) -> String {
         switch error {
-        case HubError.unauthorized: "The hub refused the management key."
-        case let HubError.http(status): "The hub answered HTTP \(status)."
-        case let error as URLError: error.localizedDescription
-        default: String(describing: error)
+        case HubError.unauthorized:
+            switch kind {
+            case .cliProxy: "The hub refused the management key."
+            case .machine: "Machine agent refused the bearer token."
+            case .cloudCredits: "Provider refused the API key."
+            default: "Unauthorized."
+            }
+        case let HubError.http(status):
+            "HTTP \(status) error."
+        case let error as URLError:
+            error.localizedDescription
+        default:
+            String(describing: error)
         }
     }
 }

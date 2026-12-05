@@ -19,6 +19,11 @@ public struct KeychainItem: Sendable {
     public static let managementKey = KeychainItem(service: "com.seamlezz.hubbar", account: "management-key")
     public static let usageKeeperPassword = KeychainItem(service: "com.seamlezz.hubbar", account: "usage-keeper-password")
 
+    /// A secret belonging to one configured source (such as an API key, management key, or agent bearer token).
+    public static func secret(for sourceID: String, key: String = "token") -> KeychainItem {
+        KeychainItem(service: "com.seamlezz.hubbar", account: "source:\(sourceID):\(key)")
+    }
+
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }

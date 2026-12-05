@@ -15,6 +15,9 @@
     # The release signing identity comes from 1Password through them (secretspec.toml).
     pkgs.secretspec
     pkgs._1password-cli
+    # Builds and tests the cross-platform Rust machine monitor in agent/.
+    pkgs.cargo
+    pkgs.rustc
   ];
 
   # Xcode builds everything: its SDK, compiler and linker. Nix's default stdenv would win on
@@ -26,6 +29,16 @@
     # Runs the unit tests, printing only failures and the summary.
     test.exec = ''
       swift test --quiet "$@"
+    '';
+
+    # Runs the Rust machine monitor agent unit tests.
+    test-agent.exec = ''
+      cargo test --manifest-path "${config.devenv.root}/agent/Cargo.toml" "$@"
+    '';
+
+    # Builds the release Rust machine monitor binary in agent/target/release/hubbar-node.
+    build-agent.exec = ''
+      cargo build --release --manifest-path "${config.devenv.root}/agent/Cargo.toml" "$@"
     '';
 
     # Runs the unit tests with coverage and writes it as lcov to the folder given (Fearlezz's

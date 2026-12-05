@@ -13,7 +13,7 @@ struct AccountsBlock: View {
             ForEach(content.accounts) { account in
                 AccountRow(account: account, windows: content.quotas[account.id] ?? [], isBusy: account.id == content.busy, content: content, look: block.look(on: .menu), plan: block.isOn(.plan, on: .menu), mark: block.isOn(.mark, on: .menu))
                     .modifier(HoverHighlight())
-                    .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content)
+                    .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content, panelID: block.options["hoverPanel"])
             }
         }
     }

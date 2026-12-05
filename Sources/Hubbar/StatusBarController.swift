@@ -1,0 +1,170 @@
+import AppKit
+import HubbarCore
+import HubbarUI
+import SwiftUI
+
+/// Manages 1..N dynamic macOS menu bar items (`NSStatusItem`), one per `MenuBarEntry` in
+/// `AppModel.layout.items`. Each item renders its own live `MenuBarStrip` and opens its own
+/// `NSPopover` hosting `MenuView(content:entry:)`.
+@MainActor
+final class StatusBarController: NSObject, NSPopoverDelegate {
+    private let model: AppModel
+    private let openStudioWindow: () -> Void
+    private var entries: [String: ItemHost] = [:]
+    private var observationTask: Task<Void, Never>?
+    private var appearanceObservation: NSKeyValueObservation?
+
+    init(model: AppModel, openStudioWindow: @escaping () -> Void) {
+        self.model = model
+        self.openStudioWindow = openStudioWindow
+        super.init()
+    }
+
+    func start() {
+        sync()
+        appearanceObservation?.invalidate()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.sync() }
+        }
+        observationTask?.cancel()
+        observationTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let stream = AsyncStream<Void>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+                    withObservationTracking {
+                        _ = self.model.content
+                        _ = self.model.layout
+                    } onChange: {
+                        continuation.yield()
+                        continuation.finish()
+                    }
+                }
+                for await _ in stream {}
+                guard !Task.isCancelled else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self.sync()
+            }
+        }
+    }
+
+    func stop() {
+        appearanceObservation?.invalidate()
+        appearanceObservation = nil
+        observationTask?.cancel()
+        observationTask = nil
+        for host in entries.values {
+            host.popover.performClose(nil)
+            NSStatusBar.system.removeStatusItem(host.statusItem)
+        }
+        entries = [:]
+    }
+
+    func sync() {
+        let content = model.content
+        let items = content.layout.items
+        let validIDs = Set(items.map(\.id))
+
+        // Remove status items that were deleted from the layout.
+        for id in Array(entries.keys) where !validIDs.contains(id) {
+            if let host = entries.removeValue(forKey: id) {
+                host.popover.performClose(nil)
+                NSStatusBar.system.removeStatusItem(host.statusItem)
+            }
+        }
+
+        // Create or update each menu bar item.
+        for entry in items {
+            let host = entries[entry.id] ?? makeHost(for: entry.id)
+            entries[entry.id] = host
+            update(host: host, entry: entry, content: content)
+        }
+    }
+
+    private func makeHost(for entryID: String) -> ItemHost {
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+
+        let host = ItemHost(id: entryID, statusItem: statusItem, popover: popover)
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.identifier = NSUserInterfaceItemIdentifier(entryID)
+        }
+        return host
+    }
+
+    private func update(host: ItemHost, entry: MenuBarEntry, content: MenuContent) {
+        guard let button = host.statusItem.button else { return }
+        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let scale = button.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+
+        if let image = MenuBarLabel.renderImage(blocks: entry.menuBar, content: content, colorScheme: isDark ? .dark : .light, scale: scale) {
+            button.image = image
+            button.imagePosition = .imageOnly
+            button.toolTip = "\(entry.name): \(MenuBarStrip.summary(blocks: entry.menuBar, content: content))"
+        } else {
+            let symbol = NSImage(systemSymbolName: "gauge.with.dots.needle.33percent", accessibilityDescription: entry.name)
+            symbol?.isTemplate = true
+            button.image = symbol
+            button.imagePosition = .imageOnly
+            button.toolTip = entry.name
+        }
+
+        if host.popover.isShown {
+            host.hostingController?.rootView = makePopoverView(entry: entry, content: content)
+        }
+    }
+
+    @objc private func togglePopover(_ sender: NSStatusBarButton) {
+        guard let id = sender.identifier?.rawValue,
+              let host = entries[id],
+              let entry = model.layout.items.first(where: { $0.id == id }) else { return }
+
+        if host.popover.isShown {
+            host.popover.performClose(sender)
+            return
+        }
+
+        // Close any other open menu bar popovers first.
+        for other in entries.values where other.id != id && other.popover.isShown {
+            other.popover.performClose(nil)
+        }
+
+        let view = makePopoverView(entry: entry, content: model.content)
+        let controller = NSHostingController(rootView: view)
+        controller.sizingOptions = .preferredContentSize
+        host.hostingController = controller
+        host.popover.contentViewController = controller
+        host.popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        NSApp.activate()
+    }
+
+    private func makePopoverView(entry: MenuBarEntry, content: MenuContent) -> AnyView {
+        AnyView(
+            MenuView(content: content, entry: entry) { [weak self] in
+                guard let self else { return }
+                for host in self.entries.values where host.popover.isShown {
+                    host.popover.performClose(nil)
+                }
+                self.openStudioWindow()
+            }
+        )
+    }
+
+    private final class ItemHost {
+        let id: String
+        let statusItem: NSStatusItem
+        let popover: NSPopover
+        var hostingController: NSHostingController<AnyView>?
+
+        init(id: String, statusItem: NSStatusItem, popover: NSPopover) {
+            self.id = id
+            self.statusItem = statusItem
+            self.popover = popover
+        }
+    }
+}

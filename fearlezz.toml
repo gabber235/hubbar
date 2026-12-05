@@ -28,6 +28,11 @@ stage = "working"
 run = "swift build --product Hubbar"
 stage = "working"
 
+# The Rust machine monitoring agent in agent/.
+[check.agent]
+run = "test-agent"
+stage = "working"
+
 # Pictures of the menu bar item and popover, drawn offscreen from fixed sample data (a pinned
 # clock, time zone and locale), in light and dark, for the look stage to compare with the base.
 [check.look]

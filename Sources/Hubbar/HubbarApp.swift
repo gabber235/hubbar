@@ -1,3 +1,4 @@
+import AppKit
 import HubbarCore
 import HubbarSample
 import HubbarUI
@@ -5,6 +6,7 @@ import SwiftUI
 
 @main
 struct HubbarApp: App {
+    @NSApplicationDelegateAdaptor(HubbarAppDelegate.self) private var delegate
     @State private var model: AppModel
 
     /// Launched with `--look`, the app opens its window at once with fixed sample data on a pinned
@@ -15,19 +17,11 @@ struct HubbarApp: App {
         let model = AppModel(sample: Self.look ? Sample.live : nil)
         model.start()
         _model = State(initialValue: model)
+        delegate.configure(model: model, isLookMode: Self.look)
     }
 
     var body: some Scene {
-        MenuBarExtra {
-            MenuView(content: model.content) { model.showingConnection = true }
-        } label: {
-            MenuBarLabel(content: model.content)
-        }
-        .menuBarExtraStyle(.window)
-
-        // A plain window rather than a Settings scene: a Settings window centers its toolbar under
-        // the title, the way preference panes with tabs look, and this window is an editor.
-        Window("hubbar", id: MenuView.settingsWindow) {
+        Window("hubbar Studio", id: MenuView.settingsWindow) {
             SettingsView(model: model)
                 .environment(\.locale, Self.look ? Sample.locale : .autoupdatingCurrent)
                 .environment(\.timeZone, Self.look ? Sample.utc : .autoupdatingCurrent)
@@ -38,5 +32,56 @@ struct HubbarApp: App {
         .defaultLaunchBehavior(Self.look ? .presented : .automatic)
         .windowToolbarStyle(.unified)
         .windowResizability(Self.look ? .contentSize : .contentMinSize)
+    }
+}
+
+@MainActor
+final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel?
+    private var isLookMode = false
+    private var statusBar: StatusBarController?
+    private var studioWindow: NSWindow?
+
+    func configure(model: AppModel, isLookMode: Bool) {
+        self.model = model
+        self.isLookMode = isLookMode
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if isLookMode {
+            NSApp.activate()
+            return
+        }
+        guard let model else { return }
+        let controller = StatusBarController(model: model) { [weak self] in
+            self?.presentStudioWindow()
+        }
+        controller.start()
+        statusBar = controller
+    }
+
+    func presentStudioWindow() {
+        NSApp.activate()
+        if let existing = NSApp.windows.first(where: {
+            $0.canBecomeMain && ($0.title == "hubbar Studio" || $0.identifier?.rawValue == MenuView.settingsWindow)
+        }) {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        if let studioWindow {
+            studioWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let model else { return }
+        let controller = NSHostingController(rootView: SettingsView(model: model))
+        let window = NSWindow(contentViewController: controller)
+        window.title = "hubbar Studio"
+        window.identifier = NSUserInterfaceItemIdentifier(MenuView.settingsWindow)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.setContentSize(NSSize(width: 1200, height: 800))
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        studioWindow = window
     }
 }

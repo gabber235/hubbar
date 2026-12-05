@@ -27,8 +27,12 @@ public struct PoolStats: Hashable, Sendable {
     /// The share of the pool usual days would have used by now in this window, counting the use
     /// the hub does not see.
     public var usualUsed: Double?
+    /// Whether `spent` and `models` represent real list-price dollar totals from request logs.
+    /// False for self-bookkept quota-only sources (like Antigravity), where figures are tracked
+    /// directly in percent of window.
+    public var hasDollarSpend: Bool
 
-    public init(pool: String, windowStart: Date, spent: Double, spentToday: Double, models: [ModelSpend], pastDays: [DaySpend], usualToday: Double? = nil, todayHours: [Double] = [], usualHours: [Double] = [], dollarsPerPercent: Double? = nil, usualUsed: Double? = nil) {
+    public init(pool: String, windowStart: Date, spent: Double, spentToday: Double, models: [ModelSpend], pastDays: [DaySpend], usualToday: Double? = nil, todayHours: [Double] = [], usualHours: [Double] = [], dollarsPerPercent: Double? = nil, usualUsed: Double? = nil, hasDollarSpend: Bool = true) {
         self.pool = pool
         self.windowStart = windowStart
         self.spent = spent
@@ -40,6 +44,7 @@ public struct PoolStats: Hashable, Sendable {
         self.usualHours = usualHours
         self.dollarsPerPercent = dollarsPerPercent
         self.usualUsed = usualUsed
+        self.hasDollarSpend = hasDollarSpend
     }
 
     /// A dollar amount as a share of the pool, once that is known.
