@@ -8,24 +8,33 @@ import Foundation
 public struct Activity: Sendable {
     public private(set) var busy: AccountID?
     public private(set) var ordered: [Account] = []
+    /// Accounts whose request count actually increased on the latest `observe` call (or the
+    /// initial busy account on the first snapshot).
+    public private(set) var lastGrown: Set<AccountID> = []
     private var served: [AccountID: Int] = [:]
 
     public init() {}
 
     public mutating func observe(_ snapshot: HubSnapshot) {
         let accounts = snapshot.accounts
-        let grown = accounts
-            .compactMap { account -> (AccountID, Int)? in
+        let deltas: [(AccountID, Int)] = accounts
+            .compactMap { account in
                 // A count that went down means the hub restarted; it is a new baseline, not traffic.
                 guard let before = served[account.id], account.requestsServed > before else { return nil }
                 return (account.id, account.requestsServed - before)
             }
-            .max { $0.1 < $1.1 }?.0
+        let grown = deltas.max { lhs, rhs in
+            lhs.1 != rhs.1 ? lhs.1 < rhs.1 : lhs.0.rawValue > rhs.0.rawValue
+        }?.0
 
         if let grown {
             busy = grown
+            lastGrown = Set(deltas.map(\.0))
         } else if served.isEmpty {
             busy = Self.latestActive(in: accounts)
+            lastGrown = busy.map { [$0] } ?? []
+        } else {
+            lastGrown = []
         }
         if let current = busy, !accounts.contains(where: { $0.id == current }) {
             busy = nil

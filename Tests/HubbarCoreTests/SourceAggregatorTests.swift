@@ -65,4 +65,38 @@ struct SourceAggregatorTests {
         #expect(decoded.resolvedSources[1].pollSeconds == 90)
         #expect(decoded.resolvedSources[2].displayName == "Custom")
     }
+
+    @Test func returnsBusyBackToSameCLIProxyAccountAfterAntigravityActivity() {
+        var activity = Activity()
+        var agg = SourceAggregator()
+        let a = AccountID(rawValue: "a")
+        let agy = AccountID(rawValue: "antigravity:gemini")
+
+        let hub1 = HubSnapshot(observedAt: t1, accounts: [
+            Account(id: a, provider: .claude, label: "a", status: .active, requestsServed: 10, recentRequests: [2], sourceID: "hub"),
+        ])
+        activity.observe(hub1)
+        agg.observe(SourceSnapshot(sourceID: "hub", observedAt: t1, accounts: activity.ordered, quotas: [:], plans: [:], activeAccounts: activity.lastGrown))
+        #expect(agg.busy == a)
+
+        // Antigravity becomes busy.
+        agg.observe(SourceSnapshot(
+            sourceID: "antigravity",
+            observedAt: t2,
+            accounts: [Account(id: agy, provider: .antigravity, label: "Gemini", status: .active, requestsServed: 0, recentRequests: [], sourceID: "antigravity")],
+            quotas: [:],
+            plans: [:],
+            activeAccounts: [agy]
+        ))
+        #expect(agg.busy == agy)
+
+        // Same CLIProxy account A serves another request -> lastGrown contains A -> aggregator returns to A.
+        let hub2 = HubSnapshot(observedAt: t2.addingTimeInterval(30), accounts: [
+            Account(id: a, provider: .claude, label: "a", status: .active, requestsServed: 11, recentRequests: [3], sourceID: "hub"),
+        ])
+        activity.observe(hub2)
+        #expect(activity.lastGrown == [a])
+        agg.observe(SourceSnapshot(sourceID: "hub", observedAt: t2.addingTimeInterval(30), accounts: activity.ordered, quotas: [:], plans: [:], activeAccounts: activity.lastGrown))
+        #expect(agg.busy == a)
+    }
 }

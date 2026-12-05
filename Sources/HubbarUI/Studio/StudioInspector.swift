@@ -15,17 +15,48 @@ struct StudioInspector: View {
         switch selection {
         case let .block(id):
             if let located = layout.locateAnywhere(id), let block = layout.block(id) {
-                BlockInspector(
-                    block: block,
-                    surface: located.target.surface,
-                    content: content,
-                    layout: $layout,
-                    selection: Binding(
-                        get: { if case let .block(b) = selection { b } else { nil } },
-                        set: { selection = $0.map(StudioSelection.block) }
-                    ),
-                    rename: actions.renamePool
-                )
+                let count = layout[located.target].count
+                VStack(spacing: 0) {
+                    if count > 1 {
+                        HStack(spacing: 8) {
+                            Text("Order").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            Button {
+                                layout.move(id, to: located.target, at: max(0, located.index - 1))
+                            } label: {
+                                Label("Up", systemImage: "arrow.up").labelStyle(.iconOnly)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(located.index == 0)
+                            .help("Move block earlier")
+
+                            Button {
+                                layout.move(id, to: located.target, at: min(count, located.index + 2))
+                            } label: {
+                                Label("Down", systemImage: "arrow.down").labelStyle(.iconOnly)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(located.index >= count - 1)
+                            .help("Move block later")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        Divider()
+                    }
+                    BlockInspector(
+                        block: block,
+                        surface: located.target.surface,
+                        content: content,
+                        layout: $layout,
+                        selection: Binding(
+                            get: { if case let .block(b) = selection { b } else { nil } },
+                            set: { selection = $0.map(StudioSelection.block) }
+                        ),
+                        rename: actions.renamePool
+                    )
+                }
             } else {
                 paletteView
             }
@@ -84,7 +115,7 @@ struct StudioInspector: View {
     }
 
     private var defaultInsertTarget: SurfaceTarget {
-        if let activeTarget { return activeTarget }
+        if let activeTarget, layout.targetExists(activeTarget) { return activeTarget }
         if let firstItem = layout.items.first, let firstCol = firstItem.columns.first {
             return .column(itemID: firstItem.id, columnID: firstCol.id)
         }
@@ -142,6 +173,31 @@ struct StudioInspector: View {
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
                         }
                         .buttonStyle(.plain)
+                    }
+                }
+                if !layout.canvas.wires.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Custom Wires").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(layout.canvas.wires) { wire in
+                            HStack(spacing: 6) {
+                                Text("\(wire.fromNode) → \(wire.toNode)")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    layout.removeWire(wire.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Remove wire")
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        }
                     }
                 }
             }
@@ -254,8 +310,14 @@ private struct SourceInspectorView: View {
                             TextField("Amount ($)", text: $topUpDollars).textFieldStyle(.roundedBorder)
                             TextField("Note", text: $topUpNote).textFieldStyle(.roundedBorder)
                             Button("Add") {
-                                if let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 {
-                                    actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote)
+                                guard let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 else {
+                                    error = "Enter a non-zero dollar amount."
+                                    return
+                                }
+                                if let problem = actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote) {
+                                    error = problem
+                                } else {
+                                    error = nil
                                     topUpDollars = ""
                                     topUpNote = ""
                                 }
@@ -318,14 +380,39 @@ private struct SourceInspectorView: View {
         updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.enabled = enabled
 
-        var opts = updated.options
         let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanURL.isEmpty { opts["url"] = cleanURL } else { opts.removeValue(forKey: "url") }
         let cleanKeeper = keeperURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanKeeper.isEmpty { opts["usageKeeperURL"] = cleanKeeper } else { opts.removeValue(forKey: "usageKeeperURL") }
         let cleanCLI = cliPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanCLI.isEmpty { opts["cliPath"] = cleanCLI } else { opts.removeValue(forKey: "cliPath") }
         let cleanPoll = pollSeconds.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if source.kind == .cliProxy || source.kind == .machine {
+            guard Self.isValidHTTPURL(cleanURL) else {
+                error = "Enter a valid http:// or https:// URL."
+                savedBanner = false
+                return
+            }
+        } else if !cleanURL.isEmpty, !Self.isValidHTTPURL(cleanURL) {
+            error = "API base URL must be a valid http:// or https:// URL."
+            savedBanner = false
+            return
+        }
+        if !cleanKeeper.isEmpty, !Self.isValidHTTPURL(cleanKeeper) {
+            error = "Usage Keeper URL must be a valid http:// or https:// URL."
+            savedBanner = false
+            return
+        }
+        if !cleanPoll.isEmpty {
+            guard let seconds = Double(cleanPoll), seconds >= 1 else {
+                error = "Poll interval must be at least 1 second."
+                savedBanner = false
+                return
+            }
+        }
+
+        var opts = updated.options
+        if !cleanURL.isEmpty { opts["url"] = cleanURL } else { opts.removeValue(forKey: "url") }
+        if !cleanKeeper.isEmpty { opts["usageKeeperURL"] = cleanKeeper } else { opts.removeValue(forKey: "usageKeeperURL") }
+        if !cleanCLI.isEmpty { opts["cliPath"] = cleanCLI } else { opts.removeValue(forKey: "cliPath") }
         if !cleanPoll.isEmpty { opts["pollSeconds"] = cleanPoll } else { opts.removeValue(forKey: "pollSeconds") }
         if source.kind == .cloudCredits { opts["provider"] = providerName }
         updated.options = opts
@@ -347,6 +434,16 @@ private struct SourceInspectorView: View {
             secretSecondary = ""
             savedBanner = true
         }
+    }
+
+    private static func isValidHTTPURL(_ text: String) -> Bool {
+        guard let parsed = URL(string: text),
+              let scheme = parsed.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = parsed.host(), !host.isEmpty else {
+            return false
+        }
+        return true
     }
 }
 

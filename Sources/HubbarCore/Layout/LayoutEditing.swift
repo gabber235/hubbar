@@ -133,10 +133,22 @@ public extension Layout {
         return block.id
     }
 
+    /// Whether `target` currently exists in this layout.
+    func targetExists(_ target: SurfaceTarget) -> Bool {
+        switch target {
+        case let .menuBar(itemID):
+            items.contains { $0.id == itemID }
+        case let .column(itemID, columnID):
+            items.first { $0.id == itemID }?.columns.contains { $0.id == columnID } ?? false
+        case let .hover(panelID):
+            hoverPanels.contains { $0.id == panelID }
+        }
+    }
+
     /// Inserts a new block of `kind` into any menu bar item, column, or hover panel.
     @discardableResult
     mutating func insert(_ kind: Block.Kind, into target: SurfaceTarget, at index: Int, subject: Block.Subject = .inUse) -> String? {
-        guard target.surface.studioKinds.contains(kind) else { return nil }
+        guard targetExists(target), target.surface.studioKinds.contains(kind) else { return nil }
         let block = Block(kind: kind, subject: subject, width: target.surface == .menuBar ? .compact : .regular)
         var list = self[target]
         list.insert(block, at: min(max(index, 0), list.count))

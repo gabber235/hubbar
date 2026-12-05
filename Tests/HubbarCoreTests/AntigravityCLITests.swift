@@ -123,4 +123,50 @@ struct AntigravityCLITests {
         )
         #expect(configured == "/custom/agy")
     }
+
+    @Test func runProcessHandlesMissingExecutableLargeOutputTimeoutAndCancellation() async throws {
+        // Missing executable throws cliNotFound cleanly without crashing libdispatch.
+        await #expect(throws: SourceError.cliNotFound("/nonexistent/hubbar-missing-agy")) {
+            _ = try await AntigravityCLI.runProcess(
+                executable: "/nonexistent/hubbar-missing-agy",
+                arguments: [],
+                timeout: .seconds(5)
+            )
+        }
+
+        // Large output (>128 KB) drains concurrently without deadlocking on the OS pipe buffer.
+        let large = try await AntigravityCLI.runProcess(
+            executable: "/bin/sh",
+            arguments: ["-c", "head -c 140000 /dev/zero | tr '\\0' 'a'"],
+            timeout: .seconds(5)
+        )
+        #expect(large.exitCode == 0)
+        #expect(large.stdout.count == 140_000)
+
+        // Hanging process times out cleanly.
+        await #expect(throws: SourceError.timeout("sleep")) {
+            _ = try await AntigravityCLI.runProcess(
+                executable: "/bin/sleep",
+                arguments: ["5"],
+                timeout: .milliseconds(150)
+            )
+        }
+
+        // Cancelling the calling Task terminates the subprocess cleanly.
+        let task = Task {
+            try await AntigravityCLI.runProcess(
+                executable: "/bin/sleep",
+                arguments: ["5"],
+                timeout: .seconds(5)
+            )
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("Expected cancelled task to throw")
+        } catch {
+            // Cancellation terminates the child and throws CancellationError or non-zero exit.
+        }
+    }
 }

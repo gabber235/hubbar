@@ -12,6 +12,7 @@ struct MachinesBlock: View {
             ForEach(content.machines) { machine in
                 MachineRow(machine: machine)
                     .modifier(HoverHighlight())
+                    .hoverPopUp(for: .machine(machine.id), content: content, panelID: block.options["hoverPanel"])
             }
         }
     }

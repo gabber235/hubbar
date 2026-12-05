@@ -23,7 +23,7 @@ struct SettingsView: View {
                     renamePool: { pool, name, short in model.rename(pool, name: name, short: short) },
                     setPoolOverflow: { from, to in model.setPoolOverflow(from, to: to) },
                     addCreditTopUp: { sourceID, dollars, note in model.addCreditTopUp(sourceID: sourceID, dollars: dollars, note: note) },
-                    syncNow: { model.history?.syncNow() }
+                    syncNow: { model.syncHistoryNow() }
                 )
             )
         }

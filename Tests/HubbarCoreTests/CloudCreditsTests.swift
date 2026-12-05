@@ -135,4 +135,167 @@ struct CloudCreditsTests {
         #expect(snap.remainingDollars == 75.0)
         #expect(snap.totalPurchasedDollars == 75.0)
     }
+
+    @Test func handlesFractionalTimestampsLedgerAnchorsOpenRouterWithoutKeyAndOldGenericDays() throws {
+        // Fractional ISO8601 timestamps in Anthropic cost reports keep their real calendar day.
+        let anthropic = CreditClient(source: SourceConfig(id: "ant", kind: .cloudCredits, options: ["provider": "anthropic"]), apiKey: "k")
+        let fracJSON = Data("""
+        {
+          "data": [
+            {"starting_at": "2026-12-03T00:00:00.000Z", "results": [{"amount": "1000", "description": "Opus"}]},
+            {"starting_at": "2026-12-05T00:00:00.000Z", "results": [{"amount": "500", "description": "Opus"}]}
+          ]
+        }
+        """.utf8)
+        let topUpOnDec4 = CreditLedgerEntry(sourceID: "ant", timestamp: date("2026-12-04T12:00:00Z"), amountDollars: 50.0, note: "Top up")
+        let antSnap = try anthropic.decodeAnthropicCostReport(fracJSON, now: now, ledger: [topUpOnDec4])
+        #expect(abs(antSnap.spentTodayDollars - 5.0) < 1e-6)
+        // Pre-top-up spend ($10 on Dec 3) is NOT subtracted from the Dec 4 top-up; only $5 on Dec 5 is.
+        #expect(abs((antSnap.remainingDollars ?? 0) - 45.0) < 1e-6)
+
+        // OpenRouter without /key response reports remaining balance but does not divide lifetime usage by 30.
+        let orClient = CreditClient(source: SourceConfig(id: "or", kind: .cloudCredits, options: ["provider": "openrouter"]), apiKey: "k")
+        let orCredits = Data(#"{"data":{"total_credits":200.0,"total_usage":150.0}}"#.utf8)
+        let orSnap = try orClient.decodeOpenRouter(creditsData: orCredits, keyData: nil, now: now)
+        #expect(abs((orSnap.remainingDollars ?? 0) - 50.0) < 1e-6)
+        #expect(orSnap.dailyBurnRate == nil)
+        #expect(orSnap.runwayDays == nil)
+
+        // Generic credits does not misreport yesterday's spend as today's spend.
+        let generic = CreditClient(source: SourceConfig(id: "g", kind: .cloudCredits, options: ["provider": "opencode"]), apiKey: nil)
+        let oldJSON = Data("""
+        {"remaining": 30.0, "daily": [{"date": "2026-12-04", "dollars": 9.5}]}
+        """.utf8)
+        let genSnap = try generic.decodeGenericCredits(oldJSON, now: now)
+        #expect(genSnap.spentTodayDollars == 0.0)
+    }
+
+    @Test func prunesExpiredMachineSamplesInHistoryStore() throws {
+        let store = try HistoryStore(file: nil)
+        let old = MachineSample(observedAt: now.addingTimeInterval(-10 * 86_400), cpuPercent: 10, memoryUsedBytes: 1, memoryTotalBytes: 2, load1m: 0.5)
+        let fresh = MachineSample(observedAt: now.addingTimeInterval(-60), cpuPercent: 45, memoryUsedBytes: 1, memoryTotalBytes: 2, load1m: 1.5)
+        try store.recordMachineSamples([old, fresh], machineID: "mac-studio")
+        try store.pruneMachineSamples(olderThan: now.addingTimeInterval(-7 * 86_400))
+        let loaded = try store.machineSamples(machineID: "mac-studio", since: now.addingTimeInterval(-30 * 86_400))
+        #expect(loaded == [fresh])
+    }
+
+    @Test func fetchesOpenRouterAnthropicOpenAIAndGenericWithPagination() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CreditStubURLProtocol.self]
+        let session = URLSession(configuration: config)
+
+        CreditStubURLProtocol.setHandler { request in
+            let url = request.url!
+            let path = url.path
+            let query = url.query ?? ""
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+
+            if path.hasSuffix("/credits") {
+                return (Data(#"{"data":{"total_credits":100.0,"total_usage":40.0}}"#.utf8), resp)
+            }
+            if path.hasSuffix("/key") {
+                return (Data(#"{"data":{"label":"prod","usage":40.0,"usage_daily":3.0,"usage_monthly":30.0}}"#.utf8), resp)
+            }
+            if path.hasSuffix("/cost_report") {
+                if query.contains("page=p2") {
+                    return (Data(#"{"data":[{"starting_at":"2026-12-05T00:00:00Z","results":[{"amount":"400","description":"Opus"}]}],"has_more":false}"#.utf8), resp)
+                }
+                return (Data(#"{"data":[{"starting_at":"2026-12-04T00:00:00Z","results":[{"amount":"600","description":"Opus"}]}],"has_more":true,"next_page":"p2"}"#.utf8), resp)
+            }
+            if path.hasSuffix("/costs") {
+                if query.contains("page=p2") {
+                    return (Data(#"{"data":[{"start_time":1796428800,"results":[{"amount":{"value":2.5},"line_item":"gpt-5"}]}],"has_more":false}"#.utf8), resp)
+                }
+                return (Data(#"{"data":[{"start_time":1796342400,"results":[{"amount":{"value":7.5},"line_item":"gpt-5"}]}],"has_more":true,"next_page":"p2"}"#.utf8), resp)
+            }
+            if path.hasSuffix("/generic-401") {
+                let unauth = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil)!
+                return (Data(), unauth)
+            }
+            return (Data(#"{"remaining":25.0,"spent_today":2.0,"daily":[{"date":"2026-12-05","dollars":2.0}]}"#.utf8), resp)
+        }
+
+        // OpenRouter fetch
+        let orClient = CreditClient(
+            source: SourceConfig(id: "or", kind: .cloudCredits, options: ["provider": "openrouter", "url": "https://stub.test/v1"]),
+            apiKey: "or-key",
+            session: session
+        )
+        let orSnap = try await orClient.fetch(now: now)
+        #expect(abs((orSnap.remainingDollars ?? 0) - 60.0) < 1e-6)
+        #expect(abs(orSnap.spent30dDollars - 30.0) < 1e-6)
+
+        // Anthropic 2-page pagination fetch
+        let antClient = CreditClient(
+            source: SourceConfig(id: "ant", kind: .cloudCredits, options: ["provider": "anthropic", "url": "https://stub.test"]),
+            apiKey: "ant-key",
+            session: session
+        )
+        let antSnap = try await antClient.fetch(now: now)
+        #expect(antSnap.dailySpend.count == 2)
+        #expect(abs(antSnap.spent30dDollars - 10.0) < 1e-6)
+
+        // OpenAI 2-page pagination fetch
+        let oaClient = CreditClient(
+            source: SourceConfig(id: "oa", kind: .cloudCredits, options: ["provider": "openai", "url": "https://stub.test"]),
+            apiKey: "oa-key",
+            session: session
+        )
+        let oaSnap = try await oaClient.fetch(now: now)
+        #expect(oaSnap.dailySpend.count == 2)
+        #expect(abs(oaSnap.spent30dDollars - 10.0) < 1e-6)
+
+        // Generic endpoint + unauthorized check
+        let genClient = CreditClient(
+            source: SourceConfig(id: "oc", kind: .cloudCredits, options: ["provider": "opencode", "url": "https://stub.test/generic"]),
+            apiKey: "oc-key",
+            session: session
+        )
+        let genSnap = try await genClient.fetch(now: now)
+        #expect(abs((genSnap.remainingDollars ?? 0) - 25.0) < 1e-6)
+
+        let unauthClient = CreditClient(
+            source: SourceConfig(id: "oc401", kind: .cloudCredits, options: ["provider": "opencode", "url": "https://stub.test/generic-401"]),
+            apiKey: "bad",
+            session: session
+        )
+        await #expect(throws: HubError.unauthorized) {
+            _ = try await unauthClient.fetch(now: now)
+        }
+    }
+}
+
+private final class CreditStubURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handler: (@Sendable (URLRequest) throws -> (Data, HTTPURLResponse))?
+
+    static func setHandler(_ newHandler: @escaping @Sendable (URLRequest) throws -> (Data, HTTPURLResponse)) {
+        lock.lock()
+        handler = newHandler
+        lock.unlock()
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        let current = Self.handler
+        Self.lock.unlock()
+        guard let current else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        do {
+            let (data, response) = try current(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }

@@ -655,7 +655,7 @@ struct BlockInspector: View {
                     }
                 }
 
-                if [.pools, .accounts].contains(block.kind), !layout.hoverPanels.isEmpty {
+                if [.pools, .accounts, .machines, .credits].contains(block.kind), !layout.hoverPanels.isEmpty {
                     let choices: [(id: String, name: String)] = [("", "Menu default")] + layout.hoverPanels.map { ($0.id, $0.name) }
                     let selectedHover = current.options["hoverPanel"] ?? ""
                     InspectorSection("Hover Submenu") {

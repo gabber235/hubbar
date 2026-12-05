@@ -17,12 +17,18 @@ public struct MachineClient: Sendable {
     }
 
     public func historyRequest(hours: Double = 24, maxPoints: Int = 180) -> URLRequest {
-        var components = URLComponents(url: baseURL.appending(path: "v1/history"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "hours", value: String(hours)),
-            URLQueryItem(name: "max_points", value: String(maxPoints)),
-        ]
-        var req = URLRequest(url: components.url!)
+        let base = baseURL.appending(path: "v1/history")
+        var url = base
+        if var components = URLComponents(url: base, resolvingAgainstBaseURL: false) {
+            components.queryItems = [
+                URLQueryItem(name: "hours", value: String(hours)),
+                URLQueryItem(name: "max_points", value: String(maxPoints)),
+            ]
+            if let built = components.url {
+                url = built
+            }
+        }
+        var req = URLRequest(url: url)
         req.timeoutInterval = 8
         applyAuth(&req)
         return req

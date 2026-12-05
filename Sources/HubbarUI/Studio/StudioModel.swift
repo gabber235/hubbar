@@ -19,7 +19,7 @@ public struct StudioActions: Sendable {
     public var deletePool: (@MainActor @Sendable (String) -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
     public var setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)?
-    public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> Void)?
+    public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)?
     public var syncNow: (@MainActor @Sendable () -> Void)?
 
     public init(
@@ -29,7 +29,7 @@ public struct StudioActions: Sendable {
         deletePool: (@MainActor @Sendable (String) -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
         setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)? = nil,
-        addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> Void)? = nil,
+        addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)? = nil,
         syncNow: (@MainActor @Sendable () -> Void)? = nil
     ) {
         self.upsertSource = upsertSource
@@ -103,25 +103,42 @@ public enum StudioGraph {
             }
         }
 
-        // 3. Pools → Menu Bar Items (which pools the item's blocks reference)
+        // 3. Pools, Machine Sources, and Credit Sources → Menu Bar Items
         for item in layout.items {
             let blocks = item.menuBar + item.columns.flatMap(\.blocks)
             var referencedPools: Set<String> = []
+            var referencedSources: Set<String> = []
             for block in blocks {
                 switch block.subject {
                 case .inUse:
                     if let active = content.pool(.inUse) { referencedPools.insert(active.id) }
                 case let .pool(id):
                     referencedPools.insert(id)
-                case .machine, .creditAccount:
-                    break
+                case let .machine(id):
+                    referencedSources.insert(id)
+                case let .creditAccount(id):
+                    referencedSources.insert(id)
                 }
-                if block.kind == .pools || block.kind == .accounts {
+                switch block.kind {
+                case .pools, .accounts:
                     for pool in content.pools { referencedPools.insert(pool.id) }
+                case .machines, .machineCPU, .machineMemory, .machineProcesses:
+                    if case .inUse = block.subject {
+                        for src in content.sources where src.kind == .machine { referencedSources.insert(src.id) }
+                    }
+                case .credits, .creditBalance, .creditBurn, .creditBreakdown:
+                    if case .inUse = block.subject {
+                        for src in content.sources where src.kind == .cloudCredits { referencedSources.insert(src.id) }
+                    }
+                default:
+                    break
                 }
             }
             for poolID in referencedPools.sorted() where content.pools.contains(where: { $0.id == poolID }) {
                 add(VisualWire(id: "pool:\(poolID)->item:\(item.id)", fromNode: "pool:\(poolID)", toNode: "item:\(item.id)", style: .data))
+            }
+            for srcID in referencedSources.sorted() where sourceIDs.contains(srcID) {
+                add(VisualWire(id: "src:\(srcID)->item:\(item.id)", fromNode: "source:\(srcID)", toNode: "item:\(item.id)", style: .data))
             }
 
             // 4. Menu Bar Item → Hover Panels

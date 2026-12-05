@@ -1,19 +1,23 @@
 use hubbar_node::{
-    aggregate_t3_threads, correlate_t3_worktree, now_unix, route_request, HistoryRing,
-    MachineSample, MachineSnapshot, ProcessMetric,
+    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, now_unix, read_http_head,
+    route_request, HistoryRing, HttpResponse, MachineSample, MachineSnapshot, ProcessMetric,
 };
 use std::env;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 use sysinfo::{ProcessesToUpdate, System};
 
+const MAX_CONCURRENT_CONNECTIONS: usize = 32;
+
 struct Config {
     bind: String,
     token: Option<String>,
+    allow_unauthenticated: bool,
     interval_secs: u64,
     history_file: Option<PathBuf>,
     hostname_override: Option<String>,
@@ -23,17 +27,22 @@ impl Config {
     fn from_args() -> Self {
         let mut bind = env::var("HUBBAR_NODE_BIND").unwrap_or_else(|_| "127.0.0.1:9410".to_string());
         let mut token = env::var("HUBBAR_NODE_TOKEN").ok().filter(|t| !t.is_empty());
+        let mut allow_unauthenticated = env::var("HUBBAR_NODE_ALLOW_UNAUTHENTICATED")
+            .ok()
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
         let mut interval_secs = env::var("HUBBAR_NODE_INTERVAL")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(5);
-        let mut history_file = env::var("HUBBAR_NODE_HISTORY").ok().map(PathBuf::from).or_else(|| {
-            env::var("HOME").ok().map(|h| {
+        let mut history_file = match env::var("HUBBAR_NODE_HISTORY") {
+            Ok(v) if v.eq_ignore_ascii_case("none") || v.trim().is_empty() => None,
+            Ok(v) => Some(PathBuf::from(v)),
+            Err(_) => env::var("HOME").ok().map(|h| {
                 PathBuf::from(h)
                     .join(".local/share/hubbar-node")
                     .join("history.jsonl")
-            })
-        });
+            }),
+        };
         let mut hostname_override = env::var("HUBBAR_NODE_NAME").ok().filter(|s| !s.is_empty());
 
         let mut args = env::args().skip(1);
@@ -49,6 +58,9 @@ impl Config {
                         token = Some(v);
                     }
                 }
+                "--allow-unauthenticated" => {
+                    allow_unauthenticated = true;
+                }
                 "--interval" => {
                     if let Some(v) = args.next().and_then(|s| s.parse().ok()) {
                         interval_secs = v;
@@ -56,7 +68,11 @@ impl Config {
                 }
                 "--history-file" => {
                     if let Some(v) = args.next() {
-                        history_file = if v == "none" { None } else { Some(PathBuf::from(v)) };
+                        history_file = if v.eq_ignore_ascii_case("none") {
+                            None
+                        } else {
+                            Some(PathBuf::from(v))
+                        };
                     }
                 }
                 "--name" => {
@@ -66,7 +82,7 @@ impl Config {
                 }
                 "--help" | "-h" => {
                     println!(
-                        "hubbar-node {}\n\nUsage: hubbar-node [OPTIONS]\n  --bind <ADDR>           Bind address (default 127.0.0.1:9410)\n  --token <SECRET>        Require Bearer token (or HUBBAR_NODE_TOKEN)\n  --interval <SECS>       Sampling interval in seconds (default 5)\n  --history-file <PATH>   JSONL history path, or 'none'\n  --name <HOSTNAME>       Override reported machine hostname",
+                        "hubbar-node {}\n\nUsage: hubbar-node [OPTIONS]\n  --bind <ADDR>             Bind address (default 127.0.0.1:9410)\n  --token <SECRET>          Bearer token (prefer HUBBAR_NODE_TOKEN env var)\n  --allow-unauthenticated   Allow non-loopback bind without a bearer token\n  --interval <SECS>         Sampling interval in seconds (default 5)\n  --history-file <PATH>     JSONL history path, or 'none'\n  --name <HOSTNAME>         Override reported machine hostname",
                         env!("CARGO_PKG_VERSION")
                     );
                     std::process::exit(0);
@@ -78,6 +94,7 @@ impl Config {
         Self {
             bind,
             token,
+            allow_unauthenticated,
             interval_secs: interval_secs.max(1),
             history_file,
             hostname_override,
@@ -102,16 +119,14 @@ fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> Machin
         .iter()
         .map(|(pid, proc)| {
             let cwd_str = proc.cwd().map(|p| p.to_string_lossy().into_owned());
-            let cmd_joined = proc
-                .cmd()
-                .iter()
-                .map(|s| s.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join(" ");
             let correlated = cwd_str
                 .as_deref()
                 .and_then(correlate_t3_worktree)
-                .or_else(|| correlate_t3_worktree(&cmd_joined));
+                .or_else(|| {
+                    proc.cmd()
+                        .iter()
+                        .find_map(|arg| correlate_t3_worktree(&arg.to_string_lossy()))
+                });
             let (project, t3_thread_id) = match correlated {
                 Some((p, t)) => (Some(p), Some(t)),
                 None => (None, None),
@@ -165,54 +180,52 @@ struct SharedState {
     history: HistoryRing,
 }
 
-fn handle_client(mut stream: TcpStream, state: Arc<RwLock<SharedState>>, token: Option<Arc<String>>) {
+struct ConnectionGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn handle_client(
+    mut stream: TcpStream,
+    state: Arc<RwLock<SharedState>>,
+    token: Option<Arc<String>>,
+    _guard: ConnectionGuard,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
-    let mut reader = BufReader::new(&stream);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() || request_line.is_empty() {
-        return;
-    }
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-
-    let mut auth_header: Option<String> = None;
-    loop {
-        let mut header = String::new();
-        match reader.read_line(&mut header) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                let trimmed = header.trim();
-                if trimmed.is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = trimmed.split_once(':') {
-                    if k.eq_ignore_ascii_case("authorization") {
-                        auth_header = Some(v.trim().to_string());
-                    }
-                }
-            }
+    let response = match read_http_head(&stream) {
+        Ok(head) => {
+            let guard = state.read().unwrap_or_else(|e| e.into_inner());
+            route_request(
+                &head.method,
+                &head.target,
+                head.auth_header.as_deref(),
+                token.as_deref().map(String::as_str),
+                &guard.snapshot,
+                &guard.history,
+            )
         }
-    }
-
-    let response = {
-        let guard = state.read().unwrap();
-        route_request(
-            method,
-            target,
-            auth_header.as_deref(),
-            token.as_deref().map(String::as_str),
-            &guard.snapshot,
-            &guard.history,
-        )
+        Err(err_response) => err_response,
     };
     let _ = stream.write_all(response.to_wire().as_bytes());
 }
 
 fn main() {
     let config = Config::from_args();
+    if let Ok(addr) = config.bind.parse::<SocketAddr>() {
+        if !addr.ip().is_loopback() && config.token.is_none() && !config.allow_unauthenticated {
+            eprintln!(
+                "hubbar-node: refusing to bind non-loopback address {} without HUBBAR_NODE_TOKEN (pass --allow-unauthenticated to override)",
+                config.bind
+            );
+            std::process::exit(2);
+        }
+    }
+
     let mut sys = System::new_all();
     thread::sleep(Duration::from_millis(250));
     let initial = collect_snapshot(&mut sys, config.hostname_override.as_deref());
@@ -238,9 +251,21 @@ fn main() {
         thread::sleep(interval);
         let snap = collect_snapshot(&mut sys, hostname_override.as_deref());
         let sample = MachineSample::from(&snap);
-        if let Ok(mut guard) = sampler_state.write() {
-            guard.history.push(sample, history_file.as_deref());
+        let action = {
+            let mut guard = sampler_state.write().unwrap_or_else(|e| e.into_inner());
+            let action = guard.history.push_memory(sample, history_file.is_some());
             guard.snapshot = snap;
+            action
+        };
+        if let Some(ref path) = history_file {
+            match execute_persist_action(&action, path) {
+                Ok(Some((ts, compacted))) => {
+                    let mut guard = sampler_state.write().unwrap_or_else(|e| e.into_inner());
+                    guard.history.mark_persisted(ts, compacted);
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("hubbar-node: failed to persist history: {e}"),
+            }
         }
     });
 
@@ -256,9 +281,19 @@ fn main() {
     );
 
     let token = config.token.map(Arc::new);
+    let active_connections = Arc::new(AtomicUsize::new(0));
     for incoming in listener.incoming().flatten() {
+        let prev = active_connections.fetch_add(1, Ordering::AcqRel);
+        if prev >= MAX_CONCURRENT_CONNECTIONS {
+            active_connections.fetch_sub(1, Ordering::AcqRel);
+            let mut stream = incoming;
+            let busy = HttpResponse::error(503, "Service Unavailable", "Too many concurrent connections");
+            let _ = stream.write_all(busy.to_wire().as_bytes());
+            continue;
+        }
         let s = Arc::clone(&state);
         let t = token.clone();
-        thread::spawn(move || handle_client(incoming, s, t));
+        let guard = ConnectionGuard(Arc::clone(&active_connections));
+        thread::spawn(move || handle_client(incoming, s, t, guard));
     }
 }

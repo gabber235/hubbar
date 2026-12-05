@@ -65,6 +65,6 @@ struct PastDaysBlock: View {
     }
 
     private static func label(_ value: Double, _ stats: PoolStats) -> String {
-        stats.dollarsPerPercent == nil ? value.dollars : value.share
+        (stats.hasDollarSpend && stats.dollarsPerPercent == nil) ? value.dollars : value.share
     }
 }

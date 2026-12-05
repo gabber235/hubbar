@@ -111,7 +111,9 @@ public enum QuotaBookkeeper {
             return Span(start: effectiveStart, end: curr.observedAt, percent: max(0, curr.window.usedPercent))
         }
 
-        let sameWindow = !resetsDiffer(prevReset, currReset) && curr.window.usedPercent + epsilon >= prev.window.usedPercent
+        // Same window is decided solely by whether the reset timestamp moved. Small downward
+        // rounding jitter inside the same window contributes 0 instead of a phantom reset.
+        let sameWindow = !resetsDiffer(prevReset, currReset)
         if sameWindow {
             return Span(
                 start: prev.observedAt,

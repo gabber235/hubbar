@@ -7,24 +7,23 @@ Samples CPU, per-core load, memory, swap, top CPU/memory processes, and correlat
 ## Build & Run
 
 ```sh
-cargo build --release --manifest-path agent/Cargo.toml
+devenv shell -- build-agent
 
-# Bind on your Tailscale / LAN interface with a bearer token:
-./agent/target/release/hubbar-node \
+# Bind on your Tailscale / LAN interface with a bearer token from the environment:
+HUBBAR_NODE_TOKEN="your-secret-token" ./agent/target/release/hubbar-node \
   --bind 0.0.0.0:9410 \
-  --token "your-secret-token" \
   --interval 5
 ```
 
-Or configure via environment variables:
-- `HUBBAR_NODE_BIND` (default `127.0.0.1:9410`)
-- `HUBBAR_NODE_TOKEN` (optional bearer secret; required for `/v1/snapshot` and `/v1/history` when set)
+Configure via environment variables:
+- `HUBBAR_NODE_BIND` (default `127.0.0.1:9410`; non-loopback binds require `HUBBAR_NODE_TOKEN` unless `--allow-unauthenticated` is passed)
+- `HUBBAR_NODE_TOKEN` (bearer secret required for `/v1/snapshot` and `/v1/history`)
 - `HUBBAR_NODE_INTERVAL` (default `5` seconds)
 - `HUBBAR_NODE_HISTORY` (default `~/.local/share/hubbar-node/history.jsonl`, or `none`)
 - `HUBBAR_NODE_NAME` (override reported hostname)
 
 ## Endpoints
 
-- `GET /v1/health` — liveness, version, hostname, uptime
-- `GET /v1/snapshot` — current CPU, memory, swap, load, top CPU/memory processes, and T3 Code thread breakdown
-- `GET /v1/history?hours=24&max_points=180` — rolling historical time series
+- `GET /v1/health`: liveness, version, hostname, uptime
+- `GET /v1/snapshot`: current CPU, memory, swap, load, top CPU/memory processes, and T3 Code thread breakdown
+- `GET /v1/history?hours=24&max_points=180`: rolling historical time series

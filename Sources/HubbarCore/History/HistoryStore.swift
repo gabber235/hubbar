@@ -343,4 +343,10 @@ public struct HistoryStore: Sendable {
             }
         }
     }
+
+    public func pruneMachineSamples(olderThan cutoff: Date) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM machineSample WHERE observedAt < ?", arguments: [cutoff.timeIntervalSince1970])
+        }
+    }
 }

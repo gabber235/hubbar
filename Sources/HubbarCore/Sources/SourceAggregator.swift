@@ -18,7 +18,7 @@ public struct SourceAggregator: Sendable {
         for id in snapshot.activeAccounts {
             lastActiveAt[id] = snapshot.observedAt
         }
-        if let freshest = snapshot.activeAccounts.first {
+        if let freshest = snapshot.activeAccounts.sorted(by: { $0.rawValue < $1.rawValue }).first {
             busy = freshest
         } else if busy == nil {
             busy = orderedAccounts.first?.id

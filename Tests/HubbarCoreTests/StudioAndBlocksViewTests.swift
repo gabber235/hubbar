@@ -137,6 +137,25 @@ struct StudioAndBlocksViewTests {
 
         let hoverSize = render(HoverView(content: content, pool: content.pools[0], panel: content.layout.hoverPanels.first), size: CGSize(width: 300, height: 400))
         #expect(hoverSize.height > 50)
+
+        // Machine and Cloud Credit hover panels render cleanly for their subjects.
+        let machineHoverPanel = HoverPanelLayout(id: "m-hover", name: "Machine", trigger: .machine, blocks: [Block(kind: .machineProcesses, width: .wide)])
+        let machineHoverSize = render(HoverView(content: content, subject: .machine("mac-studio"), panel: machineHoverPanel), size: CGSize(width: 300, height: 300))
+        #expect(machineHoverSize.height > 40)
+
+        let creditHoverPanel = HoverPanelLayout(id: "c-hover", name: "Credit", trigger: .creditAccount, blocks: [Block(kind: .creditBreakdown, width: .wide)])
+        let creditHoverSize = render(HoverView(content: content, subject: .creditAccount("openrouter"), panel: creditHoverPanel), size: CGSize(width: 300, height: 300))
+        #expect(creditHoverSize.height > 40)
+
+        // StudioGraph connects machine and credit sources to menu items referencing them.
+        var graphLayout = content.layout
+        graphLayout.items = [colsEntry]
+        let wires = StudioGraph.wires(layout: graphLayout, content: content)
+        #expect(wires.contains { $0.fromNode == "source:mac-studio" && $0.toNode == "item:dash" })
+        #expect(wires.contains { $0.fromNode == "source:openrouter" && $0.toNode == "item:dash" })
+
+        // Inserting into a nonexistent target returns nil instead of silently dropping the block.
+        #expect(graphLayout.insert(.outlook, into: .column(itemID: "dash", columnID: "deleted"), at: 0) == nil)
     }
 
     @Test func machineAndCreditBlocksReportReadingsAndHideDollarSpendForSelfBookkeptPools() {

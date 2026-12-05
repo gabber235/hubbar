@@ -2,26 +2,42 @@ import AppKit
 import HubbarCore
 import SwiftUI
 
-/// The pop-up over a hovered pool (or custom hover target): draws the assigned `HoverPanelLayout`
-/// with every block bound to that subject.
+/// The pop-up over a hovered pool, machine, or cloud credit row: draws the assigned
+/// `HoverPanelLayout` with every block bound to that subject.
 public struct HoverView: View {
     let content: MenuContent
-    let pool: Pool
+    let subject: Block.Subject
     let panel: HoverPanelLayout?
 
     public init(content: MenuContent, pool: Pool, panel: HoverPanelLayout? = nil) {
         self.content = content
-        self.pool = pool
+        self.subject = .pool(pool.id)
+        self.panel = panel
+    }
+
+    public init(content: MenuContent, subject: Block.Subject, panel: HoverPanelLayout? = nil) {
+        self.content = content
+        self.subject = subject
         self.panel = panel
     }
 
     public var body: some View {
-        let resolved = panel ?? content.layout.hoverPanel(trigger: .pool)
+        let resolved = panel ?? content.layout.hoverPanel(trigger: subject.hoverTrigger)
         let blocks = resolved?.blocks ?? content.layout.hover
         let width = CGFloat(resolved?.width ?? 300)
-        BlockStack(blocks: blocks.map { $0.about(.pool(pool.id)) }, content: content)
+        BlockStack(blocks: blocks.map { $0.about(subject) }, content: content)
             .padding(18)
             .frame(width: width)
+    }
+}
+
+extension Block.Subject {
+    var hoverTrigger: HoverPanelLayout.Trigger {
+        switch self {
+        case .inUse, .pool: .pool
+        case .machine: .machine
+        case .creditAccount: .creditAccount
+        }
     }
 }
 
@@ -46,7 +62,12 @@ extension View {
     /// optional `panelID` picks a specific named `HoverPanelLayout`; otherwise the menu's default
     /// hover panel is used.
     func hoverPopUp(for pool: Pool?, content: MenuContent, panelID: String? = nil) -> some View {
-        modifier(HoverPopUp(pool: pool, content: content, panelID: panelID))
+        modifier(HoverPopUp(subject: pool.map { .pool($0.id) }, content: content, panelID: panelID))
+    }
+
+    /// Shows the hover pop-up for any `Block.Subject` (pool, machine, or cloud credit source).
+    func hoverPopUp(for subject: Block.Subject?, content: MenuContent, panelID: String? = nil) -> some View {
+        modifier(HoverPopUp(subject: subject, content: content, panelID: panelID))
     }
 
     /// Owns the one hover pop-up that the rows inside this view point it at.
@@ -55,29 +76,30 @@ extension View {
     }
 }
 
-/// Where the one pop-up is, and which pool and named hover panel it shows.
+/// Where the one pop-up is, and which subject and named hover panel it shows.
 @MainActor @Observable
 final class HoverPopUpState {
     static let openDelay = Duration.milliseconds(120)
     static let closeDelay = Duration.milliseconds(150)
 
     var shown = false
-    private(set) var pool: String?
+    var defaultPanelID: String?
+    private(set) var subject: Block.Subject?
     private(set) var panelID: String?
     private(set) var anchor: CGRect = .zero
     @ObservationIgnored private var pending: Task<Void, Never>?
 
-    func enter(_ pool: String, panelID: String?, at anchor: CGRect) {
+    func enter(_ subject: Block.Subject, panelID: String?, at anchor: CGRect) {
         pending?.cancel()
         if shown {
-            self.pool = pool
+            self.subject = subject
             self.panelID = panelID
             self.anchor = anchor
         } else {
             pending = Task {
                 try? await Task.sleep(for: Self.openDelay)
                 guard !Task.isCancelled else { return }
-                self.pool = pool
+                self.subject = subject
                 self.panelID = panelID
                 self.anchor = anchor
                 self.shown = true
@@ -108,20 +130,37 @@ private struct HoverPopUpHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content view: Content) -> some View {
-        let pool = state.shown ? content.pools.first { $0.id == state.pool } : nil
-        let panel = content.layout.hoverPanel(id: state.panelID, fallbackID: defaultPanelID, trigger: .pool)
+        let activeSubject = state.shown ? resolvedSubject(state.subject) : nil
+        let trigger = activeSubject?.hoverTrigger ?? .pool
+        let panel = content.layout.hoverPanel(id: state.panelID, fallbackID: defaultPanelID, trigger: trigger)
         view
             .coordinateSpace(.named(hostSpace))
             .environment(\.hoverPopUp, state)
+            .onAppear { state.defaultPanelID = defaultPanelID }
+            .onChange(of: defaultPanelID) { _, newValue in state.defaultPanelID = newValue }
             .background {
-                HoverPanelAnchor(pool: pool, panel: panel, anchor: state.anchor, content: content, animates: !reduceMotion)
+                HoverPanelAnchor(subject: activeSubject, panel: panel, anchor: state.anchor, content: content, animates: !reduceMotion)
             }
             .onDisappear { state.shown = false }
+    }
+
+    private func resolvedSubject(_ subject: Block.Subject?) -> Block.Subject? {
+        guard let subject else { return nil }
+        switch subject {
+        case .inUse:
+            return content.pool(.inUse).map { .pool($0.id) }
+        case let .pool(id):
+            return content.pools.contains { $0.id == id } ? subject : nil
+        case let .machine(id):
+            return content.machines.contains { $0.id == id } ? subject : nil
+        case let .creditAccount(id):
+            return content.credits.contains { $0.sourceID == id } ? subject : nil
+        }
     }
 }
 
 private struct HoverPanelAnchor: NSViewRepresentable {
-    let pool: Pool?
+    let subject: Block.Subject?
     let panel: HoverPanelLayout?
     let anchor: CGRect
     let content: MenuContent
@@ -130,11 +169,11 @@ private struct HoverPanelAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
 
     func updateNSView(_ view: AnchorView, context: Context) {
-        guard let pool, let panel, !panel.blocks.isEmpty, let window = view.window else {
+        guard let subject, let panel, !panel.blocks.isEmpty, let window = view.window else {
             return view.panel.hide(animated: animates)
         }
         let row = window.convertToScreen(view.convert(anchor, to: nil))
-        view.panel.show(HoverView(content: content, pool: pool, panel: panel), level: row.midY, beside: window.frame, animated: animates)
+        view.panel.show(HoverView(content: content, subject: subject, panel: panel), level: row.midY, beside: window.frame, animated: animates)
     }
 
     static func dismantleNSView(_ view: AnchorView, coordinator: ()) {
@@ -221,21 +260,22 @@ final class HoverPanel {
 }
 
 private struct HoverPopUp: ViewModifier {
-    let pool: Pool?
+    let subject: Block.Subject?
     let content: MenuContent
     let panelID: String?
     @Environment(\.hoverPopUp) private var state
     @State private var frame: CGRect = .zero
 
     func body(content view: Content) -> some View {
-        let panel = content.layout.hoverPanel(id: panelID, trigger: .pool)
-        if let pool, let state, let panel, !panel.blocks.isEmpty {
+        let trigger = subject?.hoverTrigger ?? .pool
+        let panel = content.layout.hoverPanel(id: panelID, fallbackID: state?.defaultPanelID, trigger: trigger)
+        if let subject, let state, let panel, !panel.blocks.isEmpty {
             view
                 .contentShape(Rectangle())
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(hostSpace)) } action: { frame = $0 }
                 .onHover { inside in
                     if inside {
-                        state.enter(pool.id, panelID: panelID, at: frame)
+                        state.enter(subject, panelID: panelID, at: frame)
                     } else {
                         state.leave()
                     }

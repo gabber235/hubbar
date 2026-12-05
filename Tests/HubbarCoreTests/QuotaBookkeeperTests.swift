@@ -67,4 +67,19 @@ struct QuotaBookkeeperTests {
         )
         #expect(abs(total10th - 8.0) < 1e-6)
     }
+
+    @Test func ignoresDownwardRoundingJitterWithinSameWindow() {
+        let samples = [
+            sample("2026-11-10T10:00:00Z", used: 50.01, resets: "2026-11-17T09:00:00Z"),
+            sample("2026-11-10T10:05:00Z", used: 50.00, resets: "2026-11-17T09:00:00Z"),
+            sample("2026-11-10T10:10:00Z", used: 51.00, resets: "2026-11-17T09:00:00Z"),
+        ]
+        let consumed = QuotaBookkeeper.percentConsumed(
+            samples: samples,
+            windowLength: .weekly,
+            from: date("2026-11-10T00:00:00Z"),
+            to: date("2026-11-11T00:00:00Z")
+        )
+        #expect(abs(consumed - 1.0) < 1e-6)
+    }
 }

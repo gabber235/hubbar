@@ -59,11 +59,12 @@ public struct CreditClient: Sendable {
         let remaining = max(0, total - used)
 
         var spentToday = 0.0
-        var spent30d = used
+        var spent30d = 0.0
         var breakdown: [CreditBreakdownItem] = []
         if let keyData, let keyWire = try? decodeJSON(OpenRouterKeyWire.self, from: keyData) {
             spentToday = keyWire.data.usageDaily ?? 0
-            spent30d = keyWire.data.usageMonthly ?? keyWire.data.usage ?? used
+            // Only use monthly usage for 30-day burn; never divide lifetime total_usage by 30.
+            spent30d = keyWire.data.usageMonthly ?? 0
             let label = keyWire.data.label?.isEmpty == false ? keyWire.data.label! : "Active Key"
             breakdown.append(CreditBreakdownItem(category: .apiKey, label: label, dollars: keyWire.data.usage ?? spent30d))
         }
@@ -99,36 +100,61 @@ public struct CreditClient: Sendable {
         let base = source.url ?? URL(string: "https://api.anthropic.com")!
         let start = now.addingTimeInterval(-30 * 86_400)
         let iso = ISO8601DateFormatter()
-        var components = URLComponents(url: base.appending(path: "v1/organizations/cost_report"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "starting_at", value: iso.string(from: start)),
-            URLQueryItem(name: "ending_at", value: iso.string(from: now)),
-            URLQueryItem(name: "bucket_width", value: "1d"),
-            URLQueryItem(name: "group_by[]", value: "description"),
-        ]
-        var req = URLRequest(url: components.url!)
-        req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        req.timeoutInterval = 15
-        let (data, resp) = try await send(req)
-        try checkHTTP(resp)
-        return try decodeAnthropicCostReport(data, now: now, ledger: ledger)
+
+        var allBuckets: [AnthropicCostWire.Bucket] = []
+        var pageToken: String?
+        for _ in 0 ..< 10 {
+            guard var components = URLComponents(url: base.appending(path: "v1/organizations/cost_report"), resolvingAgainstBaseURL: false) else {
+                throw SourceError.malformed("Invalid Anthropic API URL")
+            }
+            var items = [
+                URLQueryItem(name: "starting_at", value: iso.string(from: start)),
+                URLQueryItem(name: "ending_at", value: iso.string(from: now)),
+                URLQueryItem(name: "bucket_width", value: "1d"),
+                URLQueryItem(name: "limit", value: "31"),
+                URLQueryItem(name: "group_by[]", value: "description"),
+            ]
+            if let pageToken, !pageToken.isEmpty {
+                items.append(URLQueryItem(name: "page", value: pageToken))
+            }
+            components.queryItems = items
+            guard let url = components.url else {
+                throw SourceError.malformed("Invalid Anthropic API URL")
+            }
+            var req = URLRequest(url: url)
+            req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            req.timeoutInterval = 15
+            let (data, resp) = try await send(req)
+            try checkHTTP(resp)
+            let wire = try decodeJSON(AnthropicCostWire.self, from: data)
+            allBuckets.append(contentsOf: wire.data)
+            if wire.hasMore == true, let next = wire.nextPage, !next.isEmpty {
+                pageToken = next
+            } else {
+                break
+            }
+        }
+        return buildAnthropicSnapshot(buckets: allBuckets, now: now, ledger: ledger)
     }
 
     public func decodeAnthropicCostReport(_ data: Data, now: Date, ledger: [CreditLedgerEntry] = []) throws -> CreditSnapshot {
         let wire = try decodeJSON(AnthropicCostWire.self, from: data)
-        let iso = ISO8601DateFormatter()
+        return buildAnthropicSnapshot(buckets: wire.data, now: now, ledger: ledger)
+    }
+
+    private func buildAnthropicSnapshot(buckets: [AnthropicCostWire.Bucket], now: Date, ledger: [CreditLedgerEntry]) -> CreditSnapshot {
         var daily: [CreditDaySpend] = []
         var byDesc: [String: Double] = [:]
         var spentToday = 0.0
         var total30d = 0.0
         let todayStart = Calendar.utc.startOfDay(for: now)
 
-        for bucket in wire.data {
-            let bucketDate = iso.date(from: bucket.startingAt) ?? now
+        for bucket in buckets {
+            guard let bucketDate = parseTimestamp(bucket.startingAt) else { continue }
             var dayTotal = 0.0
             for item in bucket.results {
-                // Anthropic returns USD amounts in cents as decimal string (or dollars when currency is USD float).
+                // Anthropic returns USD amounts in cents as decimal string.
                 let dollars = (Double(item.amount) ?? 0) / 100.0
                 dayTotal += dollars
                 let key = item.description ?? item.workspaceID ?? item.model ?? "API Usage"
@@ -176,29 +202,55 @@ public struct CreditClient: Sendable {
         }
         let base = source.url ?? URL(string: "https://api.openai.com")!
         let start = Int(now.addingTimeInterval(-30 * 86_400).timeIntervalSince1970)
-        var components = URLComponents(url: base.appending(path: "v1/organization/costs"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "start_time", value: String(start)),
-            URLQueryItem(name: "bucket_width", value: "1d"),
-            URLQueryItem(name: "group_by", value: "line_item"),
-        ]
-        var req = URLRequest(url: components.url!)
-        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 15
-        let (data, resp) = try await send(req)
-        try checkHTTP(resp)
-        return try decodeOpenAICosts(data, now: now, ledger: ledger)
+
+        var allBuckets: [OpenAICostsWire.Bucket] = []
+        var pageToken: String?
+        for _ in 0 ..< 10 {
+            guard var components = URLComponents(url: base.appending(path: "v1/organization/costs"), resolvingAgainstBaseURL: false) else {
+                throw SourceError.malformed("Invalid OpenAI API URL")
+            }
+            var items = [
+                URLQueryItem(name: "start_time", value: String(start)),
+                URLQueryItem(name: "bucket_width", value: "1d"),
+                URLQueryItem(name: "limit", value: "31"),
+                URLQueryItem(name: "group_by", value: "line_item"),
+            ]
+            if let pageToken, !pageToken.isEmpty {
+                items.append(URLQueryItem(name: "page", value: pageToken))
+            }
+            components.queryItems = items
+            guard let url = components.url else {
+                throw SourceError.malformed("Invalid OpenAI API URL")
+            }
+            var req = URLRequest(url: url)
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            req.timeoutInterval = 15
+            let (data, resp) = try await send(req)
+            try checkHTTP(resp)
+            let wire = try decodeJSON(OpenAICostsWire.self, from: data)
+            allBuckets.append(contentsOf: wire.data)
+            if wire.hasMore == true, let next = wire.nextPage, !next.isEmpty {
+                pageToken = next
+            } else {
+                break
+            }
+        }
+        return buildOpenAISnapshot(buckets: allBuckets, now: now, ledger: ledger)
     }
 
     public func decodeOpenAICosts(_ data: Data, now: Date, ledger: [CreditLedgerEntry] = []) throws -> CreditSnapshot {
         let wire = try decodeJSON(OpenAICostsWire.self, from: data)
+        return buildOpenAISnapshot(buckets: wire.data, now: now, ledger: ledger)
+    }
+
+    private func buildOpenAISnapshot(buckets: [OpenAICostsWire.Bucket], now: Date, ledger: [CreditLedgerEntry]) -> CreditSnapshot {
         var daily: [CreditDaySpend] = []
         var byLineItem: [String: Double] = [:]
         var spentToday = 0.0
         var total30d = 0.0
         let todayStart = Calendar.utc.startOfDay(for: now)
 
-        for bucket in wire.data {
+        for bucket in buckets {
             let bucketDate = Date(timeIntervalSince1970: bucket.startTime)
             var dayTotal = 0.0
             for result in bucket.results {
@@ -261,9 +313,8 @@ public struct CreditClient: Sendable {
     /// Claude extra usage, or any custom credit endpoint).
     public func decodeGenericCredits(_ data: Data, now: Date, ledger: [CreditLedgerEntry] = []) throws -> CreditSnapshot {
         let wire = try decodeJSON(GenericCreditsWire.self, from: data)
-        let iso = ISO8601DateFormatter()
         let daily: [CreditDaySpend] = (wire.daily ?? []).compactMap { entry in
-            guard let d = iso.date(from: entry.date) ?? Self.dayDate(entry.date) else { return nil }
+            guard let d = parseTimestamp(entry.date) ?? Self.dayDate(entry.date) else { return nil }
             return CreditDaySpend(start: d, dollars: entry.dollars)
         }.sorted { $0.start < $1.start }
 
@@ -272,7 +323,8 @@ public struct CreditClient: Sendable {
         }.sorted { $0.dollars > $1.dollars }
 
         let spent30d = wire.spent30d ?? wire.totalUsage ?? daily.reduce(0) { $0 + $1.dollars }
-        let spentToday = wire.spentToday ?? daily.last?.dollars ?? 0
+        let todayEntry = daily.last.flatMap { Calendar.utc.isDate($0.start, inSameDayAs: now) ? $0.dollars : nil }
+        let spentToday = wire.spentToday ?? todayEntry ?? 0
         let reportedRemaining = wire.remaining ?? wire.balance ?? wire.credits
         let forecast = CreditForecaster.evaluate(
             reportedRemaining: reportedRemaining,
@@ -377,6 +429,13 @@ public struct CreditClient: Sendable {
 
     private struct AnthropicCostWire: Decodable {
         let data: [Bucket]
+        let hasMore: Bool?
+        let nextPage: String?
+        enum CodingKeys: String, CodingKey {
+            case data
+            case hasMore = "has_more"
+            case nextPage = "next_page"
+        }
         struct Bucket: Decodable {
             let startingAt: String
             let results: [Item]
@@ -399,6 +458,13 @@ public struct CreditClient: Sendable {
 
     private struct OpenAICostsWire: Decodable {
         let data: [Bucket]
+        let hasMore: Bool?
+        let nextPage: String?
+        enum CodingKeys: String, CodingKey {
+            case data
+            case hasMore = "has_more"
+            case nextPage = "next_page"
+        }
         struct Bucket: Decodable {
             let startTime: TimeInterval
             let results: [Item]

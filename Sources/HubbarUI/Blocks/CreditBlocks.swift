@@ -12,6 +12,7 @@ struct CreditsBlock: View {
             ForEach(content.credits) { credit in
                 CreditRow(credit: credit)
                     .modifier(HoverHighlight())
+                    .hoverPopUp(for: .creditAccount(credit.sourceID), content: content, panelID: block.options["hoverPanel"])
             }
         }
     }

@@ -4,7 +4,7 @@ import SwiftUI
 /// The unified infinite canvas studio: Sources, Pools (with overflow chains), Menu Bar Items
 /// (with multi-column or swipeable menus), and Named Hover Panels all sit together on one pan/zoom
 /// canvas connected by live Bezier wires. Clicking any node opens its inline configuration in the
-/// right inspector — one place where everything lives and connects.
+/// right inspector, so everything lives and connects in one place.
 public struct InfiniteCanvasStudio: View {
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
@@ -14,7 +14,7 @@ public struct InfiniteCanvasStudio: View {
     @State private var panStart: CGSize?
     @State private var zoom: CGFloat = 0.68
     @State private var zoomStart: CGFloat?
-    @State private var draggingNode: (id: String, startPos: CanvasPoint)?
+    @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
     @State private var wiringFrom: (nodeID: String, point: CGPoint)?
     @State private var wireCursor: CGPoint = .zero
     @State private var nodeSizes: [String: CGSize] = [:]
@@ -79,7 +79,6 @@ public struct InfiniteCanvasStudio: View {
                 // World-space canvas layer (wires underneath all live cards)
                 ZStack(alignment: .topLeading) {
                     wiresLayer(wires: wires, preview: preview)
-                        .frame(width: 2400, height: 1800, alignment: .topLeading)
 
                     // 1. Source Nodes
                     ForEach(preview.sources) { source in
@@ -175,11 +174,16 @@ public struct InfiniteCanvasStudio: View {
     // MARK: Live Bezier Wires Layer
 
     private func wiresLayer(wires: [VisualWire], preview: MenuContent) -> some View {
-        Canvas { context, _ in
+        let bounds = wireBounds(wires: wires, preview: preview)
+        return Canvas { context, _ in
+            let ox = bounds.minX
+            let oy = bounds.minY
             for wire in wires {
                 let start = outputPort(for: wire.fromNode, in: preview)
                 let end = inputPort(for: wire.toNode, in: preview)
-                let path = bezierPath(from: start, to: end, isLoopback: wire.style == .overflow)
+                let shiftedStart = CGPoint(x: start.x - ox, y: start.y - oy)
+                let shiftedEnd = CGPoint(x: end.x - ox, y: end.y - oy)
+                let path = bezierPath(from: shiftedStart, to: shiftedEnd, isLoopback: wire.style == .overflow)
                 let (color, dashed) = wireStyle(wire.style)
                 let style = dashed
                     ? StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5])
@@ -188,11 +192,39 @@ public struct InfiniteCanvasStudio: View {
             }
 
             if let active = wiringFrom {
-                let path = bezierPath(from: active.point, to: wireCursor, isLoopback: false)
+                let shiftedStart = CGPoint(x: active.point.x - ox, y: active.point.y - oy)
+                let shiftedEnd = CGPoint(x: wireCursor.x - ox, y: wireCursor.y - oy)
+                let path = bezierPath(from: shiftedStart, to: shiftedEnd, isLoopback: false)
                 context.stroke(path, with: .color(Color.accentColor), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 4]))
             }
         }
+        .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
+        .offset(x: bounds.minX, y: bounds.minY)
         .allowsHitTesting(false)
+    }
+
+    private func wireBounds(wires: [VisualWire], preview: MenuContent) -> CGRect {
+        var minX: CGFloat = 0
+        var minY: CGFloat = 0
+        var maxX: CGFloat = 1600
+        var maxY: CGFloat = 1000
+        for wire in wires {
+            for pt in [outputPort(for: wire.fromNode, in: preview), inputPort(for: wire.toNode, in: preview)] {
+                minX = min(minX, pt.x - 120)
+                minY = min(minY, pt.y - 120)
+                maxX = max(maxX, pt.x + 120)
+                maxY = max(maxY, pt.y + 120)
+            }
+        }
+        if let active = wiringFrom {
+            for pt in [active.point, wireCursor] {
+                minX = min(minX, pt.x - 120)
+                minY = min(minY, pt.y - 120)
+                maxX = max(maxX, pt.x + 120)
+                maxY = max(maxY, pt.y + 120)
+            }
+        }
+        return CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, maxY - minY))
     }
 
     /// Fixed Y distance from the top edge of each card to the center of its input/output ports,
@@ -382,21 +414,27 @@ public struct InfiniteCanvasStudio: View {
         DragGesture(minimumDistance: 5)
             .onChanged { value in
                 let base = draggingNode?.id == nodeID ? draggingNode!.startPos : startPos
-                if draggingNode?.id != nodeID {
-                    draggingNode = (nodeID, startPos)
-                }
-                layout.canvas.positions[nodeID] = CanvasPoint(
-                    x: base.x + Double(value.translation.width / zoom),
-                    y: base.y + Double(value.translation.height / zoom)
-                )
+                draggingNode = (nodeID, base, value.translation)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                if let drag = draggingNode, drag.id == nodeID {
+                    layout.canvas.positions[nodeID] = CanvasPoint(
+                        x: drag.startPos.x + Double(value.translation.width / zoom),
+                        y: drag.startPos.y + Double(value.translation.height / zoom)
+                    )
+                }
                 draggingNode = nil
             }
     }
 
     private func position(for nodeID: String, in preview: MenuContent) -> CanvasPoint {
-        layout.canvas.positions[nodeID]
+        if let drag = draggingNode, drag.id == nodeID {
+            return CanvasPoint(
+                x: drag.startPos.x + Double(drag.delta.width / zoom),
+                y: drag.startPos.y + Double(drag.delta.height / zoom)
+            )
+        }
+        return layout.canvas.positions[nodeID]
             ?? StudioGraph.defaultPosition(for: nodeID, sources: preview.sources, pools: preview.pools, items: layout.items, hoverPanels: layout.hoverPanels)
     }
 
@@ -655,11 +693,18 @@ private struct MenuItemCanvasCard: View {
     let onStartWire: () -> Void
     let onEndWire: () -> Void
 
+    @State private var activePage = 0
+
     var body: some View {
         let selected = selection == .menuItem(entry.id)
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let visibleCols = entry.presentation == .columns ? entry.columns : Array(entry.columns.prefix(1))
-        let innerWidth = visibleCols.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, visibleCols.count - 1)) * 12
+        let clampedPage = min(max(activePage, 0), max(0, entry.columns.count - 1))
+        let displayedCols: [(offset: Int, element: MenuColumn)] = if entry.presentation == .pages, !entry.columns.isEmpty {
+            [(clampedPage, entry.columns[clampedPage])]
+        } else {
+            Array(entry.columns.enumerated())
+        }
+        let innerWidth = displayedCols.reduce(0.0) { $0 + max(240, $1.element.width) } + Double(max(0, displayedCols.count - 1)) * 12
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "menubar.rectangle").foregroundStyle(.secondary)
@@ -706,12 +751,31 @@ private struct MenuItemCanvasCard: View {
                 selection = .menuItem(entry.id)
             }
 
+            if entry.presentation == .pages, entry.columns.count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(Array(entry.columns.enumerated()), id: \.element.id) { index, column in
+                        Button {
+                            activePage = index
+                            activeTarget = .column(itemID: entry.id, columnID: column.id)
+                        } label: {
+                            Text(column.title?.isEmpty == false ? column.title! : "Page \(index + 1)")
+                                .font(.caption2.weight(index == clampedPage ? .semibold : .regular))
+                                .foregroundStyle(index == clampedPage ? .primary : .secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(index == clampedPage ? Color.primary.opacity(0.12) : Color.clear))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             HStack(alignment: .top, spacing: 12) {
-                ForEach(Array(entry.columns.enumerated()), id: \.element.id) { index, column in
+                ForEach(displayedCols, id: \.element.id) { index, column in
                     let colTarget = SurfaceTarget.column(itemID: entry.id, columnID: column.id)
                     VStack(alignment: .leading, spacing: 6) {
-                        if entry.columns.count > 1 {
-                            Text(column.title?.isEmpty == false ? column.title! : (entry.presentation == .pages ? "Page \(index + 1)" : "Column \(index + 1)"))
+                        if entry.presentation == .columns, entry.columns.count > 1 {
+                            Text(column.title?.isEmpty == false ? column.title! : "Column \(index + 1)")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -730,7 +794,7 @@ private struct MenuItemCanvasCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             }
                             if column.blocks.isEmpty {
-                                Text("Empty column — click a block in the right palette to add")
+                                Text("Empty column: click a block in the right palette to add")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, minHeight: 60)

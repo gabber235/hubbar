@@ -92,7 +92,11 @@ pub fn correlate_t3_worktree(text: &str) -> Option<(String, String)> {
     let marker = "/.t3/worktrees/";
     let idx = normalized.find(marker)?;
     let rest = &normalized[idx + marker.len()..];
-    let mut parts = rest.split('/').filter(|p| !p.is_empty());
+    // Stop at the first whitespace or quote in case a full command line was passed.
+    let path_token = rest
+        .split(|c: char| c.is_whitespace() || c == '\'' || c == '"')
+        .next()?;
+    let mut parts = path_token.split('/').filter(|p| !p.is_empty());
     let project = parts.next()?.trim();
     let thread_raw = parts.next()?.trim();
     // Strip trailing punctuation if extracted from a command-line argument.
@@ -161,6 +165,14 @@ pub struct HistoryRing {
     max_age_seconds: f64,
     last_persisted_at: f64,
     persist_interval_seconds: f64,
+    appends_since_compaction: usize,
+}
+
+/// Work returned by `HistoryRing::push_memory` to execute disk I/O outside any lock.
+pub enum PersistAction {
+    None,
+    Append(MachineSample),
+    Compact(Vec<MachineSample>, f64),
 }
 
 impl HistoryRing {
@@ -170,6 +182,7 @@ impl HistoryRing {
             max_age_seconds,
             last_persisted_at: 0.0,
             persist_interval_seconds,
+            appends_since_compaction: 0,
         }
     }
 
@@ -190,29 +203,50 @@ impl HistoryRing {
         ring
     }
 
-    pub fn push(&mut self, sample: MachineSample, history_file: Option<&Path>) {
+    /// Updates the in-memory ring and returns the persistence work to perform outside any lock.
+    pub fn push_memory(&mut self, sample: MachineSample, has_history_file: bool) -> PersistAction {
         let cutoff = sample.observed_at - self.max_age_seconds;
+        let mut evicted = false;
         while self
             .samples
             .front()
             .is_some_and(|oldest| oldest.observed_at < cutoff)
         {
             self.samples.pop_front();
+            evicted = true;
         }
-        let should_persist = sample.observed_at - self.last_persisted_at >= self.persist_interval_seconds;
+        let should_persist = has_history_file
+            && sample.observed_at - self.last_persisted_at >= self.persist_interval_seconds;
         self.samples.push_back(sample.clone());
 
-        if should_persist {
-            if let Some(path) = history_file {
-                if let Some(parent) = path.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-                    if let Ok(line) = serde_json::to_string(&sample) {
-                        let _ = writeln!(file, "{line}");
-                        self.last_persisted_at = sample.observed_at;
-                    }
-                }
+        if !should_persist {
+            return PersistAction::None;
+        }
+        if evicted || self.appends_since_compaction >= 360 {
+            PersistAction::Compact(self.samples.iter().cloned().collect(), sample.observed_at)
+        } else {
+            PersistAction::Append(sample)
+        }
+    }
+
+    /// Records that a persistence action succeeded on disk.
+    pub fn mark_persisted(&mut self, observed_at: f64, compacted: bool) {
+        self.last_persisted_at = self.last_persisted_at.max(observed_at);
+        if compacted {
+            self.appends_since_compaction = 0;
+        } else {
+            self.appends_since_compaction += 1;
+        }
+    }
+
+    /// Convenience helper for synchronous callers and tests.
+    pub fn push(&mut self, sample: MachineSample, history_file: Option<&Path>) {
+        let action = self.push_memory(sample, history_file.is_some());
+        if let Some(path) = history_file {
+            match execute_persist_action(&action, path) {
+                Ok(Some((ts, compacted))) => self.mark_persisted(ts, compacted),
+                Ok(None) => {}
+                Err(e) => eprintln!("hubbar-node: failed to persist history: {e}"),
             }
         }
     }
@@ -237,6 +271,131 @@ impl HistoryRing {
             })
             .collect()
     }
+}
+
+/// Executes a `PersistAction` on disk. Returns `Ok(Some((observed_at, compacted)))` on write.
+pub fn execute_persist_action(
+    action: &PersistAction,
+    path: &Path,
+) -> std::io::Result<Option<(f64, bool)>> {
+    match action {
+        PersistAction::None => Ok(None),
+        PersistAction::Append(sample) => {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let line = serde_json::to_string(sample)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+            writeln!(file, "{line}")?;
+            Ok(Some((sample.observed_at, false)))
+        }
+        PersistAction::Compact(samples, observed_at) => {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let tmp = path.with_extension("jsonl.tmp");
+            {
+                let mut file = fs::File::create(&tmp)?;
+                for sample in samples {
+                    let line = serde_json::to_string(sample)
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                    writeln!(file, "{line}")?;
+                }
+                file.sync_all()?;
+            }
+            fs::rename(&tmp, path)?;
+            Ok(Some((*observed_at, true)))
+        }
+    }
+}
+
+pub const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
+pub const MAX_HTTP_HEADERS: usize = 64;
+
+#[derive(Debug, PartialEq)]
+pub struct ParsedRequestHead {
+    pub method: String,
+    pub target: String,
+    pub auth_header: Option<String>,
+}
+
+/// Reads and parses an HTTP/1.x request head with strict byte and header count bounds.
+pub fn read_http_head<R: std::io::Read>(reader: R) -> Result<ParsedRequestHead, HttpResponse> {
+    use std::io::Read;
+    let mut buf = Vec::with_capacity(1024);
+    let mut limited = reader.take((MAX_HTTP_HEADER_BYTES + 1) as u64);
+    let mut chunk = [0u8; 512];
+    loop {
+        match limited.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.len() > MAX_HTTP_HEADER_BYTES {
+                    return Err(HttpResponse::error(
+                        431,
+                        "Request Header Fields Too Large",
+                        "Request headers exceed 16 KB limit",
+                    ));
+                }
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.windows(2).any(|w| w == b"\n\n")
+                {
+                    break;
+                }
+            }
+            Err(_) => {
+                return Err(HttpResponse::error(
+                    400,
+                    "Bad Request",
+                    "Failed to read request",
+                ));
+            }
+        }
+    }
+
+    let head = std::str::from_utf8(&buf).map_err(|_| {
+        HttpResponse::error(400, "Bad Request", "Invalid UTF-8 in HTTP request head")
+    })?;
+    let mut lines = head.lines();
+    let request_line = lines.next().unwrap_or("").trim();
+    if request_line.is_empty() {
+        return Err(HttpResponse::error(
+            400,
+            "Bad Request",
+            "Empty request line",
+        ));
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let target = parts.next().unwrap_or("/").to_string();
+
+    let mut auth_header: Option<String> = None;
+    let mut header_count = 0usize;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        header_count += 1;
+        if header_count > MAX_HTTP_HEADERS {
+            return Err(HttpResponse::error(
+                431,
+                "Request Header Fields Too Large",
+                "Too many HTTP headers",
+            ));
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            if k.eq_ignore_ascii_case("authorization") {
+                auth_header = Some(v.trim().to_string());
+            }
+        }
+    }
+
+    Ok(ParsedRequestHead {
+        method,
+        target,
+        auth_header,
+    })
 }
 
 /// Constant-time string comparison for bearer token verification.
@@ -389,12 +548,70 @@ mod tests {
 
     #[test]
     fn correlates_t3_worktree_paths() {
-        let cwd = "/Users/thijs/.t3/worktrees/hubbar/t3-0f15ee4e-359d7f44ab90b58c/Sources";
+        let cwd = "/Users/developer/.t3/worktrees/hubbar/t3-sample-thread/Sources";
         assert_eq!(
             correlate_t3_worktree(cwd),
-            Some(("hubbar".to_string(), "t3-0f15ee4e-359d7f44ab90b58c".to_string()))
+            Some(("hubbar".to_string(), "t3-sample-thread".to_string()))
         );
-        assert_eq!(correlate_t3_worktree("/Users/thijs/code/normal"), None);
+        assert_eq!(correlate_t3_worktree("/Users/developer/code/normal"), None);
+
+        let cmd = "node /Users/developer/.t3/worktrees/hubbar/t3-abc --watch src/index.ts";
+        assert_eq!(
+            correlate_t3_worktree(cmd),
+            Some(("hubbar".to_string(), "t3-abc".to_string()))
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_http_headers() {
+        let huge = format!("GET /v1/health HTTP/1.1\r\nX-Pad: {}\r\n\r\n", "a".repeat(20_000));
+        let err = read_http_head(huge.as_bytes()).unwrap_err();
+        assert_eq!(err.status, 431);
+
+        let ok = b"GET /v1/snapshot HTTP/1.1\r\nAuthorization: Bearer topsecret\r\n\r\n";
+        let parsed = read_http_head(&ok[..]).unwrap();
+        assert_eq!(parsed.method, "GET");
+        assert_eq!(parsed.target, "/v1/snapshot");
+        assert_eq!(parsed.auth_header.as_deref(), Some("Bearer topsecret"));
+    }
+
+    #[test]
+    fn compacts_expired_samples_on_disk() {
+        let dir = std::env::temp_dir().join(format!("hubbar-node-test-{}", std::process::id()));
+        let path = dir.join("history.jsonl");
+        let _ = fs::remove_dir_all(&dir);
+
+        let mut ring = HistoryRing::new(100.0, 10.0);
+        ring.push(
+            MachineSample {
+                observed_at: 1_000.0,
+                cpu_percent: 10.0,
+                memory_used_bytes: 1,
+                memory_total_bytes: 2,
+                load_1m: 1.0,
+            },
+            Some(&path),
+        );
+        // Pushing a sample past max_age evicts the first sample and compacts the file.
+        ring.push(
+            MachineSample {
+                observed_at: 1_200.0,
+                cpu_percent: 25.0,
+                memory_used_bytes: 1,
+                memory_total_bytes: 2,
+                load_1m: 1.5,
+            },
+            Some(&path),
+        );
+
+        let lines: Vec<String> = fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("1200"));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

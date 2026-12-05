@@ -17,8 +17,7 @@ struct HubbarApp: App {
         let model = AppModel(sample: Self.look ? Sample.live : nil)
         model.start()
         _model = State(initialValue: model)
-        HubbarAppDelegate.pendingModel = model
-        HubbarAppDelegate.isLookMode = Self.look
+        delegate.configure(model: model, isLookMode: Self.look)
     }
 
     var body: some Scene {
@@ -38,23 +37,51 @@ struct HubbarApp: App {
 
 @MainActor
 final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
-    static var pendingModel: AppModel?
-    static var isLookMode = false
+    private var model: AppModel?
+    private var isLookMode = false
     private var statusBar: StatusBarController?
+    private var studioWindow: NSWindow?
+
+    func configure(model: AppModel, isLookMode: Bool) {
+        self.model = model
+        self.isLookMode = isLookMode
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if Self.isLookMode {
+        if isLookMode {
             NSApp.activate()
             return
         }
-        guard let model = Self.pendingModel else { return }
-        let controller = StatusBarController(model: model) {
-            NSApp.activate()
-            for window in NSApp.windows where window.canBecomeMain {
-                window.makeKeyAndOrderFront(nil)
-            }
+        guard let model else { return }
+        let controller = StatusBarController(model: model) { [weak self] in
+            self?.presentStudioWindow()
         }
         controller.start()
         statusBar = controller
+    }
+
+    func presentStudioWindow() {
+        NSApp.activate()
+        if let existing = NSApp.windows.first(where: {
+            $0.canBecomeMain && ($0.title == "hubbar Studio" || $0.identifier?.rawValue == MenuView.settingsWindow)
+        }) {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        if let studioWindow {
+            studioWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let model else { return }
+        let controller = NSHostingController(rootView: SettingsView(model: model))
+        let window = NSWindow(contentViewController: controller)
+        window.title = "hubbar Studio"
+        window.identifier = NSUserInterfaceItemIdentifier(MenuView.settingsWindow)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.setContentSize(NSSize(width: 1200, height: 800))
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        studioWindow = window
     }
 }

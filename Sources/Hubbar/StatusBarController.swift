@@ -12,6 +12,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private let openStudioWindow: () -> Void
     private var entries: [String: ItemHost] = [:]
     private var observationTask: Task<Void, Never>?
+    private var appearanceObservation: NSKeyValueObservation?
 
     init(model: AppModel, openStudioWindow: @escaping () -> Void) {
         self.model = model
@@ -21,22 +22,35 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func start() {
         sync()
+        appearanceObservation?.invalidate()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.sync() }
+        }
         observationTask?.cancel()
         observationTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                withObservationTracking {
-                    _ = self.model.content
-                    _ = self.model.layout
-                } onChange: { [weak self] in
-                    Task { @MainActor in self?.sync() }
+                let stream = AsyncStream<Void>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+                    withObservationTracking {
+                        _ = self.model.content
+                        _ = self.model.layout
+                    } onChange: {
+                        continuation.yield()
+                        continuation.finish()
+                    }
                 }
-                try? await Task.sleep(for: .milliseconds(250))
+                for await _ in stream {}
+                guard !Task.isCancelled else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self.sync()
             }
         }
     }
 
     func stop() {
+        appearanceObservation?.invalidate()
+        appearanceObservation = nil
         observationTask?.cancel()
         observationTask = nil
         for host in entries.values {
@@ -132,7 +146,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private func makePopoverView(entry: MenuBarEntry, content: MenuContent) -> AnyView {
         AnyView(
             MenuView(content: content, entry: entry) { [weak self] in
-                self?.openStudioWindow()
+                guard let self else { return }
+                for host in self.entries.values where host.popover.isShown {
+                    host.popover.performClose(nil)
+                }
+                self.openStudioWindow()
             }
         )
     }

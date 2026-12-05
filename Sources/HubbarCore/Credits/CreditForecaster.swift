@@ -25,10 +25,18 @@ public enum CreditForecaster {
     ) -> Forecast {
         let ledgerTotal = ledger.reduce(0.0) { $0 + $1.amountDollars }
         let totalPurchased: Double? = reportedTotalPurchased ?? (ledger.isEmpty ? nil : ledgerTotal)
+        let effectiveSpent: Double
+        if let earliestLedger = ledger.map(\.timestamp).min(), !dailySpend.isEmpty {
+            // Only subtract spend on or after the day of the earliest ledger top-up entry.
+            let anchorDay = utcCalendar.startOfDay(for: earliestLedger)
+            effectiveSpent = dailySpend.filter { $0.start >= anchorDay }.reduce(0.0) { $0 + $1.dollars }
+        } else {
+            effectiveSpent = spentSinceLedger
+        }
         let remaining: Double? = if let reportedRemaining {
             max(0, reportedRemaining)
         } else if !ledger.isEmpty {
-            max(0, ledgerTotal - spentSinceLedger)
+            max(0, ledgerTotal - effectiveSpent)
         } else {
             nil
         }
@@ -64,4 +72,10 @@ public enum CreditForecaster {
         guard weightTotal > 0, weightedSum > 0 else { return nil }
         return weightedSum / weightTotal
     }
+
+    private static let utcCalendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal
+    }()
 }

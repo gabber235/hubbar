@@ -195,46 +195,103 @@ public struct AntigravityCLI: Sendable {
         return false
     }
 
-    /// Runs an executable off the cooperative thread pool with a timeout.
+    /// Runs an executable off the cooperative thread pool with concurrent pipe draining,
+    /// structured cancellation, and a timeout.
     public static func runProcess(executable: String, arguments: [String], timeout: Duration) async throws -> CommandOutput {
-        try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(filePath: executable)
-            process.arguments = arguments
+        let process = Process()
+        process.executableURL = URL(filePath: executable)
+        process.arguments = arguments
 
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = errPipe
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
 
-            let gate = ResumeGate()
-            let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-            let timeoutNs = timeout.components.seconds * 1_000_000_000 + timeout.components.attoseconds / 1_000_000_000
-            timer.schedule(deadline: .now() + .nanoseconds(Int(max(1, timeoutNs))))
-            timer.setEventHandler {
-                if gate.claim() {
-                    if process.isRunning { process.terminate() }
-                    continuation.resume(throwing: SourceError.timeout(URL(filePath: executable).lastPathComponent))
+        let gate = ResumeGate()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let ioQueue = DispatchQueue(label: "hubbar.antigravity.io", qos: .utility, attributes: .concurrent)
+                let readGroup = DispatchGroup()
+                let buffers = PipeBuffers()
+
+                if Task.isCancelled || gate.isCancelled {
+                    if gate.claim() {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                    return
                 }
-            }
 
-            process.terminationHandler = { proc in
-                timer.cancel()
-                let stdout = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let stderr = errPipe.fileHandleForReading.readDataToEndOfFile()
-                if gate.claim() {
-                    continuation.resume(returning: CommandOutput(exitCode: proc.terminationStatus, stdout: stdout, stderr: stderr))
+                do {
+                    try process.run()
+                } catch {
+                    let ns = error as NSError
+                    let isMissing = (ns.domain == NSCocoaErrorDomain && ns.code == NSFileNoSuchFileError)
+                        || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOENT))
+                    if gate.claim() {
+                        if isMissing {
+                            continuation.resume(throwing: SourceError.cliNotFound(executable))
+                        } else {
+                            continuation.resume(throwing: SourceError.cliFailed(exitCode: -1, stderr: error.localizedDescription))
+                        }
+                    }
+                    return
                 }
-            }
 
-            do {
-                try process.run()
+                // Drain stdout and stderr concurrently so large outputs never deadlock on the OS pipe buffer.
+                readGroup.enter()
+                ioQueue.async {
+                    buffers.setStdout(outPipe.fileHandleForReading.readDataToEndOfFile())
+                    readGroup.leave()
+                }
+                readGroup.enter()
+                ioQueue.async {
+                    buffers.setStderr(errPipe.fileHandleForReading.readDataToEndOfFile())
+                    readGroup.leave()
+                }
+
+                // Start the timeout timer only after launch succeeded so it is never cancelled while suspended.
+                let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+                let timeoutNs = timeout.components.seconds * 1_000_000_000 + timeout.components.attoseconds / 1_000_000_000
+                timer.schedule(deadline: .now() + .nanoseconds(Int(max(1, timeoutNs))))
+                timer.setEventHandler {
+                    if gate.claim() {
+                        if process.isRunning { process.terminate() }
+                        continuation.resume(throwing: SourceError.timeout(URL(filePath: executable).lastPathComponent))
+                    }
+                }
                 timer.resume()
-            } catch {
-                timer.cancel()
-                if gate.claim() {
-                    continuation.resume(throwing: SourceError.cliNotFound(executable))
+
+                if Task.isCancelled || gate.isCancelled {
+                    timer.cancel()
+                    if process.isRunning { process.terminate() }
+                    if gate.claim() {
+                        continuation.resume(throwing: CancellationError())
+                    }
+                    return
                 }
+
+                process.terminationHandler = { proc in
+                    timer.cancel()
+                    readGroup.notify(queue: ioQueue) {
+                        if gate.claim() {
+                            if gate.isCancelled {
+                                continuation.resume(throwing: CancellationError())
+                            } else {
+                                let (stdout, stderr) = buffers.snapshot()
+                                continuation.resume(returning: CommandOutput(
+                                    exitCode: proc.terminationStatus,
+                                    stdout: stdout,
+                                    stderr: stderr
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+        } onCancel: {
+            gate.markCancelled()
+            if process.isRunning {
+                process.terminate()
             }
         }
     }
@@ -278,6 +335,19 @@ public struct AntigravityCLI: Sendable {
 private final class ResumeGate: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false
+    private var cancelled = false
+
+    func markCancelled() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
 
     func claim() -> Bool {
         lock.lock()
@@ -285,5 +355,29 @@ private final class ResumeGate: @unchecked Sendable {
         guard !done else { return false }
         done = true
         return true
+    }
+}
+
+private final class PipeBuffers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stdout = Data()
+    private var stderr = Data()
+
+    func setStdout(_ data: Data) {
+        lock.lock()
+        stdout = data
+        lock.unlock()
+    }
+
+    func setStderr(_ data: Data) {
+        lock.lock()
+        stderr = data
+        lock.unlock()
+    }
+
+    func snapshot() -> (Data, Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (stdout, stderr)
     }
 }

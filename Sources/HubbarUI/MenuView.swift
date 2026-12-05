@@ -168,11 +168,8 @@ public struct MenuView: View {
     /// A problem, as a button to the studio where the source can be inspected.
     @ViewBuilder
     private func problem(_ label: some View) -> some View {
-        if let openStudio {
-            Button {
-                openSettings()
-                openStudio()
-            } label: {
+        if openStudio != nil {
+            Button(action: openSettings) {
                 HStack(spacing: 4) {
                     label
                     Image(systemName: "chevron.right").imageScale(.small).opacity(0.7)
@@ -188,15 +185,13 @@ public struct MenuView: View {
     }
 
     private func openSettings() {
+        if let openStudio {
+            openStudio()
+            return
+        }
         dismiss()
         NSApplication.shared.activate()
         openWindow(id: Self.settingsWindow)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(100))
-            for window in NSApplication.shared.windows where window.isVisible && window.canBecomeMain {
-                window.makeKeyAndOrderFront(nil)
-            }
-        }
     }
 }
 
