@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/gabber235/hubbar/compare/v0.1.2...v0.2.0) (2026-12-05)
+
+
+### Features
+
+* add multi-provider quotas, Rust machine monitor, cloud credits, and infinite canvas studio ([#20](https://github.com/gabber235/hubbar/issues/20)) ([828cf64](https://github.com/gabber235/hubbar/commit/828cf648c0b086649cb953bba7be59d398a5dfef))
+
 ## [0.1.2](https://github.com/gabber235/hubbar/compare/v0.1.1...v0.1.2) (2026-12-01)
 
 
