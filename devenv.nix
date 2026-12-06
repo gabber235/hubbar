@@ -20,7 +20,7 @@
     pkgs.rustc
     pkgs.clippy
     pkgs.rustfmt
-    # Structural AST rules for Fearlezz ([rule.*] in fearlezz.toml).
+    # Structural AST rules run by the swift-rules Fearlezz check.
     pkgs.ast-grep
   ];
 
@@ -33,6 +33,140 @@
     # Runs the unit tests, printing only failures and the summary.
     test.exec = ''
       swift test --quiet "$@"
+    '';
+
+    # Runs structural ast-grep rules over Swift sources inside devenv shell (Fearlezz 0.6.0 runs
+    # built-in [rule.*] outside devenv shell, where pkgs.ast-grep is not on PATH in CI).
+    swift-rules.exec = ''
+      set -euo pipefail
+      out="$1"
+      root="${config.devenv.root}"
+      mkdir -p "$out"
+      python3 - "$out/findings.jsonl" "$root" <<'PY'
+      import json, os, subprocess, sys, tempfile
+
+      out_path, root = sys.argv[1], os.path.realpath(sys.argv[2])
+
+      RULES = [
+          {
+              "id": "no-labeled-segmented-picker",
+              "level": "gate",
+              "paths": ["Sources/HubbarUI"],
+              "message": "A segmented Picker with a visible label squishes its label vertically inside narrow inspectors.",
+              "fix": "Put the label in a VStack above the Picker and add .labelsHidden() before .pickerStyle(.segmented).",
+              "yaml": """id: no-labeled-segmented-picker
+      language: swift
+      rule:
+        pattern: 'Picker($TITLE, selection: $SEL) { $$$BODY }.pickerStyle(.segmented)'
+      """,
+              "bad": 'Picker("Mode", selection: $mode) { Text("A") }.pickerStyle(.segmented)',
+              "good": 'Picker("Mode", selection: $mode) { Text("A") }.labelsHidden().pickerStyle(.segmented)',
+          },
+          {
+              "id": "no-force-try",
+              "level": "gate",
+              "paths": ["Sources"],
+              "message": "Force-trying crashes the app on runtime errors.",
+              "fix": "Handle the error with do/catch, try?, or propagate it.",
+              "yaml": """id: no-force-try
+      language: swift
+      rule:
+        pattern: 'try! $EXPR'
+      """,
+              "bad": "let data = try! encoder.encode(value)",
+              "good": "let data = try encoder.encode(value)",
+          },
+          {
+              "id": "no-debug-print",
+              "level": "flag",
+              "paths": ["Sources/HubbarCore", "Sources/HubbarUI"],
+              "message": "Debug print call left in library or UI code.",
+              "fix": "Remove the print call or surface structured status/errors through the model.",
+              "yaml": """id: no-debug-print
+      language: swift
+      rule:
+        any:
+          - pattern: 'print($$$ARGS)'
+          - pattern: 'debugPrint($$$ARGS)'
+      """,
+              "bad": 'print("debug", value)',
+              "good": 'logger.debug("state updated")',
+          },
+          {
+              "id": "no-local-studio-drag",
+              "level": "gate",
+              "paths": ["Sources/HubbarUI/Studio"],
+              "message": "DragGesture without coordinateSpace inside Studio scales deltas by canvas zoom and causes runaway drag speed.",
+              "fix": "Pass an explicit unscaled coordinateSpace (such as .named(Self.viewportSpace) or .named(space)).",
+              "yaml": """id: no-local-studio-drag
+      language: swift
+      rule:
+        any:
+          - pattern: 'DragGesture()'
+          - pattern: 'DragGesture(minimumDistance: $D)'
+      """,
+              "bad": "DragGesture(minimumDistance: 5)",
+              "good": "DragGesture(minimumDistance: 5, coordinateSpace: .named(space))",
+          },
+      ]
+
+      def run_scan(yaml_text, paths):
+          proc = subprocess.run(
+              ["ast-grep", "scan", "--inline-rules", yaml_text, "--json=stream"] + paths,
+              text=True,
+              capture_output=True,
+              cwd=root,
+          )
+          if proc.returncode not in (0, 1):
+              sys.stderr.write(proc.stderr or f"ast-grep failed with exit {proc.returncode}\n")
+              sys.exit(proc.returncode)
+          matches = []
+          for line in proc.stdout.splitlines():
+              line = line.strip()
+              if line:
+                  matches.append(json.loads(line))
+          return matches
+
+      findings = []
+      with tempfile.TemporaryDirectory() as tmp:
+          for rule in RULES:
+              # Self-test each rule against its bad and good snippets first.
+              bad_file = os.path.join(tmp, f"{rule['id']}_bad.swift")
+              good_file = os.path.join(tmp, f"{rule['id']}_good.swift")
+              with open(bad_file, "w", encoding="utf-8") as fh:
+                  fh.write(rule["bad"] + "\n")
+              with open(good_file, "w", encoding="utf-8") as fh:
+                  fh.write(rule["good"] + "\n")
+
+              if not run_scan(rule["yaml"], [bad_file]):
+                  sys.stderr.write(f"rule {rule['id']} self-test failed: bad snippet did not match\n")
+                  sys.exit(1)
+              if run_scan(rule["yaml"], [good_file]):
+                  sys.stderr.write(f"rule {rule['id']} self-test failed: good snippet matched unexpectedly\n")
+                  sys.exit(1)
+
+              existing = [p for p in rule["paths"] if os.path.exists(os.path.join(root, p))]
+              if not existing:
+                  continue
+              for hit in run_scan(rule["yaml"], existing):
+                  file_path = hit.get("file", "")
+                  if os.path.isabs(file_path):
+                      real = os.path.realpath(file_path)
+                      file_path = real[len(root) + 1:] if real.startswith(root + os.sep) else file_path
+                  line_no = hit.get("range", {}).get("start", {}).get("line", 0) + 1
+                  findings.append({
+                      "file": file_path,
+                      "line": line_no,
+                      "level": rule["level"],
+                      "rule": rule["id"],
+                      "message": rule["message"],
+                      "fix": rule["fix"],
+                  })
+
+      with open(out_path, "w", encoding="utf-8") as fh:
+          for item in findings:
+              fh.write(json.dumps(item) + "\n")
+      PY
     '';
 
     # Builds all Swift products and tests and emits every compiler warning in Sources/ or Tests/

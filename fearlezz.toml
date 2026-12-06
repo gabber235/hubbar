@@ -62,46 +62,12 @@ run = "cargo clippy --all-targets --quiet --message-format=json"
 findings = { read = "cargo", lints = ["clippy", "rustc"] }
 stage = "working"
 
-# Structural rules enforced via ast-grep across Swift sources.
-[rule.no-labeled-segmented-picker]
-level = "gate"
-files = "Sources/HubbarUI/**/*.swift"
-message = "A segmented Picker with a visible label squishes its label vertically inside narrow inspectors."
-fix = "Put the label in a VStack above the Picker and add .labelsHidden() before .pickerStyle(.segmented)."
-[rule.no-labeled-segmented-picker.swift]
-pattern = "Picker($TITLE, selection: $SEL) { $$$BODY }.pickerStyle(.segmented)"
-[[rule.no-labeled-segmented-picker.test]]
-swift = { bad = 'Picker("Mode", selection: $mode) { Text("A") }.pickerStyle(.segmented)', good = 'Picker("Mode", selection: $mode) { Text("A") }.labelsHidden().pickerStyle(.segmented)' }
-
-[rule.no-force-try]
-level = "gate"
-files = "Sources/**/*.swift"
-message = "Force-trying crashes the app on runtime errors."
-fix = "Handle the error with do/catch, try?, or propagate it."
-[rule.no-force-try.swift]
-pattern = "try! $EXPR"
-[[rule.no-force-try.test]]
-swift = { bad = "let data = try! encoder.encode(value)", good = "let data = try encoder.encode(value)" }
-
-[rule.no-debug-print]
-level = "flag"
-files = ["Sources/HubbarCore/**/*.swift", "Sources/HubbarUI/**/*.swift"]
-message = "Debug print call left in library or UI code."
-fix = "Remove the print call or surface structured status/errors through the model."
-[rule.no-debug-print.swift]
-any = ["print($$$ARGS)", "debugPrint($$$ARGS)"]
-[[rule.no-debug-print.test]]
-swift = { bad = 'print("debug", value)', good = 'logger.debug("state updated")' }
-
-[rule.no-local-studio-drag]
-level = "gate"
-files = "Sources/HubbarUI/Studio/**/*.swift"
-message = "DragGesture without coordinateSpace inside Studio scales deltas by canvas zoom and causes runaway drag speed."
-fix = "Pass an explicit unscaled coordinateSpace (such as .named(Self.viewportSpace) or .named(space))."
-[rule.no-local-studio-drag.swift]
-any = ["DragGesture()", "DragGesture(minimumDistance: $D)"]
-[[rule.no-local-studio-drag.test]]
-swift = { bad = "DragGesture(minimumDistance: 5)", good = "DragGesture(minimumDistance: 5, coordinateSpace: .named(space))" }
+# Structural AST rules enforced via ast-grep inside devenv shell across Swift sources.
+[check.swift-rules]
+run = "swift-rules \"$FEARLEZZ_OUT\""
+findings = "jsonl"
+stage = "working"
+light = true
 
 # Pictures of the menu bar item and popover, drawn offscreen from fixed sample data (a pinned
 # clock, time zone and locale), in light and dark, for the look stage to compare with the base.
