@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1](https://github.com/gabber235/hubbar/compare/v0.2.0...v0.2.1) (2026-12-06)
+
+
+### Bug fixes
+
+* keep Limit gallery previews compact inside 340pt inspector ([95631a8](https://github.com/gabber235/hubbar/commit/95631a83e6d36b66b58c8540a6521a61f8601931))
+* resolve studio canvas, popover scroll, multi-window limits, ordering, and credits feedback ([eb40547](https://github.com/gabber235/hubbar/commit/eb4054798c15277e687c73283158256260e95829))
+* run ast-grep rules inside devenv shell for CI ([6f260c2](https://github.com/gabber235/hubbar/commit/6f260c2e40f8e53bdc91a717c06f98a5e601a774))
+
 ## [0.2.0](https://github.com/gabber235/hubbar/compare/v0.1.2...v0.2.0) (2026-12-05)
 
 
