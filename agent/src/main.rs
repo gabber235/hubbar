@@ -25,7 +25,8 @@ struct Config {
 
 impl Config {
     fn from_args() -> Self {
-        let mut bind = env::var("HUBBAR_NODE_BIND").unwrap_or_else(|_| "127.0.0.1:9410".to_string());
+        let mut bind =
+            env::var("HUBBAR_NODE_BIND").unwrap_or_else(|_| "127.0.0.1:9410".to_string());
         let mut token = env::var("HUBBAR_NODE_TOKEN").ok().filter(|t| !t.is_empty());
         let mut allow_unauthenticated = env::var("HUBBAR_NODE_ALLOW_UNAUTHENTICATED")
             .ok()
@@ -235,7 +236,10 @@ fn main() {
         Some(path) => HistoryRing::load_from_file(path, 7.0 * 86_400.0, 60.0),
         None => HistoryRing::new(7.0 * 86_400.0, 60.0),
     };
-    history.push(MachineSample::from(&initial), config.history_file.as_deref());
+    history.push(
+        MachineSample::from(&initial),
+        config.history_file.as_deref(),
+    );
 
     let state = Arc::new(RwLock::new(SharedState {
         snapshot: initial,
@@ -277,7 +281,11 @@ fn main() {
         "hubbar-node {} listening on http://{} (auth: {})",
         env!("CARGO_PKG_VERSION"),
         config.bind,
-        if config.token.is_some() { "bearer" } else { "open" }
+        if config.token.is_some() {
+            "bearer"
+        } else {
+            "open"
+        }
     );
 
     let token = config.token.map(Arc::new);
@@ -287,7 +295,11 @@ fn main() {
         if prev >= MAX_CONCURRENT_CONNECTIONS {
             active_connections.fetch_sub(1, Ordering::AcqRel);
             let mut stream = incoming;
-            let busy = HttpResponse::error(503, "Service Unavailable", "Too many concurrent connections");
+            let busy = HttpResponse::error(
+                503,
+                "Service Unavailable",
+                "Too many concurrent connections",
+            );
             let _ = stream.write_all(busy.to_wire().as_bytes());
             continue;
         }

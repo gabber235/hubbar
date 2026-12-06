@@ -289,7 +289,7 @@ struct StudioInteractionsAndLimitsTests {
 
     // MARK: 7. Anthropic credit key validation & upstream JSON error extraction
 
-    @Test func anthropicRejectsStandardAPIKeyAndParsesUpstreamErrorJSON() async {
+    @Test func anthropicRejectsStandardAPIKeyAndParsesUpstreamErrorJSON() async throws {
         let problem = CreditClient.anthropicKeyProblem("sk-ant-api03-example")
         #expect(problem != nil)
         #expect(problem?.contains("sk-ant-admin") == true)
@@ -312,6 +312,26 @@ struct StudioInteractionsAndLimitsTests {
         #expect(CreditClient.parseErrorMessage(from: Data(#"{"message":"Quota exceeded"}"#.utf8)) == "Quota exceeded")
         #expect(CreditClient.parseErrorMessage(from: Data()) == nil)
         #expect(CreditClient.parseErrorMessage(from: Data("not-json".utf8)) == nil)
+
+        // Token-type Anthropic cost lines aggregate cleanly under their model name.
+        let tokenReport = Data("""
+        {
+          "data": [
+            {
+              "starting_at": "2026-12-05T00:00:00Z",
+              "results": [
+                {"amount": "646.1155", "description": "Claude Opus 5.5 - Input Tokens, Cache Write", "model": "claude-opus-5-5"},
+                {"amount": "80.294", "description": "Claude Opus 5.5 - Output Tokens", "model": "claude-opus-5-5"},
+                {"amount": "150.0", "description": "Claude Haiku 5.5 - Input Tokens", "model": "claude-haiku-5-5"}
+              ]
+            }
+          ]
+        }
+        """.utf8)
+        let adminClient = CreditClient(source: source, apiKey: "sk-ant-admin01-test")
+        let snap = try adminClient.decodeAnthropicCostReport(tokenReport, now: now)
+        #expect(snap.breakdown.map(\.label) == ["Claude Opus 5.5", "Claude Haiku 5.5"])
+        #expect(abs((snap.breakdown.first?.dollars ?? 0) - 7.264095) < 1e-4)
     }
 
     // MARK: 8. Canvas input router (middle mouse pan & Ctrl/Cmd+scroll zoom)

@@ -26,6 +26,7 @@ func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width
 }
 
 /// The connection sheet's history sync section, with the sync in the given state.
+@MainActor
 func syncSheet(_ status: SyncStatus) -> some View {
     Form {
         SyncStatusSection(status: status, now: now) {}
@@ -233,6 +234,32 @@ MainActor.assumeIsolated {
             )
             try still(MenuView(content: live, entry: wideEntry), appearance: appearance, to: folder.appending(path: "menu-multi-column.png"))
 
+            // Swipeable pages mode for the same multi-column entry.
+            var pagedEntry = wideEntry
+            pagedEntry.presentation = .pages
+            try still(MenuView(content: live, entry: pagedEntry), appearance: appearance, to: folder.appending(path: "menu-pages.png"))
+
+            // Tall menu capped by maxHeight, proving vertical scrolling and pinned footer.
+            try still(MenuView(content: live, maxHeight: 420), appearance: appearance, to: folder.appending(path: "menu-scrollable.png"))
+
+            // Machine and Cloud Credit hover popups.
+            if let machine = live.machines.first {
+                let machinePanel = HoverPanelLayout(id: "hover-machine", name: "Machine", trigger: .machine, blocks: [
+                    Block(kind: .machineCPU, width: .regular),
+                    Block(kind: .machineMemory, width: .regular),
+                    Block(kind: .machineProcesses, width: .wide),
+                ])
+                try still(HoverView(content: live, subject: .machine(machine.id), panel: machinePanel), appearance: appearance, to: folder.appending(path: "hover-machine.png"))
+            }
+            if let credit = live.credits.first {
+                let creditPanel = HoverPanelLayout(id: "hover-credit", name: "Credits", trigger: .creditAccount, blocks: [
+                    Block(kind: .creditBalance, width: .regular),
+                    Block(kind: .creditBurn, width: .regular),
+                    Block(kind: .creditBreakdown, width: .wide),
+                ])
+                try still(HoverView(content: live, subject: .creditAccount(credit.sourceID), panel: creditPanel), appearance: appearance, to: folder.appending(path: "hover-credit.png"))
+            }
+
             // Multi-window limits still: shows both 5-hour and Weekly bars in Used/Left and Pools.
             var multiWindow = live
             multiWindow.layout.menu = [
@@ -243,22 +270,29 @@ MainActor.assumeIsolated {
             ]
             try still(MenuView(content: multiWindow), appearance: appearance, to: folder.appending(path: "menu-multi-window.png"))
 
-            // Unified Infinite Canvas Studio preview (unselected palette + every node inspector state).
+            // Unified Infinite Canvas Studio preview (unselected palette + every node & ordering inspector state).
+            var studioContent = live
+            studioContent.sources.append(SourceConfig(id: "anthropic-credits", kind: .cloudCredits, name: "Anthropic", options: ["provider": "anthropic"]))
+            studioContent.sourceHealth["anthropic-credits"] = .failed("Anthropic Cost Reports require an Admin API key (sk-ant-admin...).")
             var studioLayout = live.layout
             _ = studioLayout.addColumn(to: "main", title: "Providers", width: 320)
-            let studioWires = StudioGraph.wires(layout: studioLayout, content: live)
+            let studioWires = StudioGraph.wires(layout: studioLayout, content: studioContent)
             studioLayout.canvas.positions = StudioGraph.arrangedPositions(
-                sources: live.sources,
-                pools: live.pools,
+                sources: studioContent.sources,
+                pools: studioContent.pools,
                 items: studioLayout.items,
                 hoverPanels: studioLayout.hoverPanels,
                 wires: studioWires
             ).positions
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .pool("claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-pool.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .source("openrouter")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .hoverPanel("pool-default")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-hover.png"))
+            let previewActions = StudioActions(reorderPools: { _ in }, reorderAccounts: { _ in })
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .pool("claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-pool.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .source("openrouter")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .source("anthropic-credits")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source-anthropic.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .hoverPanel("pool-default")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-hover.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .block("menu-pools")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-pools.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .block("menu-accounts")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-accounts.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

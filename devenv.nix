@@ -15,9 +15,13 @@
     # The release signing identity comes from 1Password through them (secretspec.toml).
     pkgs.secretspec
     pkgs._1password-cli
-    # Builds and tests the cross-platform Rust machine monitor in agent/.
+    # Builds, formats, lints, and tests the cross-platform Rust machine monitor in agent/.
     pkgs.cargo
     pkgs.rustc
+    pkgs.clippy
+    pkgs.rustfmt
+    # Structural AST rules for Fearlezz ([rule.*] in fearlezz.toml).
+    pkgs.ast-grep
   ];
 
   # Xcode builds everything: its SDK, compiler and linker. Nix's default stdenv would win on
@@ -29,6 +33,64 @@
     # Runs the unit tests, printing only failures and the summary.
     test.exec = ''
       swift test --quiet "$@"
+    '';
+
+    # Builds all Swift products and tests and emits every compiler warning in Sources/ or Tests/
+    # as Fearlezz JSONL findings so warnings on changed lines block at the working stage.
+    swift-warnings.exec = ''
+      set -euo pipefail
+      out="$1"
+      root="${config.devenv.root}"
+      log="$out/swift-build.log"
+      mkdir -p "$out"
+      set +e
+      swift build --build-tests > "$log" 2>&1
+      status=$?
+      set -e
+      python3 - "$log" "$out/findings.jsonl" "$root" <<'PY'
+      import json, os, re, sys
+
+      log_path, out_path, root = sys.argv[1], sys.argv[2], os.path.realpath(sys.argv[3])
+      ansi = re.compile(r"\x1b\[[0-9;]*m")
+      pattern = re.compile(r"^(.+?):(\d+):(\d+): (warning|error): (.+)$")
+      seen = set()
+      findings = []
+      with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
+          for raw in fh:
+              clean = ansi.sub("", raw).rstrip("\n")
+              m = pattern.match(clean)
+              if not m:
+                  continue
+              file_path, line_s, _col, kind, msg = m.groups()
+              real = os.path.realpath(file_path) if os.path.exists(file_path) else file_path
+              if real.startswith(root + os.sep):
+                  rel = real[len(root) + 1:]
+              elif file_path.startswith("Sources/") or file_path.startswith("Tests/"):
+                  rel = file_path
+              else:
+                  continue
+              if not (rel.startswith("Sources/") or rel.startswith("Tests/")):
+                  continue
+              key = (rel, int(line_s), kind, msg)
+              if key in seen:
+                  continue
+              seen.add(key)
+              findings.append({
+                  "file": rel,
+                  "line": int(line_s),
+                  "level": "gate",
+                  "rule": "swift-" + kind,
+                  "message": msg,
+                  "fix": "Resolve the Swift compiler " + kind + " so the build stays warning-free.",
+              })
+      with open(out_path, "w", encoding="utf-8") as out:
+          for item in findings:
+              out.write(json.dumps(item) + "\n")
+      PY
+      if [ "$status" -ne 0 ]; then
+        cat "$log" >&2
+      fi
+      exit "$status"
     '';
 
     # Runs the Rust machine monitor agent unit tests.

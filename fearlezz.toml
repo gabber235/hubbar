@@ -17,10 +17,13 @@ use = ["devenv", "safety", "commits", "actions", "github", "osv-scanner"]
 no_proof = ["*.md", "docs/**"]
 
 # The unit tests: hub and Usage Keeper parsing, forecasts, layout, config, Keychain. Their
-# coverage (lcov) lets Fearlezz name changed lines no test ran.
+# coverage (lcov) lets Fearlezz name changed lines no test ran, and junit + test_files count tests
+# and prove red-before-green on fixes.
 [check.tests]
 run = "test-coverage \"$FEARLEZZ_OUT\" --xunit-output \"$FEARLEZZ_OUT/junit.xml\""
 coverage = "lcov"
+tests = { count = 'Test run with (\d+) tests in \d+ suites (?:passed|failed)', failed = 'Test ([^\n]+?) failed after' }
+test_files = ["Tests/**"]
 stage = "working"
 
 # The menu bar app itself, which no test target depends on.
@@ -28,10 +31,77 @@ stage = "working"
 run = "swift build --product Hubbar"
 stage = "working"
 
+# The offscreen look harness, compiled in working so broken stills fail early.
+[check.build-look]
+run = "swift build --product HubbarLook"
+stage = "working"
+
+# Compiler warnings across all Swift products and tests, surfaced as diff-scoped gate findings.
+[check.swift-warnings]
+run = "swift-warnings \"$FEARLEZZ_OUT\""
+findings = "jsonl"
+stage = "working"
+
 # The Rust machine monitoring agent in agent/.
 [check.agent]
 run = "test-agent"
+tests = { count = 'test result: \w+\. (\d+) passed; (\d+) failed', failed = '(?m)^---- (.+?) stdout ----$' }
 stage = "working"
+
+# Rust formatting for hubbar-node.
+[check.agent-fmt]
+dir = "agent"
+run = "cargo fmt --all --check"
+stage = "working"
+light = true
+
+# Rust static analysis (clippy + rustc lints) for hubbar-node.
+[check.agent-clippy]
+dir = "agent"
+run = "cargo clippy --all-targets --quiet --message-format=json"
+findings = { read = "cargo", lints = ["clippy", "rustc"] }
+stage = "working"
+
+# Structural rules enforced via ast-grep across Swift sources.
+[rule.no-labeled-segmented-picker]
+level = "gate"
+files = "Sources/HubbarUI/**/*.swift"
+message = "A segmented Picker with a visible label squishes its label vertically inside narrow inspectors."
+fix = "Put the label in a VStack above the Picker and add .labelsHidden() before .pickerStyle(.segmented)."
+[rule.no-labeled-segmented-picker.swift]
+pattern = "Picker($TITLE, selection: $SEL) { $$$BODY }.pickerStyle(.segmented)"
+[[rule.no-labeled-segmented-picker.test]]
+swift = { bad = 'Picker("Mode", selection: $mode) { Text("A") }.pickerStyle(.segmented)', good = 'Picker("Mode", selection: $mode) { Text("A") }.labelsHidden().pickerStyle(.segmented)' }
+
+[rule.no-force-try]
+level = "gate"
+files = "Sources/**/*.swift"
+message = "Force-trying crashes the app on runtime errors."
+fix = "Handle the error with do/catch, try?, or propagate it."
+[rule.no-force-try.swift]
+pattern = "try! $EXPR"
+[[rule.no-force-try.test]]
+swift = { bad = "let data = try! encoder.encode(value)", good = "let data = try encoder.encode(value)" }
+
+[rule.no-debug-print]
+level = "flag"
+files = ["Sources/HubbarCore/**/*.swift", "Sources/HubbarUI/**/*.swift"]
+message = "Debug print call left in library or UI code."
+fix = "Remove the print call or surface structured status/errors through the model."
+[rule.no-debug-print.swift]
+any = ["print($$$ARGS)", "debugPrint($$$ARGS)"]
+[[rule.no-debug-print.test]]
+swift = { bad = 'print("debug", value)', good = 'logger.debug("state updated")' }
+
+[rule.no-local-studio-drag]
+level = "gate"
+files = "Sources/HubbarUI/Studio/**/*.swift"
+message = "DragGesture without coordinateSpace inside Studio scales deltas by canvas zoom and causes runaway drag speed."
+fix = "Pass an explicit unscaled coordinateSpace (such as .named(Self.viewportSpace) or .named(space))."
+[rule.no-local-studio-drag.swift]
+any = ["DragGesture()", "DragGesture(minimumDistance: $D)"]
+[[rule.no-local-studio-drag.test]]
+swift = { bad = "DragGesture(minimumDistance: 5)", good = "DragGesture(minimumDistance: 5, coordinateSpace: .named(space))" }
 
 # Pictures of the menu bar item and popover, drawn offscreen from fixed sample data (a pinned
 # clock, time zone and locale), in light and dark, for the look stage to compare with the base.

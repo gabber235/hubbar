@@ -153,12 +153,13 @@ struct CreditBreakdownBlock: View {
             ForEach(Array(credit.breakdown.prefix(5).enumerated()), id: \.element.id) { index, item in
                 let share = item.dollars / total
                 HStack(spacing: 6) {
-                    Text(item.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: 88, alignment: .leading)
+                    Text(item.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: 116, alignment: .leading)
                     Meter(value: share, color: Palette.series(index), height: 5)
                     Text(verbatim: CreditBalanceBlock.formatMoney(item.dollars))
                         .font(.caption.monospacedDigit())
                         .frame(width: 48, alignment: .trailing)
                 }
+                .help("\(item.label): \(CreditBalanceBlock.formatMoney(item.dollars))")
             }
         }
     }
