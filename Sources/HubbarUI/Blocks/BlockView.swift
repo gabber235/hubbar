@@ -12,6 +12,8 @@ struct BlockView: View {
         let look = block.look(on: .menu)
         switch block.kind {
         case .name: NameBlock(block: block, content: content)
+        case .used: UsedBlock.View(block: block, content: content)
+        case .reset: ResetBlock.View(block: block, content: content)
         case .outlook: OutlookBlock.View(block: block, content: content)
         case .pools: PoolsBlock(block: block, content: content)
         case .accounts: AccountsBlock(block: block, content: content)
@@ -92,17 +94,18 @@ struct BlockView: View {
         }
         guard let pool = content.pool(block.subject) else { return nil }
         let down = block.countsDown(on: surface)
+        let window = block.windowSelection(on: surface)
         return switch block.kind {
         case .name: Reading(title: "Name", value: pool.name, help: pool.name)
         case .outlook: OutlookBlock.reading(pool, content, down: down)
-        case .used: UsedBlock.reading(pool, content, down: down)
+        case .used: UsedBlock.reading(pool, content, down: down, window: window)
         case .pace: PaceBlock.reading(pool, content)
         case .perDay: PerDayBlock.reading(pool, content)
         case .today: TodayBlock.reading(pool, content)
         case .spend: SpendBlock.reading(pool, content)
         case .models: ModelsBlock.reading(pool, content)
         case .chance: ChanceBlock.reading(pool, content, down: down)
-        case .reset: ResetBlock.reading(pool, content, down: down)
+        case .reset: ResetBlock.reading(pool, content, down: down, window: window)
         case .days: DaysBlock.reading(pool, content)
         case .pastDays: PastDaysBlock.reading(pool, content, days: surface == .menuBar ? 7 : DaysBlock.count(block))
         default: nil

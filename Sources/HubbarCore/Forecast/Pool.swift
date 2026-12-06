@@ -26,7 +26,9 @@ public struct Pool: Hashable, Sendable, Identifiable {
     /// The configured pools, plus a pool of its own for every account no pool names, so a new
     /// account shows up without any setup. Members the hub no longer lists are dropped, an overflow
     /// to an unknown pool is ignored, and an account in two pools stays in the first.
-    public static func resolve(_ configured: [Config.Pool], accounts: [Account]) -> [Pool] {
+    /// When `order` is provided, listed pool ids come first in that exact order, followed by any
+    /// remaining pools in their natural order.
+    public static func resolve(_ configured: [Config.Pool], accounts: [Account], order: [String]? = nil) -> [Pool] {
         let known = Set(accounts.map(\.id))
         var claimed: Set<AccountID> = []
         var pools: [Pool] = configured.map { pool in
@@ -37,11 +39,23 @@ public struct Pool: Hashable, Sendable, Identifiable {
             pools.append(Pool(id: account.id.rawValue, name: account.shortName, accounts: [account.id]))
         }
         let ids = Set(pools.map(\.id))
-        return pools.map { pool in
+        let resolved = pools.map { pool in
             var pool = pool
             if let overflow = pool.overflow, !ids.contains(overflow) || overflow == pool.id { pool.overflow = nil }
             return pool
         }
+        guard let order, !order.isEmpty else { return resolved }
+        let rank = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return resolved.enumerated().sorted { lhs, rhs in
+            let lRank = rank[lhs.element.id]
+            let rRank = rank[rhs.element.id]
+            switch (lRank, rRank) {
+            case let (l?, r?): return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
     }
 
     /// The first letter of each word, up to three: "Claude spare" is "CS", "codex-c" is "CC".

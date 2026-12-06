@@ -19,6 +19,8 @@ public struct StudioActions: Sendable {
     public var deletePool: (@MainActor @Sendable (String) -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
     public var setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)?
+    public var reorderPools: (@MainActor @Sendable ([String]) -> Void)?
+    public var reorderAccounts: (@MainActor @Sendable ([String]) -> Void)?
     public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)?
     public var syncNow: (@MainActor @Sendable () -> Void)?
 
@@ -29,6 +31,8 @@ public struct StudioActions: Sendable {
         deletePool: (@MainActor @Sendable (String) -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
         setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)? = nil,
+        reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,
+        reorderAccounts: (@MainActor @Sendable ([String]) -> Void)? = nil,
         addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)? = nil,
         syncNow: (@MainActor @Sendable () -> Void)? = nil
     ) {
@@ -38,6 +42,8 @@ public struct StudioActions: Sendable {
         self.deletePool = deletePool
         self.renamePool = renamePool
         self.setPoolOverflow = setPoolOverflow
+        self.reorderPools = reorderPools
+        self.reorderAccounts = reorderAccounts
         self.addCreditTopUp = addCreditTopUp
         self.syncNow = syncNow
     }
@@ -192,5 +198,208 @@ public enum StudioGraph {
             return CanvasPoint(x: 650 + Double(maxCols) * 355 + 75, y: 40 + Double(index) * 430)
         }
         return CanvasPoint(x: 100, y: 100)
+    }
+
+    /// Computes a balanced left-to-right layout across Sources, Pools, Menu Bar Items, and Hover
+    /// Panels that aligns connected nodes near their neighbors' vertical centers and minimizes
+    /// total wire travel distance instead of stacking every column against the top edge.
+    public static func arrangedPositions(
+        sources: [SourceConfig],
+        pools: [Pool],
+        items: [MenuBarEntry],
+        hoverPanels: [HoverPanelLayout],
+        wires: [VisualWire],
+        nodeSizes: [String: CGSize] = [:]
+    ) -> (positions: [String: CanvasPoint], bounds: CGRect) {
+        let sourceIDs = sources.map { "source:\($0.id)" }
+        let poolIDs = pools.map { "pool:\($0.id)" }
+        let itemIDs = items.map { "item:\($0.id)" }
+        let hoverIDs = hoverPanels.map { "hover:\($0.id)" }
+
+        func size(for nodeID: String) -> CGSize {
+            if let measured = nodeSizes[nodeID], measured.width > 10, measured.height > 10 {
+                return measured
+            }
+            if nodeID.hasPrefix("source:") { return CGSize(width: 244, height: 104) }
+            if nodeID.hasPrefix("pool:") { return CGSize(width: 244, height: 96) }
+            if nodeID.hasPrefix("item:") {
+                let id = String(nodeID.dropFirst(5))
+                if let entry = items.first(where: { $0.id == id }) {
+                    let visibleCols = entry.presentation == .columns ? entry.columns : Array(entry.columns.prefix(1))
+                    let colWidth = visibleCols.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, visibleCols.count - 1)) * 12
+                    let maxBlocks = visibleCols.map(\.blocks.count).max() ?? 1
+                    return CGSize(width: colWidth + 28, height: max(220, Double(maxBlocks) * 76 + 110))
+                }
+                return CGSize(width: 348, height: 480)
+            }
+            if nodeID.hasPrefix("hover:") {
+                let id = String(nodeID.dropFirst(6))
+                if let panel = hoverPanels.first(where: { $0.id == id }) {
+                    return CGSize(width: max(240, panel.width) + 28, height: max(180, Double(panel.blocks.count) * 66 + 80))
+                }
+                return CGSize(width: 328, height: 380)
+            }
+            return CGSize(width: 244, height: 100)
+        }
+
+        // Build adjacency map (undirected across layers) for barycenter alignment.
+        var neighbors: [String: [String]] = [:]
+        for wire in wires {
+            neighbors[wire.fromNode, default: []].append(wire.toNode)
+            neighbors[wire.toNode, default: []].append(wire.fromNode)
+        }
+
+        let verticalGap: Double = 28
+        let horizontalGap: Double = 96
+
+        let layers: [[String]] = [sourceIDs, poolIDs, itemIDs, hoverIDs].filter { !$0.isEmpty }
+        guard !layers.isEmpty else { return ([:], .zero) }
+
+        func layerHeight(_ ids: [String]) -> Double {
+            guard !ids.isEmpty else { return 0 }
+            let totalH = ids.reduce(0.0) { $0 + Double(size(for: $1).height) }
+            return totalH + Double(max(0, ids.count - 1)) * verticalGap
+        }
+
+        // First lay out every layer centered around a shared horizontal axis `midY`.
+        let tallest = layers.map(layerHeight).max() ?? 400
+        let midY = tallest / 2.0 + 60.0
+
+        var yTop: [String: Double] = [:]
+        func stackCentered(_ ids: [String], around center: Double) {
+            let total = layerHeight(ids)
+            var cursor = center - total / 2.0
+            for id in ids {
+                yTop[id] = cursor
+                cursor += Double(size(for: id).height) + verticalGap
+            }
+        }
+
+        for layer in layers {
+            stackCentered(layer, around: midY)
+        }
+
+        // Iteratively align each layer toward the vertical center of its connected neighbors in
+        // adjacent layers, resolving overlaps while keeping clusters centered on their ideals.
+        func centerY(of id: String) -> Double {
+            (yTop[id] ?? midY) + Double(size(for: id).height) / 2.0
+        }
+
+        func placeLayer(_ ids: [String], against referenceSet: Set<String>) {
+            guard !ids.isEmpty else { return }
+            let ranked: [(id: String, original: Int, idealCenter: Double, hasLink: Bool)] = ids.enumerated().map { idx, id in
+                let linked = (neighbors[id] ?? []).filter { referenceSet.contains($0) }
+                if linked.isEmpty {
+                    return (id, idx, midY, false)
+                }
+                let avg = linked.map(centerY(of:)).reduce(0, +) / Double(linked.count)
+                return (id, idx, avg, true)
+            }
+            let ordered = ranked.sorted { lhs, rhs in
+                if lhs.hasLink != rhs.hasLink { return lhs.hasLink }
+                if abs(lhs.idealCenter - rhs.idealCenter) > 1 { return lhs.idealCenter < rhs.idealCenter }
+                return lhs.original < rhs.original
+            }
+
+            // Place nodes near their ideal top while enforcing minimum vertical spacing, then shift
+            // connected clusters back toward their average ideal center so wire travel is minimized.
+            struct PlacedBlock {
+                var indices: [Int]
+                var idealCenterSum: Double
+                var top: Double
+                var height: Double
+            }
+            var blocks: [PlacedBlock] = []
+            for (idx, item) in ordered.enumerated() {
+                let h = Double(size(for: item.id).height)
+                var current = PlacedBlock(
+                    indices: [idx],
+                    idealCenterSum: item.idealCenter,
+                    top: item.idealCenter - h / 2.0,
+                    height: h
+                )
+                while let prev = blocks.last, prev.top + prev.height + verticalGap > current.top {
+                    blocks.removeLast()
+                    let mergedIndices = prev.indices + current.indices
+                    let mergedHeight = prev.height + verticalGap + current.height
+                    let mergedIdealSum = prev.idealCenterSum + current.idealCenterSum
+                    let avgIdealCenter = mergedIdealSum / Double(mergedIndices.count)
+                    current = PlacedBlock(
+                        indices: mergedIndices,
+                        idealCenterSum: mergedIdealSum,
+                        top: avgIdealCenter - mergedHeight / 2.0,
+                        height: mergedHeight
+                    )
+                }
+                blocks.append(current)
+            }
+
+            for block in blocks {
+                var cursor = block.top
+                for idx in block.indices {
+                    let id = ordered[idx].id
+                    yTop[id] = cursor
+                    cursor += Double(size(for: id).height) + verticalGap
+                }
+            }
+        }
+
+        // Sweep forward then backward so shorter columns (Sources, Hover Panels) center cleanly on
+        // the taller columns (Pools, Menu Bar Items) they connect to.
+        let orderedLayers = [sourceIDs, poolIDs, itemIDs, hoverIDs]
+        for _ in 0 ..< 2 {
+            // Forward pass: Pools follow Items/Sources, Hover follows Items
+            if !poolIDs.isEmpty {
+                placeLayer(poolIDs, against: Set(itemIDs))
+            }
+            if !sourceIDs.isEmpty {
+                placeLayer(sourceIDs, against: Set(poolIDs + itemIDs))
+            }
+            if !hoverIDs.isEmpty {
+                placeLayer(hoverIDs, against: Set(itemIDs))
+            }
+            if !itemIDs.isEmpty {
+                placeLayer(itemIDs, against: Set(poolIDs + sourceIDs + hoverIDs))
+            }
+        }
+
+        // Assign X coordinates left-to-right using actual column widths.
+        var xPos: [String: Double] = [:]
+        var cursorX: Double = 60
+        for layer in orderedLayers where !layer.isEmpty {
+            let maxW = layer.map { Double(size(for: $0).width) }.max() ?? 244
+            for id in layer {
+                xPos[id] = cursorX
+            }
+            cursorX += maxW + horizontalGap
+        }
+
+        // Normalize Y so the topmost node starts cleanly at y = 60.
+        let minY = yTop.values.min() ?? 60
+        let shiftY = 60 - minY
+
+        var positions: [String: CanvasPoint] = [:]
+        var minBoundsX = Double.infinity
+        var minBoundsY = Double.infinity
+        var maxBoundsX = -Double.infinity
+        var maxBoundsY = -Double.infinity
+
+        for layer in orderedLayers {
+            for id in layer {
+                let x = xPos[id] ?? 60
+                let y = (yTop[id] ?? 60) + shiftY
+                let s = size(for: id)
+                positions[id] = CanvasPoint(x: x.rounded(), y: y.rounded())
+                minBoundsX = min(minBoundsX, x)
+                minBoundsY = min(minBoundsY, y)
+                maxBoundsX = max(maxBoundsX, x + Double(s.width))
+                maxBoundsY = max(maxBoundsY, y + Double(s.height))
+            }
+        }
+
+        let bounds = minBoundsX.isFinite
+            ? CGRect(x: minBoundsX, y: minBoundsY, width: max(1, maxBoundsX - minBoundsX), height: max(1, maxBoundsY - minBoundsY))
+            : .zero
+        return (positions, bounds)
     }
 }

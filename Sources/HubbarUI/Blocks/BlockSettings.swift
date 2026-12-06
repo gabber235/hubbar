@@ -60,7 +60,7 @@ enum Look: String, CaseIterable {
 /// before these settings existed keeps its look.
 struct BlockSetting: Identifiable {
     enum Key: String {
-        case look, count, number, word, name, days, legend, reset, answer, plan, mark
+        case look, count, number, word, name, days, legend, reset, answer, plan, mark, window
     }
 
     struct Choice: Hashable {
@@ -99,6 +99,14 @@ extension Block {
     func isOn(_ key: BlockSetting.Key, on surface: Surface) -> Bool {
         choice(key, on: surface) == "on"
     }
+
+    /// Which quota limit window(s) this block targets on `surface`.
+    func windowSelection(on surface: Surface) -> WindowSelection {
+        guard let raw = choice(.window, on: surface), let parsed = WindowSelection(rawValue: raw) else {
+            return .primary
+        }
+        return parsed
+    }
 }
 
 /// Which settings each kind offers, on the menu bar and in the menu and pop-up.
@@ -110,7 +118,7 @@ enum BlockSettings {
     private static func menu(_ kind: Block.Kind) -> [BlockSetting] {
         switch kind {
         case .name: [toggle(.reset, "Reset time") { $0.width == .wide }]
-        case .used: [count("Used", "Left", up: true), look(kind, [.bar, .ring, .battery, .cells, .againstTime, .none], .bar)]
+        case .used: [count("Used", "Left", up: true), windowSetting(defaultValue: .weekly), look(kind, [.bar, .ring, .battery, .cells, .againstTime, .none], .bar)]
         case .outlook: [count("Used by reset", "Spare", up: false), look(kind, [.bar, .forecast, .timeline, .dial, .none]) { $0.width == .wide ? .none : .bar }]
         case .pace: [look(kind, [.bar, .aheadBehind, .speedometer, .arrow, .none], .bar)]
         case .perDay: [look(kind, [.bar, .compare, .daysLeft, .none], .bar)]
@@ -118,15 +126,21 @@ enum BlockSettings {
         case .spend: [look(kind, [.line, .columns, .total, .none], .line)]
         case .models: [look(kind, [.bar, .ring, .list, .none], .bar), toggle(.legend, "Legend") { $0.width == .wide }]
         case .chance: [count("Runs out", "Lasts", up: true), look(kind, [.dots, .dial, .ring, .bar, .none], .bar)]
-        case .reset: [count("Time", "Countdown", up: true), look(kind, [.timer, .strip, .bar, .none], .bar)]
+        case .reset: [count("Time", "Countdown", up: true), windowSetting(defaultValue: .weekly), look(kind, [.timer, .strip, .bar, .none], .bar)]
         case .days: [look(kind, [.columns, .filling, .line, .none], .columns), days]
         case .pastDays: [look(kind, [.columns, .heat, .line, .none], .columns), days]
         case .gauge: [look(kind, [.symbol, .dial, .light, .dot], .symbol)]
         case .pools: [
             look(kind, [.bar, .ring, .cells], .bar),
             BlockSetting(key: .answer, title: "Shows", choices: [.init(value: "outlook", label: "Outlook"), .init(value: "used", label: "Used"), .init(value: "left", label: "Left")]) { _ in "outlook" },
+            windowSetting(defaultValue: .weekly),
         ]
-        case .accounts: [look(kind, [.ring, .bar, .battery, .numbers], .ring), toggle(.plan, "Plan") { _ in true }, toggle(.mark, "Provider mark") { _ in true }]
+        case .accounts: [
+            look(kind, [.ring, .bar, .battery, .numbers], .ring),
+            windowSetting(defaultValue: .all, includeTightest: false),
+            toggle(.plan, "Plan") { _ in true },
+            toggle(.mark, "Provider mark") { _ in true },
+        ]
         default: []
         }
     }
@@ -141,7 +155,7 @@ enum BlockSettings {
         return switch kind {
         case .name: [BlockSetting(key: .name, title: "Name", choices: [.init(value: "short", label: "Short"), .init(value: "full", label: "Full")]) { $0.width == .compact ? "short" : "full" }]
         case .gauge: [look(kind, [.symbol, .dial, .light, .dot], .symbol)]
-        case .used: [count("Used", "Left", up: true), shape([.bar, .ring, .battery, .cells], .bar)] + text
+        case .used: [count("Used", "Left", up: true), windowSetting(defaultValue: .weekly), shape([.bar, .ring, .battery, .cells], .bar)] + text
         case .outlook: [count("Used by reset", "Spare", up: false), shape([.bar, .dial], .bar)] + text
         case .pace: [shape([.bar, .aheadBehind, .arrow], .bar)] + text
         case .perDay: [shape([.bar], .none)] + text
@@ -149,7 +163,7 @@ enum BlockSettings {
         case .spend: [shape([.line, .columns], .line)] + text
         case .models: [shape([.bar, .ring], .bar)] + text
         case .chance: [count("Runs out", "Lasts", up: true), shape([.ring, .dial], .ring)] + text
-        case .reset: [count("Time", "Countdown", up: true), shape([.timer, .bar], .timer)] + text
+        case .reset: [count("Time", "Countdown", up: true), windowSetting(defaultValue: .weekly), shape([.timer, .bar], .timer)] + text
         case .days: [shape([.columns, .filling], .columns)] + text
         case .pastDays: [shape([.columns, .heat, .line], .columns)] + text
         default: []
@@ -175,4 +189,16 @@ enum BlockSettings {
     }
 
     private static var days: BlockSetting { BlockSetting(key: .days, title: "Days", choices: [.init(value: "7", label: "1 week"), .init(value: "14", label: "2 weeks")]) { $0.width == .wide ? "14" : "7" } }
+
+    private static func windowSetting(defaultValue: WindowSelection, includeTightest: Bool = true) -> BlockSetting {
+        var choices: [BlockSetting.Choice] = [
+            .init(value: WindowSelection.weekly.rawValue, label: "Weekly"),
+            .init(value: WindowSelection.short.rawValue, label: "5-hour"),
+        ]
+        if includeTightest {
+            choices.append(.init(value: WindowSelection.tightest.rawValue, label: "Tightest"))
+        }
+        choices.append(.init(value: WindowSelection.all.rawValue, label: "All limits"))
+        return BlockSetting(key: .window, title: "Limit", choices: choices) { _ in defaultValue.rawValue }
+    }
 }

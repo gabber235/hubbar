@@ -13,13 +13,27 @@ public struct Config: Codable, Equatable, Sendable {
     /// Configured telemetry & usage sources (CLIProxy hubs, Antigravity CLI, machines, cloud credits).
     /// When nil, legacy `hub` and `usageKeeper` fields are synthesized as a single `.cliProxy` source.
     public var sources: [SourceConfig]?
+    /// Custom display order for pools (by pool id). Pools not listed follow in their natural order.
+    public var poolOrder: [String]?
+    /// Custom display order for accounts (by account id). Accounts not listed follow busiest first.
+    public var accountOrder: [String]?
 
-    public init(hub: Service? = nil, usageKeeper: Service? = nil, pools: [Pool]? = nil, accounts: [String: AccountSettings]? = nil, sources: [SourceConfig]? = nil) {
+    public init(
+        hub: Service? = nil,
+        usageKeeper: Service? = nil,
+        pools: [Pool]? = nil,
+        accounts: [String: AccountSettings]? = nil,
+        sources: [SourceConfig]? = nil,
+        poolOrder: [String]? = nil,
+        accountOrder: [String]? = nil
+    ) {
         self.hub = hub
         self.usageKeeper = usageKeeper
         self.pools = pools
         self.accounts = accounts
         self.sources = sources
+        self.poolOrder = poolOrder
+        self.accountOrder = accountOrder
     }
 
     /// All configured sources, synthesizing the legacy `hub` / `usageKeeper` pair when `sources`

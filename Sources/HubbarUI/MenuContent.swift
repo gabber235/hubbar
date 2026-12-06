@@ -106,32 +106,73 @@ public struct MenuContent: Sendable {
         }
     }
 
-    /// How much of the pool's main windows is used now: the members' average, over those with a
+    /// Every distinct quota window length reported across `pool`'s accounts, shortest first.
+    public func windows(for pool: Pool) -> [PoolWindow] {
+        var byLength: [WindowLength: [QuotaWindow]] = [:]
+        for accountID in pool.accounts {
+            for window in quotas[accountID] ?? [] {
+                byLength[window.length, default: []].append(window)
+            }
+        }
+        return byLength.keys
+            .sorted { $0.seconds < $1.seconds }
+            .compactMap { length in
+                guard let group = byLength[length], !group.isEmpty else { return nil }
+                let avgUsed = group.reduce(0.0) { $0 + $1.usedPercent } / Double(group.count)
+                let earliestReset = group.compactMap(\.resetsAt).min()
+                return PoolWindow(length: length, usedPercent: avgUsed, resetsAt: earliestReset)
+            }
+    }
+
+    /// The pool's windows filtered by `selection` (weekly, 5-hour, tightest, or all).
+    public func windows(for pool: Pool, selection: WindowSelection) -> [PoolWindow] {
+        selection.resolve(from: windows(for: pool))
+    }
+
+    /// The single primary window for `pool` matching `selection`.
+    public func window(for pool: Pool, selection: WindowSelection = .primary) -> PoolWindow? {
+        let resolved = windows(for: pool, selection: selection)
+        if selection == .all {
+            return WindowSelection.primary.resolve(from: resolved).first ?? resolved.last
+        }
+        return resolved.first
+    }
+
+    /// How much of the pool's selected window is used now: the members' average, over those with a
     /// known window.
-    public func used(_ pool: Pool) -> Double? {
-        let used = pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.usedPercent }
-        return used.isEmpty ? nil : used.reduce(0, +) / Double(used.count)
+    public func used(_ pool: Pool, window selection: WindowSelection = .primary) -> Double? {
+        if selection == .primary {
+            let used = pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.usedPercent }
+            return used.isEmpty ? nil : used.reduce(0, +) / Double(used.count)
+        }
+        return window(for: pool, selection: selection)?.usedPercent
     }
 
     /// The share of the pool a day can take from now on and still use up the room by the reset;
     /// with less than a day to go, all the room left.
-    public func perDay(_ pool: Pool) -> Double? {
-        guard let used = used(pool), let reset = resetsAt(pool) else { return nil }
+    public func perDay(_ pool: Pool, window selection: WindowSelection = .primary) -> Double? {
+        guard let used = used(pool, window: selection), let reset = resetsAt(pool, window: selection) else { return nil }
         return max(0, 100 - used) / max(1, reset.timeIntervalSince(now) / 86_400)
     }
 
     /// How far the pool's window has come, from 0 at its start to 1 at the reset.
-    public func windowProgress(_ pool: Pool) -> Double? {
-        guard let window = pool.accounts.compactMap({ quotas[$0].flatMap(mainWindow) }).filter({ $0.resetsAt != nil }).min(by: { $0.resetsAt! < $1.resetsAt! }),
-              let reset = window.resetsAt else { return nil }
-        return 1 - reset.timeIntervalSince(now) / Double(window.length.seconds)
+    public func windowProgress(_ pool: Pool, window selection: WindowSelection = .primary) -> Double? {
+        if selection == .primary {
+            guard let window = pool.accounts.compactMap({ quotas[$0].flatMap(mainWindow) }).filter({ $0.resetsAt != nil }).min(by: { $0.resetsAt! < $1.resetsAt! }),
+                  let reset = window.resetsAt else { return nil }
+            return 1 - reset.timeIntervalSince(now) / Double(window.length.seconds)
+        }
+        return window(for: pool, selection: selection)?.progress(at: now)
     }
 
     /// How long the pool's soonest resetting window lasts, from start to reset.
-    public func windowLength(_ pool: Pool) -> TimeInterval? {
-        pool.accounts.compactMap { quotas[$0].flatMap(mainWindow) }.filter { $0.resetsAt != nil }
-            .min { $0.resetsAt! < $1.resetsAt! }
-            .map { Double($0.length.seconds) }
+    public func windowLength(_ pool: Pool, window selection: WindowSelection = .primary) -> TimeInterval? {
+        if selection == .primary {
+            return pool.accounts.compactMap { quotas[$0].flatMap(mainWindow) }.filter { $0.resetsAt != nil }
+                .min { $0.resetsAt! < $1.resetsAt! }
+                .map { Double($0.length.seconds) }
+        }
+        return window(for: pool, selection: selection).map { Double($0.length.seconds) }
     }
 
     /// A moment as the clock shows it: "10:01" within a day of now, "Tue 10:01" further out.
@@ -148,8 +189,11 @@ public struct MenuContent: Sendable {
     }
 
     /// When the pool's windows reset: the earliest member reset.
-    public func resetsAt(_ pool: Pool) -> Date? {
-        pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.resetsAt }.min()
+    public func resetsAt(_ pool: Pool, window selection: WindowSelection = .primary) -> Date? {
+        if selection == .primary {
+            return pool.accounts.compactMap { quotas[$0].flatMap(mainWindow)?.resetsAt }.min()
+        }
+        return window(for: pool, selection: selection)?.resetsAt
     }
 }
 

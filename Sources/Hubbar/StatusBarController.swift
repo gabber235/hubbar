@@ -115,7 +115,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
 
         if host.popover.isShown {
-            host.hostingController?.rootView = makePopoverView(entry: entry, content: content)
+            host.hostingController?.rootView = makePopoverView(entry: entry, content: content, button: button)
         }
     }
 
@@ -134,7 +134,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             other.popover.performClose(nil)
         }
 
-        let view = makePopoverView(entry: entry, content: model.content)
+        let view = makePopoverView(entry: entry, content: model.content, button: sender)
         let controller = NSHostingController(rootView: view)
         controller.sizingOptions = .preferredContentSize
         host.hostingController = controller
@@ -143,9 +143,15 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         NSApp.activate()
     }
 
-    private func makePopoverView(entry: MenuBarEntry, content: MenuContent) -> AnyView {
+    private func maxPopoverHeight(for button: NSStatusBarButton?) -> CGFloat {
+        let screen = button?.window?.screen ?? NSScreen.main
+        let visible = screen?.visibleFrame.height ?? 720
+        return max(320, visible - 36)
+    }
+
+    private func makePopoverView(entry: MenuBarEntry, content: MenuContent, button: NSStatusBarButton?) -> AnyView {
         AnyView(
-            MenuView(content: content, entry: entry) { [weak self] in
+            MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button)) { [weak self] in
                 guard let self else { return }
                 for host in self.entries.values where host.popover.isShown {
                     host.popover.performClose(nil)

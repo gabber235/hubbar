@@ -4,22 +4,33 @@ import SwiftUI
 /// The unified infinite canvas studio: Sources, Pools (with overflow chains), Menu Bar Items
 /// (with multi-column or swipeable menus), and Named Hover Panels all sit together on one pan/zoom
 /// canvas connected by live Bezier wires. Clicking any node opens its inline configuration in the
-/// right inspector, so everything lives and connects in one place.
+/// right inspector, and blocks can be dragged directly within or between columns, menu bars, hover
+/// panels, and the right-hand palette.
 public struct InfiniteCanvasStudio: View {
+    private nonisolated static let rootSpace = "studio-root"
+    private nonisolated static let viewportSpace = "studio-viewport"
+
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
     let actions: StudioActions
     @State private var selection: StudioSelection?
-    @State private var pan: CGSize = .zero
+    @State private var viewport = CanvasViewport()
+    @State private var viewportSize: CGSize = CGSize(width: 900, height: 760)
     @State private var panStart: CGSize?
-    @State private var zoom: CGFloat = 0.68
-    @State private var zoomStart: CGFloat?
+    @State private var magnifyStart: CanvasViewport?
     @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
     @State private var wiringFrom: (nodeID: String, point: CGPoint)?
     @State private var wireCursor: CGPoint = .zero
     @State private var nodeSizes: [String: CGSize] = [:]
     @State private var activeTarget: SurfaceTarget?
 
+    // Live block drag-and-drop state (in `rootSpace` coordinates).
+    @State private var blockDrag: StudioBlockDrag?
+    @State private var blockFrames: [String: CGRect] = [:]
+    @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
+    @State private var canvasRectInRoot: CGRect = .zero
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     public init(
@@ -35,29 +46,53 @@ public struct InfiniteCanvasStudio: View {
     }
 
     public var body: some View {
-        let preview = content.with(layout)
-        let wires = StudioGraph.wires(layout: layout, content: preview)
+        let shownLayout = blockDrag.map { $0.apply(to: layout) } ?? layout
+        let preview = content.with(shownLayout)
+        let wires = StudioGraph.wires(layout: shownLayout, content: preview)
+        let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
+
         HStack(spacing: 0) {
             ZStack(alignment: .bottom) {
-                canvasStage(preview: preview, wires: wires)
-                floatingToolbar
+                canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
+                floatingToolbar(preview: preview, wires: wires)
                     .padding(.bottom, 18)
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { canvasRectInRoot = $0 }
+
             Divider()
+
             StudioInspector(
                 layout: $layout,
                 selection: $selection,
                 activeTarget: $activeTarget,
-                content: preview,
-                actions: actions
+                content: content.with(layout),
+                actions: actions,
+                dragCallbacks: dragCallbacks,
+                draggingPaletteKind: blockDrag?.paletteKind,
+                rootSpace: Self.rootSpace
             )
             .frame(width: 340)
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.colorScheme, colorScheme)
         }
+        .coordinateSpace(name: Self.rootSpace)
         .foregroundStyle(.primary)
+        .overlay(alignment: .topLeading) {
+            if let drag = blockDrag {
+                LiftedStudioBlock(drag: drag, content: preview)
+                    .offset(
+                        x: drag.location.x - drag.grabOffset.x,
+                        y: drag.location.y - drag.grabOffset.y
+                    )
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .onPreferenceChange(StudioBlockFramesKey.self) { blockFrames = $0 }
+        .onPreferenceChange(StudioTargetFramesKey.self) { targetFrames = $0 }
         .onDeleteCommand { handleDelete() }
         .onExitCommand {
+            blockDrag = nil
             wiringFrom = nil
             selection = nil
         }
@@ -65,10 +100,15 @@ public struct InfiniteCanvasStudio: View {
 
     // MARK: Infinite Canvas Stage
 
-    private func canvasStage(preview: MenuContent, wires: [VisualWire]) -> some View {
+    private func canvasStage(
+        shownLayout: HubbarCore.Layout,
+        preview: MenuContent,
+        wires: [VisualWire],
+        dragCallbacks: StudioDragCallbacks
+    ) -> some View {
         GeometryReader { geometry in
             ZStack(alignment: .topLeading) {
-                DotGridBackground(offset: pan, scale: zoom)
+                DotGridBackground(offset: viewport.pan, scale: viewport.zoom)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         selection = nil
@@ -78,12 +118,12 @@ public struct InfiniteCanvasStudio: View {
 
                 // World-space canvas layer (wires underneath all live cards)
                 ZStack(alignment: .topLeading) {
-                    wiresLayer(wires: wires, preview: preview)
+                    wiresLayer(wires: wires, shownLayout: shownLayout, preview: preview)
 
                     // 1. Source Nodes
                     ForEach(preview.sources) { source in
                         let nodeID = "source:\(source.id)"
-                        let pos = position(for: nodeID, in: preview)
+                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
                         SourceCanvasCard(
                             source: source,
                             health: preview.sourceHealth[source.id] ?? .idle,
@@ -91,7 +131,7 @@ public struct InfiniteCanvasStudio: View {
                             selected: selection == .source(source.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .source(source.id) },
-                            onStartWire: { startWire(from: nodeID, in: preview) },
+                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
                             onEndWire: { completeWire(to: nodeID) }
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
@@ -102,14 +142,14 @@ public struct InfiniteCanvasStudio: View {
                     // 2. Pool Nodes
                     ForEach(preview.pools) { pool in
                         let nodeID = "pool:\(pool.id)"
-                        let pos = position(for: nodeID, in: preview)
+                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
                         PoolCanvasCard(
                             pool: pool,
                             content: preview,
                             selected: selection == .pool(pool.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .pool(pool.id) },
-                            onStartWire: { startWire(from: nodeID, in: preview) },
+                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
                             onEndWire: { completeWire(to: nodeID) }
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
@@ -118,14 +158,18 @@ public struct InfiniteCanvasStudio: View {
                     }
 
                     // 3. Menu Bar Item + Multi-Column / Swipeable Menu Nodes
-                    ForEach(layout.items) { entry in
+                    ForEach(shownLayout.items) { entry in
                         let nodeID = "item:\(entry.id)"
-                        let pos = position(for: nodeID, in: preview)
+                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
                         MenuItemCanvasCard(
                             entry: entry,
                             content: preview,
                             selection: $selection,
                             activeTarget: $activeTarget,
+                            draggingBlockID: blockDrag?.block.id,
+                            highlightedTarget: blockDrag?.dropTarget?.target,
+                            dragCallbacks: dragCallbacks,
+                            rootSpace: Self.rootSpace,
                             portY: Self.portY(for: nodeID),
                             onAddColumn: {
                                 let num = entry.columns.count + 1
@@ -136,7 +180,7 @@ public struct InfiniteCanvasStudio: View {
                                     layout.items[idx].presentation = layout.items[idx].presentation == .columns ? .pages : .columns
                                 }
                             },
-                            onStartWire: { startWire(from: nodeID, in: preview) },
+                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
                             onEndWire: { completeWire(to: nodeID) }
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
@@ -145,14 +189,18 @@ public struct InfiniteCanvasStudio: View {
                     }
 
                     // 4. Named Hover Submenu Panel Nodes
-                    ForEach(layout.hoverPanels) { panel in
+                    ForEach(shownLayout.hoverPanels) { panel in
                         let nodeID = "hover:\(panel.id)"
-                        let pos = position(for: nodeID, in: preview)
+                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
                         HoverPanelCanvasCard(
                             panel: panel,
                             content: preview,
                             selection: $selection,
                             activeTarget: $activeTarget,
+                            draggingBlockID: blockDrag?.block.id,
+                            highlightedTarget: blockDrag?.dropTarget?.target,
+                            dragCallbacks: dragCallbacks,
+                            rootSpace: Self.rootSpace,
                             portY: Self.portY(for: nodeID),
                             onEndWire: { completeWire(to: nodeID) }
                         )
@@ -161,26 +209,39 @@ public struct InfiniteCanvasStudio: View {
                         .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
                     }
                 }
-                .scaleEffect(zoom, anchor: .topLeading)
-                .offset(x: pan.width, y: pan.height)
+                .scaleEffect(viewport.zoom, anchor: .topLeading)
+                .offset(x: viewport.pan.width, y: viewport.pan.height)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
-            .gesture(magnifyGesture)
+            .coordinateSpace(name: Self.viewportSpace)
+            .background {
+                CanvasEventMonitor(
+                    onPan: { delta in
+                        viewport = viewport.translated(by: delta)
+                    },
+                    onZoom: { factor, pointer in
+                        viewport = viewport.zoomed(by: factor, around: pointer)
+                    }
+                )
+            }
+            .gesture(magnifyGesture(in: geometry.size))
+            .onAppear { viewportSize = geometry.size }
+            .onChange(of: geometry.size) { _, newSize in viewportSize = newSize }
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
     // MARK: Live Bezier Wires Layer
 
-    private func wiresLayer(wires: [VisualWire], preview: MenuContent) -> some View {
-        let bounds = wireBounds(wires: wires, preview: preview)
+    private func wiresLayer(wires: [VisualWire], shownLayout: HubbarCore.Layout, preview: MenuContent) -> some View {
+        let bounds = wireBounds(wires: wires, shownLayout: shownLayout, preview: preview)
         return Canvas { context, _ in
             let ox = bounds.minX
             let oy = bounds.minY
             for wire in wires {
-                let start = outputPort(for: wire.fromNode, in: preview)
-                let end = inputPort(for: wire.toNode, in: preview)
+                let start = outputPort(for: wire.fromNode, in: shownLayout, preview: preview)
+                let end = inputPort(for: wire.toNode, in: shownLayout, preview: preview)
                 let shiftedStart = CGPoint(x: start.x - ox, y: start.y - oy)
                 let shiftedEnd = CGPoint(x: end.x - ox, y: end.y - oy)
                 let path = bezierPath(from: shiftedStart, to: shiftedEnd, isLoopback: wire.style == .overflow)
@@ -203,13 +264,13 @@ public struct InfiniteCanvasStudio: View {
         .allowsHitTesting(false)
     }
 
-    private func wireBounds(wires: [VisualWire], preview: MenuContent) -> CGRect {
+    private func wireBounds(wires: [VisualWire], shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
         var minX: CGFloat = 0
         var minY: CGFloat = 0
         var maxX: CGFloat = 1600
         var maxY: CGFloat = 1000
         for wire in wires {
-            for pt in [outputPort(for: wire.fromNode, in: preview), inputPort(for: wire.toNode, in: preview)] {
+            for pt in [outputPort(for: wire.fromNode, in: shownLayout, preview: preview), inputPort(for: wire.toNode, in: shownLayout, preview: preview)] {
                 minX = min(minX, pt.x - 120)
                 minY = min(minY, pt.y - 120)
                 maxX = max(maxX, pt.x + 120)
@@ -234,22 +295,22 @@ public struct InfiniteCanvasStudio: View {
         return 44
     }
 
-    private func outputPort(for nodeID: String, in preview: MenuContent) -> CGPoint {
-        let pos = position(for: nodeID, in: preview)
-        let width = nodeSizes[nodeID]?.width ?? estimatedWidth(for: nodeID)
+    private func outputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+        let pos = position(for: nodeID, in: shownLayout, preview: preview)
+        let width = nodeSizes[nodeID]?.width ?? estimatedWidth(for: nodeID, in: shownLayout)
         return CGPoint(x: pos.x + width, y: pos.y + Self.portY(for: nodeID))
     }
 
-    private func inputPort(for nodeID: String, in preview: MenuContent) -> CGPoint {
-        let pos = position(for: nodeID, in: preview)
+    private func inputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+        let pos = position(for: nodeID, in: shownLayout, preview: preview)
         return CGPoint(x: pos.x, y: pos.y + Self.portY(for: nodeID))
     }
 
-    private func estimatedWidth(for nodeID: String) -> CGFloat {
+    private func estimatedWidth(for nodeID: String, in shownLayout: HubbarCore.Layout) -> CGFloat {
         if nodeID.hasPrefix("source:") || nodeID.hasPrefix("pool:") { return 244 }
         if nodeID.hasPrefix("item:") {
             let id = String(nodeID.dropFirst(5))
-            if let entry = layout.items.first(where: { $0.id == id }) {
+            if let entry = shownLayout.items.first(where: { $0.id == id }) {
                 let cols = entry.presentation == .columns ? max(1, entry.columns.count) : 1
                 let colWidths = entry.columns.prefix(cols).reduce(0.0) { $0 + max(240, $1.width) }
                 return CGFloat(colWidths) + CGFloat(max(0, cols - 1)) * 12 + 28
@@ -258,7 +319,7 @@ public struct InfiniteCanvasStudio: View {
         }
         if nodeID.hasPrefix("hover:") {
             let id = String(nodeID.dropFirst(6))
-            return CGFloat(max(240, layout.hoverPanels.first(where: { $0.id == id })?.width ?? 300)) + 28
+            return CGFloat(max(240, shownLayout.hoverPanels.first(where: { $0.id == id })?.width ?? 300)) + 28
         }
         return 244
     }
@@ -295,8 +356,9 @@ public struct InfiniteCanvasStudio: View {
 
     // MARK: Floating Creation & Zoom Dock
 
-    private var floatingToolbar: some View {
-        HStack(spacing: 8) {
+    private func floatingToolbar(preview: MenuContent, wires: [VisualWire]) -> some View {
+        let centerAnchor = CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
+        return HStack(spacing: 8) {
             Menu {
                 Button("CLIProxy Hub", systemImage: "server.rack") { addSource(.cliProxy) }
                 Button("Antigravity CLI (agy)", systemImage: "terminal") { addSource(.antigravity) }
@@ -349,34 +411,59 @@ public struct InfiniteCanvasStudio: View {
             Divider().frame(height: 16)
 
             Button {
+                let arranged = StudioGraph.arrangedPositions(
+                    sources: preview.sources,
+                    pools: preview.pools,
+                    items: layout.items,
+                    hoverPanels: layout.hoverPanels,
+                    wires: wires,
+                    nodeSizes: nodeSizes
+                )
                 withAnimation(.snappy(duration: 0.3)) {
-                    layout.autoArrange(sourceIDs: content.sources.map(\.id), poolIDs: content.pools.map(\.id))
-                    pan = .zero
-                    zoom = 0.68
+                    layout.canvas.positions = arranged.positions
+                    viewport = CanvasViewport.fit(bounds: arranged.bounds, in: viewportSize)
                 }
             } label: {
                 Label("Arrange", systemImage: "sparkles.rectangle.stack")
             }
             .buttonStyle(.plain)
-            .help("Auto-arrange all nodes on the canvas")
+            .help("Arrange and center all connected nodes")
 
             Divider().frame(height: 16)
 
             HStack(spacing: 4) {
-                Button { withAnimation(.easeOut(duration: 0.15)) { zoom = max(0.35, zoom - 0.1) } } label: {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        viewport = viewport.zoomed(to: viewport.zoom - 0.1, around: centerAnchor)
+                    }
+                } label: {
                     Image(systemName: "minus.magnifyingglass")
                 }
                 .buttonStyle(.plain)
+                .help("Zoom out")
 
-                Text("\(Int((zoom * 100).rounded()))%")
+                Text("\(Int((viewport.zoom * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .frame(width: 38)
-                    .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { zoom = 0.68; pan = .zero } }
+                    .onTapGesture {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            let bounds = currentContentBounds(in: layout, preview: preview)
+                            viewport = bounds.width > 1
+                                ? CanvasViewport.fit(bounds: bounds, in: viewportSize)
+                                : CanvasViewport()
+                        }
+                    }
+                    .help("Fit canvas to view")
 
-                Button { withAnimation(.easeOut(duration: 0.15)) { zoom = min(1.6, zoom + 0.1) } } label: {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        viewport = viewport.zoomed(to: viewport.zoom + 0.1, around: centerAnchor)
+                    }
+                } label: {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .buttonStyle(.plain)
+                .help("Zoom in")
             }
         }
         .font(.callout.weight(.medium))
@@ -387,13 +474,13 @@ public struct InfiniteCanvasStudio: View {
         .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
     }
 
-    // MARK: Gestures & Helpers
+    // MARK: Gestures & Live Block Dragging
 
     private var panGesture: some Gesture {
-        DragGesture()
+        DragGesture(coordinateSpace: .named(Self.viewportSpace))
             .onChanged { value in
-                if panStart == nil { panStart = pan }
-                pan = CGSize(
+                if panStart == nil { panStart = viewport.pan }
+                viewport.pan = CGSize(
                     width: (panStart?.width ?? 0) + value.translation.width,
                     height: (panStart?.height ?? 0) + value.translation.height
                 )
@@ -401,41 +488,119 @@ public struct InfiniteCanvasStudio: View {
             .onEnded { _ in panStart = nil }
     }
 
-    private var magnifyGesture: some Gesture {
+    private func magnifyGesture(in size: CGSize) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                if zoomStart == nil { zoomStart = zoom }
-                zoom = min(1.6, max(0.35, (zoomStart ?? 0.72) * value.magnification))
+                if magnifyStart == nil { magnifyStart = viewport }
+                let base = magnifyStart ?? viewport
+                let anchor = CGPoint(
+                    x: value.startAnchor.x * size.width,
+                    y: value.startAnchor.y * size.height
+                )
+                viewport = base.zoomed(by: value.magnification, around: anchor)
             }
-            .onEnded { _ in zoomStart = nil }
+            .onEnded { _ in magnifyStart = nil }
     }
 
     private func nodeDragGesture(nodeID: String, startPos: CanvasPoint) -> some Gesture {
-        DragGesture(minimumDistance: 5)
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.viewportSpace))
             .onChanged { value in
+                guard blockDrag == nil else { return }
                 let base = draggingNode?.id == nodeID ? draggingNode!.startPos : startPos
                 draggingNode = (nodeID, base, value.translation)
             }
             .onEnded { value in
+                guard blockDrag == nil else {
+                    draggingNode = nil
+                    return
+                }
                 if let drag = draggingNode, drag.id == nodeID {
+                    let delta = viewport.worldDelta(forScreenDelta: value.translation)
                     layout.canvas.positions[nodeID] = CanvasPoint(
-                        x: drag.startPos.x + Double(value.translation.width / zoom),
-                        y: drag.startPos.y + Double(value.translation.height / zoom)
+                        x: drag.startPos.x + delta.x,
+                        y: drag.startPos.y + delta.y
                     )
                 }
                 draggingNode = nil
             }
     }
 
-    private func position(for nodeID: String, in preview: MenuContent) -> CanvasPoint {
-        if let drag = draggingNode, drag.id == nodeID {
-            return CanvasPoint(
-                x: drag.startPos.x + Double(drag.delta.width / zoom),
-                y: drag.startPos.y + Double(drag.delta.height / zoom)
-            )
+    private func blockDragChanged(_ source: StudioBlockDrag.Source, _ value: DragGesture.Value, _ frame: CGRect) {
+        if blockDrag == nil {
+            let started: StudioBlockDrag? = switch source {
+            case let .existing(id, _):
+                StudioBlockDrag(existingBlockID: id, in: layout, start: value.startLocation, frame: frame)
+            case let .palette(kind):
+                StudioBlockDrag(paletteKind: kind, start: value.startLocation, frame: frame)
+            }
+            guard let started else { return }
+            blockDrag = started
+            draggingNode = nil
+            selection = nil
         }
-        return layout.canvas.positions[nodeID]
-            ?? StudioGraph.defaultPosition(for: nodeID, sources: preview.sources, pools: preview.pools, items: layout.items, hoverPanels: layout.hoverPanels)
+        guard var current = blockDrag else { return }
+        current.location = value.location
+        let nextTarget = StudioBlockDrag.resolveDropTarget(
+            for: current,
+            at: value.location,
+            in: layout,
+            targetFrames: targetFrames,
+            blockFrames: blockFrames
+        )
+        if nextTarget != current.dropTarget {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.14)) {
+                current.dropTarget = nextTarget
+                blockDrag = current
+            }
+        } else {
+            blockDrag = current
+        }
+    }
+
+    private func blockDragEnded(_ source: StudioBlockDrag.Source, _ value: DragGesture.Value, _ frame: CGRect) {
+        guard let current = blockDrag else { return }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1)) {
+            if let drop = current.dropTarget {
+                layout = current.apply(to: layout)
+                activeTarget = drop.target
+                selection = .block(current.block.id)
+            } else if !current.isNew, !canvasRectInRoot.contains(value.location) {
+                // Dragged out onto the right inspector palette: remove block.
+                layout.remove(current.block.id)
+                selection = nil
+            }
+            blockDrag = nil
+        }
+    }
+
+    private func position(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CanvasPoint {
+        if let drag = draggingNode, drag.id == nodeID {
+            let delta = viewport.worldDelta(forScreenDelta: drag.delta)
+            return CanvasPoint(x: drag.startPos.x + delta.x, y: drag.startPos.y + delta.y)
+        }
+        return shownLayout.canvas.positions[nodeID]
+            ?? StudioGraph.defaultPosition(
+                for: nodeID,
+                sources: preview.sources,
+                pools: preview.pools,
+                items: shownLayout.items,
+                hoverPanels: shownLayout.hoverPanels
+            )
+    }
+
+    private func currentContentBounds(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
+        let allIDs = preview.sources.map { "source:\($0.id)" }
+            + preview.pools.map { "pool:\($0.id)" }
+            + shownLayout.items.map { "item:\($0.id)" }
+            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
+        var rect: CGRect?
+        for id in allIDs {
+            let pos = position(for: id, in: shownLayout, preview: preview)
+            let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 140)
+            let nodeRect = CGRect(x: pos.x, y: pos.y, width: size.width, height: size.height)
+            rect = rect.map { $0.union(nodeRect) } ?? nodeRect
+        }
+        return rect ?? .zero
     }
 
     private func addSource(_ kind: SourceConfig.Kind) {
@@ -451,8 +616,8 @@ public struct InfiniteCanvasStudio: View {
         selection = .source(id)
     }
 
-    private func startWire(from nodeID: String, in preview: MenuContent) {
-        let pt = outputPort(for: nodeID, in: preview)
+    private func startWire(from nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) {
+        let pt = outputPort(for: nodeID, in: shownLayout, preview: preview)
         wiringFrom = (nodeID, pt)
         wireCursor = CGPoint(x: pt.x + 60, y: pt.y)
     }
@@ -496,6 +661,59 @@ public struct InfiniteCanvasStudio: View {
     }
 }
 
+// MARK: Lifted Drag Overlay
+
+private struct LiftedStudioBlock: View {
+    let drag: StudioBlockDrag
+    let content: MenuContent
+
+    var body: some View {
+        let surface: Surface = drag.dropTarget?.target.surface ?? {
+            switch drag.source {
+            case let .existing(_, origin): origin.surface
+            case .palette: .menu
+            }
+        }()
+        var block = drag.block
+        if drag.isNew {
+            block.width = surface == .menuBar ? .compact : .regular
+        }
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Group {
+            if surface == .menuBar {
+                Group {
+                    if MenuBarItem.shows(block, content) {
+                        MenuBarItem(block: block, content: content)
+                    } else {
+                        Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+            } else {
+                Group {
+                    if BlockView.shows(block, content) {
+                        BlockView(block: block, content: content)
+                    } else {
+                        Label(BlockInfo.of(block.kind).title, systemImage: BlockInfo.of(block.kind).symbol)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(8)
+                .frame(width: max(140, drag.size.width), alignment: .leading)
+            }
+        }
+        .background(.regularMaterial, in: shape)
+        .overlay(shape.strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.24), radius: 18, y: 10)
+        .scaleEffect(1.03)
+        .opacity(drag.dropTarget == nil && !drag.isNew ? 0.72 : 1)
+    }
+}
+
 // MARK: Canvas Node Cards
 
 private struct DotGridBackground: View {
@@ -505,8 +723,8 @@ private struct DotGridBackground: View {
     var body: some View {
         Canvas { context, size in
             let step = max(14, 24 * scale)
-            let startX = offset.width.truncatingRemainder(dividingBy: step)
-            let startY = offset.height.truncatingRemainder(dividingBy: step)
+            let startX = (offset.width.truncatingRemainder(dividingBy: step) + step).truncatingRemainder(dividingBy: step)
+            let startY = (offset.height.truncatingRemainder(dividingBy: step) + step).truncatingRemainder(dividingBy: step)
             var x = startX
             while x < size.width {
                 var y = startY
@@ -687,6 +905,10 @@ private struct MenuItemCanvasCard: View {
     let content: MenuContent
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
+    let draggingBlockID: String?
+    let highlightedTarget: SurfaceTarget?
+    let dragCallbacks: StudioDragCallbacks
+    let rootSpace: String
     let portY: CGFloat
     let onAddColumn: () -> Void
     let onTogglePresentation: () -> Void
@@ -705,6 +927,8 @@ private struct MenuItemCanvasCard: View {
             Array(entry.columns.enumerated())
         }
         let innerWidth = displayedCols.reduce(0.0) { $0 + max(240, $1.element.width) } + Double(max(0, displayedCols.count - 1)) * 12
+        let menuBarTarget = SurfaceTarget.menuBar(itemID: entry.id)
+
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "menubar.rectangle").foregroundStyle(.secondary)
@@ -727,13 +951,21 @@ private struct MenuItemCanvasCard: View {
 
             HStack(spacing: 4) {
                 ForEach(entry.menuBar) { block in
-                    StudioBlockChip(block: block, surface: .menuBar, content: content, selected: selection == .block(block.id)) {
+                    StudioBlockChip(
+                        block: block,
+                        target: menuBarTarget,
+                        content: content,
+                        selected: selection == .block(block.id),
+                        lifted: draggingBlockID == block.id,
+                        rootSpace: rootSpace,
+                        dragCallbacks: dragCallbacks
+                    ) {
                         selection = .block(block.id)
-                        activeTarget = .menuBar(itemID: entry.id)
+                        activeTarget = menuBarTarget
                     }
                 }
                 if entry.menuBar.isEmpty {
-                    Text("Menu bar strip (click to add blocks)")
+                    Text("Drag or click blocks to add to menu bar")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -741,13 +973,20 @@ private struct MenuItemCanvasCard: View {
             .padding(.horizontal, 10)
             .frame(height: 30)
             .frame(minWidth: 200, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                (highlightedTarget == menuBarTarget ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.05)),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(activeTarget == .menuBar(itemID: entry.id) ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                    .strokeBorder(
+                        (highlightedTarget == menuBarTarget || activeTarget == menuBarTarget) ? Color.accentColor : Color.clear,
+                        lineWidth: 1.5
+                    )
             )
+            .reportTargetFrame(menuBarTarget, in: rootSpace)
             .onTapGesture {
-                activeTarget = .menuBar(itemID: entry.id)
+                activeTarget = menuBarTarget
                 selection = .menuItem(entry.id)
             }
 
@@ -773,6 +1012,7 @@ private struct MenuItemCanvasCard: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(displayedCols, id: \.element.id) { index, column in
                     let colTarget = SurfaceTarget.column(itemID: entry.id, columnID: column.id)
+                    let isDropHover = highlightedTarget == colTarget
                     VStack(alignment: .leading, spacing: 6) {
                         if entry.presentation == .columns, entry.columns.count > 1 {
                             Text(column.title?.isEmpty == false ? column.title! : "Column \(index + 1)")
@@ -785,7 +1025,15 @@ private struct MenuItemCanvasCard: View {
                                 if rowIndex > 0 { Divider().padding(.vertical, 6) }
                                 HStack(alignment: .top, spacing: 4) {
                                     ForEach(row) { block in
-                                        StudioBlockChip(block: block, surface: .menu, content: content, selected: selection == .block(block.id)) {
+                                        StudioBlockChip(
+                                            block: block,
+                                            target: colTarget,
+                                            content: content,
+                                            selected: selection == .block(block.id),
+                                            lifted: draggingBlockID == block.id,
+                                            rootSpace: rootSpace,
+                                            dragCallbacks: dragCallbacks
+                                        ) {
                                             selection = .block(block.id)
                                             activeTarget = colTarget
                                         }
@@ -794,19 +1042,26 @@ private struct MenuItemCanvasCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             }
                             if column.blocks.isEmpty {
-                                Text("Empty column: click a block in the right palette to add")
+                                Text("Drop blocks here or click in the palette")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
-                                    .frame(maxWidth: .infinity, minHeight: 60)
+                                    .frame(maxWidth: .infinity, minHeight: 72)
                             }
                         }
                         .padding(10)
                         .frame(width: CGFloat(max(240, column.width)))
-                        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(
+                            (isDropHover ? Color.accentColor.opacity(0.07) : Color.primary.opacity(0.03)),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(activeTarget == colTarget ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: activeTarget == colTarget ? 1.5 : 1)
+                                .strokeBorder(
+                                    (isDropHover || activeTarget == colTarget) ? Color.accentColor : Color.primary.opacity(0.07),
+                                    lineWidth: (isDropHover || activeTarget == colTarget) ? 1.5 : 1
+                                )
                         )
+                        .reportTargetFrame(colTarget, in: rootSpace)
                         .onTapGesture {
                             activeTarget = colTarget
                             selection = .menuItem(entry.id)
@@ -839,14 +1094,20 @@ private struct HoverPanelCanvasCard: View {
     let content: MenuContent
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
+    let draggingBlockID: String?
+    let highlightedTarget: SurfaceTarget?
+    let dragCallbacks: StudioDragCallbacks
+    let rootSpace: String
     let portY: CGFloat
     let onEndWire: () -> Void
 
     var body: some View {
         let selected = selection == .hoverPanel(panel.id)
         let target = SurfaceTarget.hover(panelID: panel.id)
+        let isDropHover = highlightedTarget == target
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let rows = BlockStack.rows(panel.blocks)
+
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "rectangle.on.rectangle").foregroundStyle(Palette.series(1))
@@ -864,7 +1125,15 @@ private struct HoverPanelCanvasCard: View {
                     if index > 0 { Divider().padding(.vertical, 6) }
                     HStack(alignment: .top, spacing: 4) {
                         ForEach(row) { block in
-                            StudioBlockChip(block: block, surface: .hover, content: content, selected: selection == .block(block.id)) {
+                            StudioBlockChip(
+                                block: block,
+                                target: target,
+                                content: content,
+                                selected: selection == .block(block.id),
+                                lifted: draggingBlockID == block.id,
+                                rootSpace: rootSpace,
+                                dragCallbacks: dragCallbacks
+                            ) {
                                 selection = .block(block.id)
                                 activeTarget = target
                             }
@@ -873,7 +1142,7 @@ private struct HoverPanelCanvasCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if panel.blocks.isEmpty {
-                    Text("Empty hover panel")
+                    Text("Drop blocks here")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, minHeight: 60)
@@ -881,11 +1150,18 @@ private struct HoverPanelCanvasCard: View {
             }
             .padding(10)
             .frame(width: CGFloat(max(240, panel.width)))
-            .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(
+                (isDropHover ? Color.accentColor.opacity(0.07) : Color.primary.opacity(0.03)),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(activeTarget == target ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: activeTarget == target ? 1.5 : 1)
+                    .strokeBorder(
+                        (isDropHover || activeTarget == target) ? Color.accentColor : Color.primary.opacity(0.07),
+                        lineWidth: (isDropHover || activeTarget == target) ? 1.5 : 1
+                    )
             )
+            .reportTargetFrame(target, in: rootSpace)
         }
         .padding(14)
         .frame(width: CGFloat(max(240, panel.width)) + 28, alignment: .leading)
@@ -906,14 +1182,18 @@ private struct HoverPanelCanvasCard: View {
 
 private struct StudioBlockChip: View {
     let block: Block
-    let surface: Surface
+    let target: SurfaceTarget
     let content: MenuContent
     let selected: Bool
+    let lifted: Bool
+    let rootSpace: String
+    let dragCallbacks: StudioDragCallbacks
     let onTap: () -> Void
     @State private var hovering = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let surface = target.surface
         Group {
             if surface == .menuBar {
                 Group {
@@ -941,10 +1221,39 @@ private struct StudioBlockChip: View {
             }
         }
         .allowsHitTesting(false)
-        .background(shape.fill(selected ? Color.accentColor.opacity(0.12) : hovering ? Color.primary.opacity(0.05) : .clear))
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5))
+        .opacity(lifted ? 0 : 1)
+        .background(
+            shape.fill(
+                lifted ? Color.accentColor.opacity(0.08)
+                    : selected ? Color.accentColor.opacity(0.12)
+                    : hovering ? Color.primary.opacity(0.05) : .clear
+            )
+        )
+        .overlay {
+            if lifted {
+                shape.strokeBorder(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            } else if selected {
+                shape.strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .contentShape(shape)
         .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
+        .studioBlockDrag(.existing(id: block.id, origin: target), space: rootSpace, callbacks: dragCallbacks)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: StudioBlockFramesKey.self, value: [block.id: geometry.frame(in: .named(rootSpace))])
+            }
+        }
+    }
+}
+
+private extension View {
+    func reportTargetFrame(_ target: SurfaceTarget, in space: String) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: StudioTargetFramesKey.self, value: [target: geometry.frame(in: .named(space))])
+            }
+        }
     }
 }

@@ -3,43 +3,72 @@ import SwiftUI
 
 /// The contextual right-side inspector for `InfiniteCanvasStudio`.
 /// Shows inline settings for whichever Source, Pool, Menu Bar Item, Hover Panel, or Block is
-/// selected, or the Block Palette when nothing is selected.
+/// selected, or the draggable Block Palette when nothing is selected.
 struct StudioInspector: View {
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
     let content: MenuContent
     let actions: StudioActions
+    let dragCallbacks: StudioDragCallbacks
+    let draggingPaletteKind: Block.Kind?
+    let rootSpace: String
 
     var body: some View {
         switch selection {
         case let .block(id):
             if let located = layout.locateAnywhere(id), let block = layout.block(id) {
                 let count = layout[located.target].count
+                let destinations = compatibleTargets(for: block.kind)
                 VStack(spacing: 0) {
-                    if count > 1 {
+                    if count > 1 || destinations.count > 1 {
                         HStack(spacing: 8) {
-                            Text("Order").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            if destinations.count > 1 {
+                                Menu {
+                                    ForEach(destinations, id: \.self) { dest in
+                                        Button {
+                                            layout.move(id, to: dest, at: layout[dest].count)
+                                            activeTarget = dest
+                                        } label: {
+                                            if dest == located.target {
+                                                Label(targetLabel(dest), systemImage: "checkmark")
+                                            } else {
+                                                Text(targetLabel(dest))
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    Label(targetLabel(located.target), systemImage: "arrow.left.arrow.right")
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                }
+                                .menuStyle(.borderlessButton)
+                                .help("Move block to another column, menu bar, or hover panel")
+                            } else {
+                                Text("Order").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            Button {
-                                layout.move(id, to: located.target, at: max(0, located.index - 1))
-                            } label: {
-                                Label("Up", systemImage: "arrow.up").labelStyle(.iconOnly)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .disabled(located.index == 0)
-                            .help("Move block earlier")
+                            if count > 1 {
+                                Button {
+                                    layout.move(id, to: located.target, at: max(0, located.index - 1))
+                                } label: {
+                                    Label("Up", systemImage: "arrow.up").labelStyle(.iconOnly)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(located.index == 0)
+                                .help("Move block earlier")
 
-                            Button {
-                                layout.move(id, to: located.target, at: min(count, located.index + 2))
-                            } label: {
-                                Label("Down", systemImage: "arrow.down").labelStyle(.iconOnly)
+                                Button {
+                                    layout.move(id, to: located.target, at: min(count, located.index + 2))
+                                } label: {
+                                    Label("Down", systemImage: "arrow.down").labelStyle(.iconOnly)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                .disabled(located.index >= count - 1)
+                                .help("Move block later")
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .disabled(located.index >= count - 1)
-                            .help("Move block later")
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -54,7 +83,9 @@ struct StudioInspector: View {
                             get: { if case let .block(b) = selection { b } else { nil } },
                             set: { selection = $0.map(StudioSelection.block) }
                         ),
-                        rename: actions.renamePool
+                        rename: actions.renamePool,
+                        reorderPools: actions.reorderPools,
+                        reorderAccounts: actions.reorderAccounts
                     )
                 }
             } else {
@@ -122,6 +153,26 @@ struct StudioInspector: View {
         return .menuBar(itemID: layout.items.first?.id ?? "main")
     }
 
+    private func compatibleTargets(for kind: Block.Kind) -> [SurfaceTarget] {
+        var targets: [SurfaceTarget] = []
+        for item in layout.items {
+            if Surface.menuBar.studioKinds.contains(kind) {
+                targets.append(.menuBar(itemID: item.id))
+            }
+            if Surface.menu.studioKinds.contains(kind) {
+                for col in item.columns {
+                    targets.append(.column(itemID: item.id, columnID: col.id))
+                }
+            }
+        }
+        if Surface.hover.studioKinds.contains(kind) {
+            for panel in layout.hoverPanels {
+                targets.append(.hover(panelID: panel.id))
+            }
+        }
+        return targets
+    }
+
     private var paletteView: some View {
         let target = defaultInsertTarget
         let kinds = target.surface.studioKinds
@@ -129,7 +180,7 @@ struct StudioInspector: View {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Studio Palette").font(.headline)
-                    Text("Click any node on the canvas to configure it inline, or click a block below to insert it into the selected surface.")
+                    Text("Drag any block onto a column, menu bar, or hover panel, or click to insert into the selected surface. Drag a block back here to remove it.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -137,9 +188,10 @@ struct StudioInspector: View {
 
                 HStack {
                     Image(systemName: "target").foregroundStyle(Color.accentColor)
-                    Text("Inserting into: \(targetLabel(target))")
+                    Text("Click inserts into: \(targetLabel(target))")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -148,31 +200,33 @@ struct StudioInspector: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(kinds, id: \.self) { kind in
                         let info = BlockInfo.of(kind)
-                        Button {
+                        let lifted = draggingPaletteKind == kind
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: info.symbol).foregroundStyle(Palette.used)
+                                Text(info.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                            Text(info.summary)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+                        .opacity(lifted ? 0.45 : 1)
+                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .onTapGesture {
                             if let newID = layout.insert(kind, into: target, at: layout[target].count) {
                                 selection = .block(newID)
                             }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: info.symbol).foregroundStyle(Palette.used)
-                                    Text(info.title)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                }
-                                Text(info.summary)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
                         }
-                        .buttonStyle(.plain)
+                        .studioBlockDrag(.palette(kind: kind), space: rootSpace, callbacks: dragCallbacks)
                     }
                 }
                 if !layout.canvas.wires.isEmpty {
@@ -204,6 +258,7 @@ struct StudioInspector: View {
             .padding(16)
         }
         .scrollIndicators(.never)
+        .scrollDisabled(draggingPaletteKind != nil)
     }
 
     private func targetLabel(_ target: SurfaceTarget) -> String {
@@ -244,6 +299,10 @@ private struct SourceInspectorView: View {
     @State private var error: String?
     @State private var savedBanner = false
 
+    private static let defaultProviderNames: Set<String> = [
+        "Anthropic", "OpenAI", "Google", "OpenCode", "OpenRouter", "Claude", "",
+    ]
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -260,6 +319,7 @@ private struct SourceInspectorView: View {
                     Label(msg, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(Palette.out)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.out.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
@@ -294,34 +354,52 @@ private struct SourceInspectorView: View {
                         TextField("Poll interval seconds (default 10)", text: $pollSeconds).textFieldStyle(.roundedBorder)
 
                     case .cloudCredits:
-                        Picker("Provider", selection: $providerName) {
-                            Text("Anthropic").tag("anthropic")
-                            Text("OpenAI").tag("openai")
-                            Text("Google").tag("google")
-                            Text("OpenCode").tag("opencode")
-                            Text("OpenRouter").tag("openrouter")
-                            Text("Claude").tag("claude")
-                        }
-                        TextField("API Base URL (optional)", text: $url).textFieldStyle(.roundedBorder)
-                        SecureField("Admin / API key (Keychain)", text: $secretPrimary).textFieldStyle(.roundedBorder)
-                        Divider()
-                        Text("Credit Top-Up Ledger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            TextField("Amount ($)", text: $topUpDollars).textFieldStyle(.roundedBorder)
-                            TextField("Note", text: $topUpNote).textFieldStyle(.roundedBorder)
-                            Button("Add") {
-                                guard let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 else {
-                                    error = "Enter a non-zero dollar amount."
-                                    return
-                                }
-                                if let problem = actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote) {
-                                    error = problem
-                                } else {
-                                    error = nil
-                                    topUpDollars = ""
-                                    topUpNote = ""
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Provider").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Picker("Provider", selection: $providerName) {
+                                Text("Anthropic").tag("anthropic")
+                                Text("OpenAI").tag("openai")
+                                Text("Google").tag("google")
+                                Text("OpenCode").tag("opencode")
+                                Text("OpenRouter").tag("openrouter")
+                                Text("Claude").tag("claude")
+                            }
+                            .labelsHidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .onChange(of: providerName) { _, next in
+                                if Self.defaultProviderNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                    name = CreditProvider(rawValue: next).displayName
                                 }
                             }
+                        }
+                        TextField("API Base URL (optional)", text: $url).textFieldStyle(.roundedBorder)
+                        SecureField(creditKeyPlaceholder, text: $secretPrimary).textFieldStyle(.roundedBorder)
+                        if let guidance = creditProviderGuidance {
+                            Text(guidance)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Divider()
+                        Text("Credit Top-Up Ledger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                TextField("Amount ($)", text: $topUpDollars).textFieldStyle(.roundedBorder)
+                                Button("Add") {
+                                    guard let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 else {
+                                        error = "Enter a non-zero dollar amount."
+                                        return
+                                    }
+                                    if let problem = actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote) {
+                                        error = problem
+                                    } else {
+                                        error = nil
+                                        topUpDollars = ""
+                                        topUpNote = ""
+                                    }
+                                }
+                            }
+                            TextField("Note (optional)", text: $topUpNote).textFieldStyle(.roundedBorder)
                         }
 
                     default:
@@ -331,7 +409,10 @@ private struct SourceInspectorView: View {
                 }
 
                 if let error {
-                    Text(error).font(.caption).foregroundStyle(Palette.out)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(Palette.out)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if savedBanner {
                     Label("Saved & reconnecting…", systemImage: "checkmark.circle.fill")
@@ -363,6 +444,26 @@ private struct SourceInspectorView: View {
             .padding(18)
         }
         .onAppear { load() }
+    }
+
+    private var creditKeyPlaceholder: String {
+        switch providerName {
+        case "anthropic": "Admin API key (sk-ant-admin...)"
+        case "openai": "Organization Admin API key (Keychain)"
+        case "openrouter": "OpenRouter API key (Keychain)"
+        default: "API key (Keychain)"
+        }
+    }
+
+    private var creditProviderGuidance: String? {
+        switch providerName {
+        case "anthropic":
+            "Anthropic Cost Reports require an Admin API key (sk-ant-admin...) from Console > Organization > Admin Keys. Standard sk-ant-api keys are rejected. Add purchased credit amounts in the top-up ledger to track remaining balance."
+        case "openai":
+            "OpenAI Organization Costs requires an Admin key with api.usage.read scope. Add purchased credits in the top-up ledger to forecast runway."
+        default:
+            nil
+        }
     }
 
     private func load() {
@@ -407,6 +508,12 @@ private struct SourceInspectorView: View {
                 savedBanner = false
                 return
             }
+        }
+        if source.kind == .cloudCredits, providerName == "anthropic", !secretPrimary.isEmpty,
+           let keyProblem = CreditClient.anthropicKeyProblem(secretPrimary) {
+            error = keyProblem
+            savedBanner = false
+            return
         }
 
         var opts = updated.options
@@ -468,11 +575,16 @@ private struct PoolInspectorView: View {
                 TextField("Name", text: $name).textFieldStyle(.roundedBorder)
                 TextField("Short name (menu bar)", text: $short).textFieldStyle(.roundedBorder)
 
-                Picker("Overflow into", selection: $overflow) {
-                    Text("None").tag("")
-                    ForEach(content.pools.filter { $0.id != pool.id }) { other in
-                        Text(other.name).tag(other.id)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Overflow into").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Picker("Overflow into", selection: $overflow) {
+                        Text("None").tag("")
+                        ForEach(content.pools.filter { $0.id != pool.id }) { other in
+                            Text(other.name).tag(other.id)
+                        }
                     }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 Toggle("Include local Claude Code / Codex logs", isOn: $localLogs)
@@ -502,6 +614,16 @@ private struct PoolInspectorView: View {
                     _ = actions.upsertPool?(configPool)
                 }
                 .buttonStyle(.borderedProminent)
+
+                if let reorderPools = actions.reorderPools, content.pools.count > 1 {
+                    Divider()
+                    OrderListSection(
+                        title: "Pool order",
+                        entries: content.pools.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
+                        onReorder: reorderPools,
+                        onReset: { reorderPools([]) }
+                    )
+                }
 
                 Divider()
                 Button(role: .destructive) {
@@ -540,22 +662,36 @@ private struct MenuItemInspectorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Menu Bar Item").font(.title3.weight(.semibold))
-                TextField("Item Name", text: $entry.name).textFieldStyle(.roundedBorder)
 
-                Picker("Multi-Column Mode", selection: $entry.presentation) {
-                    Text("Side-by-Side Columns").tag(MenuBarEntry.Presentation.columns)
-                    Text("Swipeable Pages").tag(MenuBarEntry.Presentation.pages)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Name").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    TextField("Item Name", text: $entry.name).textFieldStyle(.roundedBorder)
                 }
-                .pickerStyle(.segmented)
 
-                Picker("Default Hover Panel", selection: Binding(
-                    get: { entry.defaultHoverID ?? "" },
-                    set: { entry.defaultHoverID = $0.isEmpty ? nil : $0 }
-                )) {
-                    Text("Automatic").tag("")
-                    ForEach(hoverPanels) { panel in
-                        Text(panel.name).tag(panel.id)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Multi-Column Mode").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Picker("Multi-Column Mode", selection: $entry.presentation) {
+                        Text("Side-by-Side").tag(MenuBarEntry.Presentation.columns)
+                        Text("Swipeable Pages").tag(MenuBarEntry.Presentation.pages)
                     }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Default Hover Panel").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Picker("Default Hover Panel", selection: Binding(
+                        get: { entry.defaultHoverID ?? "" },
+                        set: { entry.defaultHoverID = $0.isEmpty ? nil : $0 }
+                    )) {
+                        Text("Automatic").tag("")
+                        ForEach(hoverPanels) { panel in
+                            Text(panel.name).tag(panel.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -568,15 +704,39 @@ private struct MenuItemInspectorView: View {
                         }
                         .controlSize(.small)
                     }
-                    ForEach($entry.columns) { $col in
+                    ForEach(Array(entry.columns.enumerated()), id: \.element.id) { idx, col in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
+                            HStack(spacing: 6) {
                                 TextField("Title", text: Binding(
-                                    get: { col.title ?? "" },
-                                    set: { col.title = $0.isEmpty ? nil : $0 }
+                                    get: { entry.columns[safeIndex: idx]?.title ?? "" },
+                                    set: {
+                                        guard entry.columns.indices.contains(idx) else { return }
+                                        entry.columns[idx].title = $0.isEmpty ? nil : $0
+                                    }
                                 ))
                                 .textFieldStyle(.roundedBorder)
+
                                 if entry.columns.count > 1 {
+                                    Button {
+                                        entry.columns.swapAt(idx, idx - 1)
+                                    } label: {
+                                        Image(systemName: "chevron.up")
+                                            .font(.caption2.weight(.semibold))
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(idx == 0)
+                                    .help("Move column earlier")
+
+                                    Button {
+                                        entry.columns.swapAt(idx, idx + 1)
+                                    } label: {
+                                        Image(systemName: "chevron.down")
+                                            .font(.caption2.weight(.semibold))
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(idx >= entry.columns.count - 1)
+                                    .help("Move column later")
+
                                     Button(role: .destructive) {
                                         entry.columns.removeAll { $0.id == col.id }
                                     } label: {
@@ -584,11 +744,26 @@ private struct MenuItemInspectorView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Palette.out)
+                                    .help("Remove column")
                                 }
                             }
                             HStack {
-                                Text("Width: \(Int(col.width))pt").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $col.width, in: 240 ... 480, step: 20)
+                                Text("Width: \(Int(col.width))pt")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                    .frame(width: 82, alignment: .leading)
+                                Slider(
+                                    value: Binding(
+                                        get: { entry.columns[safeIndex: idx]?.width ?? 320 },
+                                        set: {
+                                            guard entry.columns.indices.contains(idx) else { return }
+                                            entry.columns[idx].width = $0
+                                        }
+                                    ),
+                                    in: 240 ... 480,
+                                    step: 20
+                                )
                             }
                         }
                         .padding(10)
@@ -623,17 +798,26 @@ private struct HoverPanelInspectorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Hover Submenu Panel").font(.title3.weight(.semibold))
-                TextField("Panel Name", text: $panel.name).textFieldStyle(.roundedBorder)
 
-                Picker("Trigger", selection: $panel.trigger) {
-                    Text("Pool Row").tag(HoverPanelLayout.Trigger.pool)
-                    Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
-                    Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)
-                    Text("Custom Block").tag(HoverPanelLayout.Trigger.custom)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Name").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    TextField("Panel Name", text: $panel.name).textFieldStyle(.roundedBorder)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Trigger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Picker("Trigger", selection: $panel.trigger) {
+                        Text("Pool Row").tag(HoverPanelLayout.Trigger.pool)
+                        Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
+                        Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)
+                        Text("Custom Block").tag(HoverPanelLayout.Trigger.custom)
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Width: \(Int(panel.width))pt").font(.caption).foregroundStyle(.secondary)
+                    Text("Width: \(Int(panel.width))pt").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     Slider(value: $panel.width, in: 240 ... 460, step: 20)
                 }
 
@@ -649,5 +833,11 @@ private struct HoverPanelInspectorView: View {
             }
             .padding(18)
         }
+    }
+}
+
+private extension Array {
+    subscript(safeIndex index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }

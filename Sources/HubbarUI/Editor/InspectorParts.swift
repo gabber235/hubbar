@@ -251,6 +251,88 @@ struct RowGroup<Item, Row: View>: View {
     }
 }
 
+/// One reorderable item shown in `OrderListSection`.
+struct ReorderEntry: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let detail: String?
+}
+
+/// Reorderable list with up/down controls and optional reset button, used for pools, accounts, and columns.
+struct OrderListSection: View {
+    let title: String
+    var note: String?
+    let entries: [ReorderEntry]
+    let onReorder: ([String]) -> Void
+    var onReset: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+                if let onReset {
+                    Button("Reset", action: onReset)
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            RowGroup(rows: Array(entries.enumerated())) { index, entry in
+                HStack(spacing: 8) {
+                    Text(entry.title)
+                        .font(.callout)
+                        .lineLimit(1)
+                    if let detail = entry.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 2) {
+                        Button {
+                            move(from: index, to: index - 1)
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .font(.caption2.weight(.semibold))
+                                .frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index == 0)
+                        .help("Move up")
+
+                        Button {
+                            move(from: index, to: index + 1)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index >= entries.count - 1)
+                        .help("Move down")
+                    }
+                }
+            }
+            if let note {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func move(from source: Int, to destination: Int) {
+        guard entries.indices.contains(source), entries.indices.contains(destination), source != destination else { return }
+        var ids = entries.map(\.id)
+        let moved = ids.remove(at: source)
+        ids.insert(moved, at: destination)
+        onReorder(ids)
+    }
+}
+
 /// How much of a menu row a width takes: one of three slots, half, or all of it.
 struct WidthDiagram: View {
     let width: Block.Width

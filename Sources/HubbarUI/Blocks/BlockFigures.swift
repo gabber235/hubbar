@@ -14,16 +14,9 @@ extension BlockView {
         let outlook = content.outlooks[pool.id]
         switch block.kind {
         case .used:
-            guard let used = content.used(pool) else { return nil }
-            let share = (down ? 100 - used : used) / 100
-            return switch look {
-            case .bar: .bar(share)
-            case .ring: .ring(share)
-            case .battery: .battery(share)
-            case .cells: .cells(share)
-            case .againstTime: .bar(share, tick: content.windowProgress(pool).map { down ? 1 - $0 : $0 })
-            default: nil
-            }
+            let selection = block.windowSelection(on: surface)
+            guard let target = content.window(for: pool, selection: selection) else { return nil }
+            return UsedBlock.figure(for: target, look: look, down: down, now: content.now)
 
         case .outlook, .gauge:
             let tone = OutlookBlock.tone(outlook)
@@ -123,14 +116,9 @@ extension BlockView {
             }
 
         case .reset:
-            guard let progress = content.windowProgress(pool) else { return nil }
-            let days = max(1, Int(((content.windowLength(pool) ?? 86_400) / 86_400).rounded()))
-            return switch look {
-            case .bar: .bar(down ? 1 - progress : progress, color: Color.secondary.opacity(0.6))
-            case .timer: .timer(1 - progress)
-            case .strip: .strip(days: days, today: min(days - 1, Int(progress * Double(days))))
-            default: nil
-            }
+            let selection = block.windowSelection(on: surface)
+            guard let target = content.window(for: pool, selection: selection) else { return nil }
+            return ResetBlock.figure(for: target, look: look, down: down, now: content.now)
 
         case .days:
             guard let outlook, !outlook.days.isEmpty else { return nil }

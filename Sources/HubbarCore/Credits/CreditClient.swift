@@ -40,7 +40,7 @@ public struct CreditClient: Sendable {
         creditsReq.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         creditsReq.timeoutInterval = 12
         let (creditsData, creditsResp) = try await send(creditsReq)
-        try checkHTTP(creditsResp)
+        try checkHTTP(creditsResp, data: creditsData)
 
         var keyData: Data?
         var keyReq = URLRequest(url: base.appending(path: "key"))
@@ -97,8 +97,13 @@ public struct CreditClient: Sendable {
         guard let apiKey, !apiKey.isEmpty else {
             return ledgerOnlySnapshot(now: now, ledger: ledger)
         }
+        if let keyProblem = Self.anthropicKeyProblem(apiKey) {
+            throw HubError.provider(status: 401, message: keyProblem)
+        }
         let base = source.url ?? URL(string: "https://api.anthropic.com")!
-        let start = now.addingTimeInterval(-30 * 86_400)
+        let start = Calendar.utc.startOfDay(for: now.addingTimeInterval(-30 * 86_400))
+        // Anthropic's ending_at is exclusive; advancing to tomorrow's UTC midnight includes today.
+        let end = Calendar.utc.startOfDay(for: now).addingTimeInterval(86_400)
         let iso = ISO8601DateFormatter()
 
         var allBuckets: [AnthropicCostWire.Bucket] = []
@@ -109,7 +114,7 @@ public struct CreditClient: Sendable {
             }
             var items = [
                 URLQueryItem(name: "starting_at", value: iso.string(from: start)),
-                URLQueryItem(name: "ending_at", value: iso.string(from: now)),
+                URLQueryItem(name: "ending_at", value: iso.string(from: end)),
                 URLQueryItem(name: "bucket_width", value: "1d"),
                 URLQueryItem(name: "limit", value: "31"),
                 URLQueryItem(name: "group_by[]", value: "description"),
@@ -126,7 +131,7 @@ public struct CreditClient: Sendable {
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             req.timeoutInterval = 15
             let (data, resp) = try await send(req)
-            try checkHTTP(resp)
+            try checkHTTP(resp, data: data)
             let wire = try decodeJSON(AnthropicCostWire.self, from: data)
             allBuckets.append(contentsOf: wire.data)
             if wire.hasMore == true, let next = wire.nextPage, !next.isEmpty {
@@ -136,6 +141,16 @@ public struct CreditClient: Sendable {
             }
         }
         return buildAnthropicSnapshot(buckets: allBuckets, now: now, ledger: ledger)
+    }
+
+    /// Returns a human-readable error if `apiKey` is a standard Anthropic inference key (`sk-ant-api...`)
+    /// rather than an Admin API key (`sk-ant-admin...`), which `/v1/organizations/cost_report` requires.
+    public static func anthropicKeyProblem(_ apiKey: String) -> String? {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("sk-ant-api") {
+            return "Anthropic Cost Reports require an Admin API key (sk-ant-admin...) from Anthropic Console (Organization > Admin Keys). Standard sk-ant-api keys cannot read billing or cost data."
+        }
+        return nil
     }
 
     public func decodeAnthropicCostReport(_ data: Data, now: Date, ledger: [CreditLedgerEntry] = []) throws -> CreditSnapshot {
@@ -226,7 +241,7 @@ public struct CreditClient: Sendable {
             req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             req.timeoutInterval = 15
             let (data, resp) = try await send(req)
-            try checkHTTP(resp)
+            try checkHTTP(resp, data: data)
             let wire = try decodeJSON(OpenAICostsWire.self, from: data)
             allBuckets.append(contentsOf: wire.data)
             if wire.hasMore == true, let next = wire.nextPage, !next.isEmpty {
@@ -305,7 +320,7 @@ public struct CreditClient: Sendable {
         }
         req.timeoutInterval = 12
         let (data, resp) = try await send(req)
-        try checkHTTP(resp)
+        try checkHTTP(resp, data: data)
         return try decodeGenericCredits(data, now: now, ledger: ledger)
     }
 
@@ -378,9 +393,32 @@ public struct CreditClient: Sendable {
         return (data, http)
     }
 
-    private func checkHTTP(_ response: HTTPURLResponse) throws {
+    private func checkHTTP(_ response: HTTPURLResponse, data: Data = Data()) throws {
+        guard !(200 ..< 300).contains(response.statusCode) else { return }
+        if let message = Self.parseErrorMessage(from: data) {
+            throw HubError.provider(status: response.statusCode, message: message)
+        }
         if response.statusCode == 401 || response.statusCode == 403 { throw HubError.unauthorized }
-        guard (200 ..< 300).contains(response.statusCode) else { throw HubError.http(status: response.statusCode) }
+        throw HubError.http(status: response.statusCode)
+    }
+
+    /// Extracts an upstream API error message from standard JSON error envelopes
+    /// (`{"error":{"message":"..."}}` or `{"message":"..."}`).
+    public static func parseErrorMessage(from data: Data) -> String? {
+        guard !data.isEmpty,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let errorObj = json["error"] as? [String: Any],
+           let message = errorObj["message"] as? String,
+           !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return message.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let message = json["message"] as? String,
+           !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return message.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
     }
 
     private func decodeJSON<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

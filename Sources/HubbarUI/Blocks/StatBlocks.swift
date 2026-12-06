@@ -5,19 +5,119 @@ import SwiftUI
 // its graph shows (`figure`), which any look the block offers can draw, in the menu and the menu
 // bar alike.
 
-/// How much of the pool's window is used now.
+/// How much of the pool's window (or all of its limit windows) is used now.
 @MainActor
 enum UsedBlock {
     /// Counting down, it reads what is left instead.
-    static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Reading? {
-        guard let used = content.used(pool) else { return nil }
+    static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = false, window selection: WindowSelection = .primary) -> Reading? {
+        guard let target = content.window(for: pool, selection: selection) else { return nil }
+        return reading(for: target, pool: pool, content: content, down: down, showWindowTag: selection == .short || selection == .tightest)
+    }
+
+    static func reading(for window: PoolWindow, pool: Pool, content: MenuContent, down: Bool = false, showWindowTag: Bool = false) -> Reading {
+        let baseTitle = down ? "Left" : "Used"
+        let title = showWindowTag ? "\(window.length.shortLabel) \(baseTitle.lowercased())" : baseTitle
+        let value = (down ? 100 - window.usedPercent : window.usedPercent).percent
+        let tone: Reading.Tone = window.usedPercent >= 100 ? .out : window.usedPercent >= 80 ? .tight : .plain
         return Reading(
-            title: down ? "Left" : "Used", value: (down ? 100 - used : used).percent, unit: down ? "left" : "used", barUnit: nil,
-            caption: content.resetsAt(pool).map { "resets \(content.moment($0))" },
-            help: down ? "How much of \(pool.name)'s window is left now." : "How much of \(pool.name)'s window is used now."
+            title: title,
+            value: value,
+            unit: down ? "left" : "used",
+            barUnit: nil,
+            caption: window.resetsAt.map { "resets \(content.moment($0))" },
+            tone: tone,
+            help: down
+                ? "How much of \(pool.name)'s \(window.length.label.lowercased()) window is left now."
+                : "How much of \(pool.name)'s \(window.length.label.lowercased()) window is used now."
         )
     }
 
+    static func figure(for window: PoolWindow, look: Look, down: Bool, now: Date) -> Figure? {
+        let share = (down ? 100 - window.usedPercent : window.usedPercent) / 100
+        let color = window.usedPercent >= 100 ? Palette.out : window.usedPercent >= 80 ? Palette.tight : Palette.used
+        return switch look {
+        case .bar: .bar(share, color: color)
+        case .ring: .ring(share, color: color)
+        case .battery: .battery(share, color: color)
+        case .cells: .cells(share, color: color)
+        case .againstTime: .bar(share, tick: window.progress(at: now).map { down ? 1 - $0 : $0 }, color: color)
+        default: nil
+        }
+    }
+
+    struct View: SwiftUI.View {
+        let block: Block
+        let content: MenuContent
+
+        var body: some SwiftUI.View {
+            if let pool = content.pool(block.subject) {
+                let down = block.countsDown(on: .menu)
+                let look = block.look(on: .menu)
+                let selection = block.windowSelection(on: .menu)
+                let windows = content.windows(for: pool, selection: selection)
+
+                if selection == .all, windows.count > 1 {
+                    multiWindowView(pool: pool, windows: windows, look: look, down: down)
+                } else if let single = windows.first {
+                    let reading = UsedBlock.reading(
+                        for: single,
+                        pool: pool,
+                        content: content,
+                        down: down,
+                        showWindowTag: selection == .short || selection == .tightest
+                    )
+                    StatView(reading: reading, width: block.width) {
+                        if let fig = UsedBlock.figure(for: single, look: look, down: down, now: content.now) {
+                            FigureView(figure: fig, height: block.width == .wide ? 40 : 28)
+                        }
+                    }
+                }
+            }
+        }
+
+        private func multiWindowView(pool: Pool, windows: [PoolWindow], look: Look, down: Bool) -> some SwiftUI.View {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(windows) { window in
+                    let value = (down ? 100 - window.usedPercent : window.usedPercent).percent
+                    let tone: Reading.Tone = window.usedPercent >= 100 ? .out : window.usedPercent >= 80 ? .tight : .plain
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(window.length.label)
+                                .font(block.width == .wide ? .callout : .caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if block.width == .wide, let reset = window.resetsAt {
+                                Text("resets \(content.moment(reset))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                Text(verbatim: value)
+                                    .font(.system(size: block.width == .compact ? 13 : 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(tone.text)
+                                    .contentTransition(.numericText())
+                                if block.width != .compact {
+                                    Text(down ? "left" : "used")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        if block.width != .compact,
+                           let fig = UsedBlock.figure(for: window, look: look, down: down, now: content.now) {
+                            FigureView(figure: fig, small: look == .ring || look == .battery, height: 22)
+                        }
+                    }
+                    .help(UsedBlock.reading(for: window, pool: pool, content: content, down: down).help)
+                }
+            }
+            .fontDesign(.rounded)
+            .monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 }
 
 /// How much of the window is used against what usual days would have used by now: the answer to
@@ -148,22 +248,93 @@ enum ChanceBlock {
 enum ResetBlock {
     /// Counting down, it reads the time left until the reset, and the graph what is left of the
     /// window.
-    static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Reading? {
-        guard let reset = content.resetsAt(pool) else { return nil }
+    static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = false, window selection: WindowSelection = .primary) -> Reading? {
+        guard let target = content.window(for: pool, selection: selection), let reset = target.resetsAt else { return nil }
+        return reading(for: target, reset: reset, content: content, down: down, showWindowTag: selection == .short || selection == .tightest)
+    }
+
+    static func reading(for window: PoolWindow, reset: Date, content: MenuContent, down: Bool = false, showWindowTag: Bool = false) -> Reading {
         let soon = reset.timeIntervalSince(content.now) < 86_400
+        let prefix = showWindowTag ? "\(window.length.shortLabel) " : ""
         if down {
             return Reading(
-                title: "Resets in", value: countdown(reset.timeIntervalSince(content.now)),
+                title: "\(prefix)Resets in", value: countdown(reset.timeIntervalSince(content.now)),
                 caption: content.moment(reset),
-                help: "How long until this pool's room comes back. The graph shows how much of the window is left."
+                help: "How long until this \(window.length.label.lowercased()) window resets. The graph shows how much of the window is left."
             )
         }
         return Reading(
-            title: "Resets",
+            title: "\(prefix)Resets",
             value: soon ? content.moment(reset) : content.weekday(reset),
             caption: soon ? reset.distance(from: content.now) : "\(content.moment(reset)), \(reset.distance(from: content.now))",
-            help: "When this pool's room comes back. The graph shows how much of the window has passed."
+            help: "When this \(window.length.label.lowercased()) window resets. The graph shows how much of the window has passed."
         )
+    }
+
+    static func figure(for window: PoolWindow, look: Look, down: Bool, now: Date) -> Figure? {
+        guard let progress = window.progress(at: now) else { return nil }
+        let days = max(1, Int((Double(window.length.seconds) / 86_400).rounded()))
+        return switch look {
+        case .bar: .bar(down ? 1 - progress : progress, color: Color.secondary.opacity(0.6))
+        case .timer: .timer(1 - progress)
+        case .strip: .strip(days: days, today: min(days - 1, Int(progress * Double(days))))
+        default: nil
+        }
+    }
+
+    struct View: SwiftUI.View {
+        let block: Block
+        let content: MenuContent
+
+        var body: some SwiftUI.View {
+            if let pool = content.pool(block.subject) {
+                let down = block.countsDown(on: .menu)
+                let look = block.look(on: .menu)
+                let selection = block.windowSelection(on: .menu)
+                let active = content.windows(for: pool, selection: selection).filter { $0.resetsAt != nil }
+
+                if selection == .all, active.count > 1 {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(active) { window in
+                            if let reset = window.resetsAt {
+                                let reading = ResetBlock.reading(for: window, reset: reset, content: content, down: down, showWindowTag: true)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Text(window.length.label)
+                                            .font(block.width == .wide ? .callout : .caption)
+                                            .foregroundStyle(.secondary)
+                                        Spacer(minLength: 6)
+                                        Text(verbatim: reading.value)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .contentTransition(.numericText())
+                                    }
+                                    if block.width != .compact, let fig = ResetBlock.figure(for: window, look: look, down: down, now: content.now) {
+                                        FigureView(figure: fig, small: look == .timer, height: 18)
+                                    }
+                                }
+                                .help(reading.help)
+                            }
+                        }
+                    }
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let single = active.first, let reset = single.resetsAt {
+                    let reading = ResetBlock.reading(
+                        for: single,
+                        reset: reset,
+                        content: content,
+                        down: down,
+                        showWindowTag: selection == .short || selection == .tightest
+                    )
+                    StatView(reading: reading, width: block.width) {
+                        if let fig = ResetBlock.figure(for: single, look: look, down: down, now: content.now) {
+                            FigureView(figure: fig, height: block.width == .wide ? 40 : 28)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// "4d 3h", "3h 20m", "20m": the time left in its two largest units.

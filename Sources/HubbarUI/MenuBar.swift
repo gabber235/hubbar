@@ -123,22 +123,78 @@ struct MenuBarItem: View {
                     if let figure = BlockView.figure(block, content, on: .menuBar) {
                         FigureView(figure: figure, small: true)
                     }
-                default:
-                    if let reading = BlockView.reading(block, content, on: .menuBar) {
-                        HStack(spacing: 4) {
-                            if let figure = BlockView.figure(block, content, on: .menuBar) {
-                                FigureView(figure: figure, small: true)
-                            }
-                            if block.isOn(.number, on: .menuBar) {
-                                Text(verbatim: reading.value + suffix(reading))
-                                    .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+                case .used where block.windowSelection(on: .menuBar) == .all:
+                    let windows = content.windows(for: pool, selection: .all)
+                    let down = block.countsDown(on: .menuBar)
+                    let look = block.look(on: .menuBar)
+                    if windows.count > 1 {
+                        HStack(spacing: 6) {
+                            ForEach(windows) { win in
+                                let reading = UsedBlock.reading(for: win, pool: pool, content: content, down: down)
+                                HStack(spacing: 3) {
+                                    Text(win.length.shortLabel)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    if let fig = UsedBlock.figure(for: win, look: look, down: down, now: content.now) {
+                                        FigureView(figure: fig, small: true)
+                                    }
+                                    if block.isOn(.number, on: .menuBar) {
+                                        Text(verbatim: reading.value + suffix(reading))
+                                            .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+                                    }
+                                }
                             }
                         }
-                        .help(reading.help)
+                    } else if let reading = BlockView.reading(block, content, on: .menuBar) {
+                        singleReadingView(reading)
+                    }
+                case .reset where block.windowSelection(on: .menuBar) == .all:
+                    let windows = content.windows(for: pool, selection: .all).filter { $0.resetsAt != nil }
+                    let down = block.countsDown(on: .menuBar)
+                    let look = block.look(on: .menuBar)
+                    if windows.count > 1 {
+                        HStack(spacing: 6) {
+                            ForEach(windows) { win in
+                                if let reset = win.resetsAt {
+                                    let reading = ResetBlock.reading(for: win, reset: reset, content: content, down: down)
+                                    HStack(spacing: 3) {
+                                        Text(win.length.shortLabel)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                        if let fig = ResetBlock.figure(for: win, look: look, down: down, now: content.now) {
+                                            FigureView(figure: fig, small: true)
+                                        }
+                                        if block.isOn(.number, on: .menuBar) {
+                                            Text(verbatim: reading.value)
+                                                .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if let reading = BlockView.reading(block, content, on: .menuBar) {
+                        singleReadingView(reading)
+                    }
+                default:
+                    if let reading = BlockView.reading(block, content, on: .menuBar) {
+                        singleReadingView(reading)
                     }
                 }
             }
         }
+    }
+
+    private func singleReadingView(_ reading: Reading) -> some View {
+        HStack(spacing: 4) {
+            if let figure = BlockView.figure(block, content, on: .menuBar) {
+                FigureView(figure: figure, small: true)
+            }
+            if block.isOn(.number, on: .menuBar) {
+                Text(verbatim: reading.value + suffix(reading))
+                    .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
+            }
+        }
+        .help(reading.help)
     }
 
     private func symbol(for kind: Block.Kind) -> String {
