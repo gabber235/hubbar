@@ -688,6 +688,8 @@ struct BlockInspector: View {
                                         lookPreview(choice.value)
                                     } else if setting.key == .count, surface != .menuBar {
                                         countPreview(choice.value)
+                                    } else if setting.key == .window {
+                                        windowPreview(choice.value)
                                     } else if setting.key == .answer, let pool = content.pool(.inUse) {
                                         Text(verbatim: PoolsBlock.answer(pool, content, choice.value))
                                             .font(.system(size: 15, weight: .semibold, design: .rounded))
@@ -842,6 +844,43 @@ struct BlockInspector: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.7)
+        }
+    }
+
+    /// Compact preview of a `WindowSelection` choice so `Limit` tiles always fit cleanly inside
+    /// a two-column inspector gallery without widening the sidebar.
+    @ViewBuilder
+    private func windowPreview(_ value: String) -> some View {
+        let sel = WindowSelection(rawValue: value) ?? .weekly
+        let samplePool = content.pool(block.subject)
+            ?? content.pools.first(where: { content.windows(for: $0).count > 1 })
+            ?? content.pools.first
+        let windows = samplePool.map { content.windows(for: $0, selection: sel) } ?? []
+        let down = (layout.block(block.id) ?? block).countsDown(on: surface)
+        if windows.isEmpty {
+            Text(sel.label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(windows.prefix(2)) { win in
+                    let pct = (down ? 100 - win.usedPercent : win.usedPercent).percent
+                    let color = win.usedPercent >= 100 ? Palette.out : win.usedPercent >= 80 ? Palette.tight : Palette.used
+                    HStack(spacing: 6) {
+                        Text(win.length.shortLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, alignment: .leading)
+                        Meter(value: (down ? 100 - win.usedPercent : win.usedPercent) / 100, color: color, height: 4)
+                        Text(verbatim: pct)
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .frame(width: 30, alignment: .trailing)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
