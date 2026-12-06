@@ -8,10 +8,12 @@ struct AccountsBlock: View {
     let content: MenuContent
 
     var body: some View {
+        let windowSelection = block.windowSelection(on: .menu)
         VStack(alignment: .leading, spacing: 0) {
             ListTitle(text: "Accounts")
             ForEach(content.accounts) { account in
-                AccountRow(account: account, windows: content.quotas[account.id] ?? [], isBusy: account.id == content.busy, content: content, look: block.look(on: .menu), plan: block.isOn(.plan, on: .menu), mark: block.isOn(.mark, on: .menu))
+                let windows = windowSelection.resolve(from: content.quotas[account.id] ?? [])
+                AccountRow(account: account, windows: windows, isBusy: account.id == content.busy, content: content, look: block.look(on: .menu), plan: block.isOn(.plan, on: .menu), mark: block.isOn(.mark, on: .menu))
                     .modifier(HoverHighlight())
                     .hoverPopUp(for: content.pools.first { $0.accounts.contains(account.id) }, content: content, panelID: block.options["hoverPanel"])
             }
@@ -93,11 +95,7 @@ struct WindowRing: View {
     }
 
     private var name: String {
-        switch window.length {
-        case .fiveHours: "5 hour"
-        case .weekly: "Weekly"
-        case let .other(seconds): "\(seconds / 86_400) day"
-        }
+        window.length.label
     }
 
     private var help: String {

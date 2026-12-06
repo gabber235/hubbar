@@ -6,6 +6,8 @@ public enum HubError: Error, Equatable, Sendable {
     case http(status: Int)
     /// The hub reached the provider, which answered with this status.
     case upstream(status: Int)
+    /// An upstream API returned a human-readable error message alongside its HTTP status.
+    case provider(status: Int, message: String)
     case malformed(String)
 }
 

@@ -566,6 +566,8 @@ struct BlockInspector: View {
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: String?
     let rename: ((Pool, String, String) -> Void)?
+    var reorderPools: (([String]) -> Void)?
+    var reorderAccounts: (([String]) -> Void)?
 
     var body: some View {
         ScrollView { form }
@@ -757,6 +759,26 @@ struct BlockInspector: View {
                     }
                 }
 
+                if let reorderPools, block.kind == .pools, content.pools.count > 1 {
+                    OrderListSection(
+                        title: "Pool order",
+                        note: "Applies everywhere pools are listed.",
+                        entries: content.pools.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
+                        onReorder: reorderPools,
+                        onReset: { reorderPools([]) }
+                    )
+                }
+
+                if let reorderAccounts, block.kind == .accounts, content.accounts.count > 1 {
+                    OrderListSection(
+                        title: "Account order",
+                        note: "Keeps accounts in your preferred order instead of sorting by activity.",
+                        entries: content.accounts.map { ReorderEntry(id: $0.id.rawValue, title: $0.shortName, detail: content.plans[$0.id]) },
+                        onReorder: reorderAccounts,
+                        onReset: { reorderAccounts([]) }
+                    )
+                }
+
                 if let rename, !named.isEmpty {
                     InspectorSection(named.count == 1 ? "Pool name" : "Pool names", note: "The short name stands in where room is tight, like the menu bar.") {
                         RowGroup(rows: named) { pool in
@@ -825,7 +847,7 @@ struct BlockInspector: View {
 
     /// Two tiles a row; a wide block's whole preview gets a row of its own.
     private func columns(for setting: BlockSetting) -> Int {
-        if surface == .menuBar || setting.key == .look || setting.key == .count { return 2 }
+        if surface == .menuBar || setting.key == .look || setting.key == .count || setting.key == .window { return 2 }
         if setting.key == .answer { return 3 }
         let current = layout.block(block.id) ?? block
         return current.width == .wide || BlockView.takesRow(block.kind) ? 1 : 2

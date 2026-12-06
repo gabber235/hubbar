@@ -233,10 +233,32 @@ MainActor.assumeIsolated {
             )
             try still(MenuView(content: live, entry: wideEntry), appearance: appearance, to: folder.appending(path: "menu-multi-column.png"))
 
-            // Unified Infinite Canvas Studio preview.
+            // Multi-window limits still: shows both 5-hour and Weekly bars in Used/Left and Pools.
+            var multiWindow = live
+            multiWindow.layout.menu = [
+                Block(id: "mw-used-all", kind: .used, subject: .pool("claude-spare"), width: .wide, options: ["count": "down", "window": "all"]),
+                Block(id: "mw-used-5h", kind: .used, subject: .pool("claude-spare"), width: .regular, options: ["count": "up", "window": "short"]),
+                Block(id: "mw-reset-all", kind: .reset, subject: .pool("claude-spare"), width: .regular, options: ["count": "down", "window": "all"]),
+                Block(id: "mw-pools-all", kind: .pools, width: .wide, options: ["answer": "left", "window": "all"]),
+            ]
+            try still(MenuView(content: multiWindow), appearance: appearance, to: folder.appending(path: "menu-multi-window.png"))
+
+            // Unified Infinite Canvas Studio preview (unselected palette + every node inspector state).
             var studioLayout = live.layout
-            studioLayout.autoArrange(sourceIDs: live.sources.map(\.id), poolIDs: live.pools.map(\.id))
+            _ = studioLayout.addColumn(to: "main", title: "Providers", width: 320)
+            let studioWires = StudioGraph.wires(layout: studioLayout, content: live)
+            studioLayout.canvas.positions = StudioGraph.arrangedPositions(
+                sources: live.sources,
+                pools: live.pools,
+                items: studioLayout.items,
+                hoverPanels: studioLayout.hoverPanels,
+                wires: studioWires
+            ).positions
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .pool("claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-pool.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .source("openrouter")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: live, selection: .hoverPanel("pool-default")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-hover.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

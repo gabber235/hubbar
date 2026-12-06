@@ -7,6 +7,9 @@ import SwiftUI
 public struct MenuView: View {
     let entry: MenuBarEntry
     let content: MenuContent
+    /// Optional height cap (used by live macOS menu bar popovers so tall menus scroll instead of
+    /// clipping off-screen). Nil in offscreen stills so full content draws at its natural height.
+    let maxHeight: CGFloat?
     /// Opens the unified studio window (optionally focusing a source when a problem is clicked).
     let openStudio: (() -> Void)?
     @State private var activePage = 0
@@ -16,9 +19,10 @@ public struct MenuView: View {
     /// The id of the window that holds the unified studio canvas.
     public static let settingsWindow = "settings"
 
-    public init(content: MenuContent, entry: MenuBarEntry? = nil, openConnection: (() -> Void)? = nil) {
+    public init(content: MenuContent, entry: MenuBarEntry? = nil, maxHeight: CGFloat? = nil, openConnection: (() -> Void)? = nil) {
         self.content = content
         self.entry = entry ?? content.layout.items.first ?? MenuBarEntry(id: "main", name: "Main")
+        self.maxHeight = maxHeight
         self.openStudio = openConnection
     }
 
@@ -42,6 +46,40 @@ public struct MenuView: View {
 
     public var body: some View {
         let cols = effectiveColumns
+        let footerReserve: CGFloat = 58
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if let maxHeight {
+                    let bodyLimit = max(160, maxHeight - footerReserve)
+                    ViewThatFits(in: .vertical) {
+                        scrollableBody(cols)
+                        ScrollView(.vertical) {
+                            scrollableBody(cols)
+                        }
+                        .frame(height: bodyLimit)
+                    }
+                    .frame(maxHeight: bodyLimit)
+                } else {
+                    scrollableBody(cols)
+                }
+            }
+            .hoverPopUpHost(content: content, defaultPanelID: entry.defaultHoverID)
+
+            Divider().padding(.top, 14).padding(.bottom, 8).padding(.horizontal, 18)
+            HStack {
+                Button("Studio…", action: openSettings)
+                Spacer()
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+            }
+            .buttonStyle(FooterButtonStyle())
+            .padding(.horizontal, 10)
+            .padding(.bottom, 14)
+        }
+        .frame(width: paneWidth)
+        .frame(maxHeight: maxHeight)
+    }
+
+    private func scrollableBody(_ cols: [MenuColumn]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 switch content.connection {
@@ -62,31 +100,17 @@ public struct MenuView: View {
             }
 
             if !content.accounts.isEmpty || !content.machines.isEmpty || !content.credits.isEmpty {
-                Group {
-                    if cols.count > 1, entry.presentation == .pages {
-                        pagedBody(cols)
-                    } else if cols.count > 1 {
-                        multiColumnBody(cols)
-                    } else if let first = cols.first {
-                        BlockStack(blocks: first.blocks, content: content)
-                    }
+                if cols.count > 1, entry.presentation == .pages {
+                    pagedBody(cols)
+                } else if cols.count > 1 {
+                    multiColumnBody(cols)
+                } else if let first = cols.first {
+                    BlockStack(blocks: first.blocks, content: content)
                 }
-                .hoverPopUpHost(content: content, defaultPanelID: entry.defaultHoverID)
             }
-
-            Divider().padding(.top, 14).padding(.bottom, 8)
-            HStack {
-                Button("Studio…", action: openSettings)
-                Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-            }
-            .buttonStyle(FooterButtonStyle())
-            .padding(.horizontal, -8)
         }
         .padding(.horizontal, 18)
         .padding(.top, 16)
-        .padding(.bottom, 14)
-        .frame(width: paneWidth)
     }
 
     private func multiColumnBody(_ cols: [MenuColumn]) -> some View {

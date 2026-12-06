@@ -30,6 +30,8 @@ final class AppModel {
     private(set) var layoutProblem: String?
     private(set) var poolProblem: String?
     private var poolConfig: [Config.Pool] = []
+    private var poolOrder: [String] = []
+    private var accountOrder: [String] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
     private var outlookAt: Date?
     private var computingOutlook = false
@@ -67,8 +69,8 @@ final class AppModel {
     /// Retain 7 days of cached machine metrics in SQLite.
     private static let machineRetention: TimeInterval = 7 * 86_400
 
-    var accounts: [Account] { aggregator.orderedAccounts }
-    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: accounts) }
+    var accounts: [Account] { aggregator.orderedAccounts(customOrder: accountOrder) }
+    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: accounts, order: poolOrder) }
     var machines: [MachineState] { machinesBySource.keys.sorted().compactMap { machinesBySource[$0] } }
     var credits: [CreditSnapshot] { creditsBySource.keys.sorted().compactMap { creditsBySource[$0] } }
 
@@ -124,6 +126,8 @@ final class AppModel {
             savedLayout = try LayoutStore().load()
             layout = savedLayout
             poolConfig = config.pools ?? []
+            poolOrder = config.poolOrder ?? []
+            accountOrder = config.accountOrder ?? []
             accountSettings = config.accounts ?? [:]
             sources = config.resolvedSources
 
@@ -668,6 +672,32 @@ final class AppModel {
         }
     }
 
+    func reorderPools(_ ids: [String]) {
+        guard sample == nil else { return }
+        do {
+            var config = try configStore.load()
+            config.poolOrder = ids.isEmpty ? nil : ids
+            try configStore.save(config)
+            poolOrder = ids
+            poolProblem = nil
+        } catch {
+            poolProblem = "Could not save pool order: \(error.localizedDescription)"
+        }
+    }
+
+    func reorderAccounts(_ ids: [String]) {
+        guard sample == nil else { return }
+        do {
+            var config = try configStore.load()
+            config.accountOrder = ids.isEmpty ? nil : ids
+            try configStore.save(config)
+            accountOrder = ids
+            poolProblem = nil
+        } catch {
+            poolProblem = "Could not save account order: \(error.localizedDescription)"
+        }
+    }
+
     /// Usage Keeper sync is optional; starts one sync loop per enabled CLIProxy source with a
     /// configured Usage Keeper URL. Without it, local quota self-bookkeeping still learns patterns.
     private func startUsageKeeperSync() {
@@ -730,6 +760,8 @@ final class AppModel {
             case .cloudCredits: "Provider refused the API key."
             default: "Unauthorized."
             }
+        case let HubError.provider(_, message):
+            message
         case let HubError.http(status):
             "HTTP \(status) error."
         case let error as URLError:

@@ -52,8 +52,14 @@ public struct SourceAggregator: Sendable {
 
     /// All accounts across every live source, busiest and most recently active first.
     public var orderedAccounts: [Account] {
+        orderedAccounts(customOrder: nil)
+    }
+
+    /// All accounts across every live source. When `customOrder` is non-empty, listed account ids
+    /// come first in that exact order, followed by any unlisted accounts busiest first.
+    public func orderedAccounts(customOrder: [String]?) -> [Account] {
         let all = snapshots.keys.sorted().flatMap { snapshots[$0]?.accounts ?? [] }
-        return all.sorted { lhs, rhs in
+        let defaultOrdered = all.sorted { lhs, rhs in
             if (lhs.id == busy) != (rhs.id == busy) { return lhs.id == busy }
             let lTime = lastActiveAt[lhs.id] ?? .distantPast
             let rTime = lastActiveAt[rhs.id] ?? .distantPast
@@ -64,6 +70,18 @@ public struct SourceAggregator: Sendable {
             if lhs.requestsServed != rhs.requestsServed { return lhs.requestsServed > rhs.requestsServed }
             return lhs.id.rawValue < rhs.id.rawValue
         }
+        guard let customOrder, !customOrder.isEmpty else { return defaultOrdered }
+        let rank = Dictionary(customOrder.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return defaultOrdered.enumerated().sorted { lhs, rhs in
+            let lRank = rank[lhs.element.id.rawValue]
+            let rRank = rank[rhs.element.id.rawValue]
+            switch (lRank, rRank) {
+            case let (l?, r?): return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
     }
 
     /// Merged quota windows across all sources.
