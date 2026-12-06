@@ -143,6 +143,19 @@ public struct CreditClient: Sendable {
         return buildAnthropicSnapshot(buckets: allBuckets, now: now, ledger: ledger)
     }
 
+    /// Groups Anthropic per-token line items (such as "Claude Opus 5.5 - Input Tokens, Cache Write")
+    /// under their model label ("Claude Opus 5.5") so the breakdown stays readable.
+    private static func anthropicBreakdownLabel(_ item: AnthropicCostWire.Item) -> String {
+        if let description = item.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
+            if let range = description.range(of: " - ") {
+                let prefix = String(description[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+                if !prefix.isEmpty { return prefix }
+            }
+            return description
+        }
+        return item.model ?? item.workspaceID ?? "API Usage"
+    }
+
     /// Returns a human-readable error if `apiKey` is a standard Anthropic inference key (`sk-ant-api...`)
     /// rather than an Admin API key (`sk-ant-admin...`), which `/v1/organizations/cost_report` requires.
     public static func anthropicKeyProblem(_ apiKey: String) -> String? {
@@ -172,7 +185,7 @@ public struct CreditClient: Sendable {
                 // Anthropic returns USD amounts in cents as decimal string.
                 let dollars = (Double(item.amount) ?? 0) / 100.0
                 dayTotal += dollars
-                let key = item.description ?? item.workspaceID ?? item.model ?? "API Usage"
+                let key = Self.anthropicBreakdownLabel(item)
                 byDesc[key, default: 0] += dollars
             }
             daily.append(CreditDaySpend(start: bucketDate, dollars: dayTotal))

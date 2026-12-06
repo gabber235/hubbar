@@ -100,7 +100,8 @@ pub fn correlate_t3_worktree(text: &str) -> Option<(String, String)> {
     let project = parts.next()?.trim();
     let thread_raw = parts.next()?.trim();
     // Strip trailing punctuation if extracted from a command-line argument.
-    let thread = thread_raw.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+    let thread =
+        thread_raw.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
     if project.is_empty() || thread.is_empty() {
         return None;
     }
@@ -121,7 +122,8 @@ pub fn aggregate_t3_threads(processes: &[ProcessMetric]) -> Vec<ThreadResourceUs
     for proc in processes {
         if let (Some(project), Some(thread_id)) = (&proc.project, &proc.t3_thread_id) {
             let key = (project.clone(), thread_id.clone());
-            let score = (proc.cpu_percent as f64) * 100.0 + (proc.memory_bytes as f64) / 10_000_000.0;
+            let score =
+                (proc.cpu_percent as f64) * 100.0 + (proc.memory_bytes as f64) / 10_000_000.0;
             let entry = groups.entry(key).or_insert_with(|| Acc {
                 cpu: 0.0,
                 mem: 0,
@@ -186,7 +188,11 @@ impl HistoryRing {
         }
     }
 
-    pub fn load_from_file(path: &Path, max_age_seconds: f64, persist_interval_seconds: f64) -> Self {
+    pub fn load_from_file(
+        path: &Path,
+        max_age_seconds: f64,
+        persist_interval_seconds: f64,
+    ) -> Self {
         let mut ring = Self::new(max_age_seconds, persist_interval_seconds);
         let Ok(file) = fs::File::open(path) else {
             return ring;
@@ -252,7 +258,11 @@ impl HistoryRing {
     }
 
     pub fn query(&self, window_seconds: f64, max_points: usize) -> Vec<MachineSample> {
-        let latest = self.samples.back().map(|s| s.observed_at).unwrap_or_else(now_unix);
+        let latest = self
+            .samples
+            .back()
+            .map(|s| s.observed_at)
+            .unwrap_or_else(now_unix);
         let cutoff = latest - window_seconds;
         let filtered: Vec<MachineSample> = self
             .samples
@@ -474,7 +484,10 @@ pub fn route_request(
 
     if let Some(expected) = expected_token.filter(|t| !t.is_empty()) {
         let provided = auth_header
-            .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
+            .and_then(|h| {
+                h.strip_prefix("Bearer ")
+                    .or_else(|| h.strip_prefix("bearer "))
+            })
             .unwrap_or("");
         if !constant_time_eq(provided.trim(), expected) {
             return HttpResponse::error(401, "Unauthorized", "Missing or invalid bearer token");
@@ -564,7 +577,10 @@ mod tests {
 
     #[test]
     fn rejects_oversized_http_headers() {
-        let huge = format!("GET /v1/health HTTP/1.1\r\nX-Pad: {}\r\n\r\n", "a".repeat(20_000));
+        let huge = format!(
+            "GET /v1/health HTTP/1.1\r\nX-Pad: {}\r\n\r\n",
+            "a".repeat(20_000)
+        );
         let err = read_http_head(huge.as_bytes()).unwrap_err();
         assert_eq!(err.status, 431);
 
