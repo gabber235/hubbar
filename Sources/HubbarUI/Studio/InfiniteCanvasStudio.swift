@@ -72,6 +72,7 @@ public struct InfiniteCanvasStudio: View {
                 rootSpace: Self.rootSpace
             )
             .frame(width: 340)
+            .clipped()
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.colorScheme, colorScheme)
         }
