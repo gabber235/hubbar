@@ -31,14 +31,14 @@ public enum StudioNode: Hashable, Sendable {
     }
 }
 
-/// What the studio edits through its wires: the configured pools and the layout. Undo snapshots
-/// this whole value, so a wire that changes a pool and one that changes the layout undo alike.
+/// What the studio edits through its wires: the configured budgets and the layout. Undo snapshots
+/// this whole value, so a wire that changes a budget and one that changes the layout undo alike.
 public struct StudioDocument: Equatable, Sendable {
-    public var pools: [Config.Pool]
+    public var budgets: [Config.Budget]
     public var layout: Layout
 
-    public init(pools: [Config.Pool], layout: Layout) {
-        self.pools = pools
+    public init(budgets: [Config.Budget], layout: Layout) {
+        self.budgets = budgets
         self.layout = layout
     }
 }
@@ -108,7 +108,7 @@ public struct StudioRefusal: Error, Equatable, Sendable {
 public enum StudioLinks {
     /// Every wire the document implies.
     public static func links(in document: StudioDocument, world: StudioWorld) -> [StudioLink] {
-        let pools = Pool.resolve(document.pools, accounts: world.accounts)
+        let pools = Pool.resolve(budgets: document.budgets, accounts: world.accounts)
         let poolIDs = Set(pools.map(\.id))
         var links: [StudioLink] = []
 
@@ -147,7 +147,7 @@ public enum StudioLinks {
 
     /// The document with a wire drawn from `from` to `to`, or why that wire makes no sense.
     public static func connect(_ from: StudioNode, to: StudioNode, in document: StudioDocument, world: StudioWorld) -> Result<StudioDocument, StudioRefusal> {
-        let pools = Pool.resolve(document.pools, accounts: world.accounts)
+        let pools = Pool.resolve(budgets: document.budgets, accounts: world.accounts)
         var result = document
         switch (from, to) {
         case let (.source(sourceID), .pool(poolID)):
@@ -160,6 +160,11 @@ public enum StudioLinks {
                 return .failure(StudioRefusal("\(source.displayName) has no accounts yet. Wait until it connects."))
             }
             guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
+            var budgets = document.budgets
+            let target = step(of: poolID, in: budgets)
+            if let target, case .credits = budgets[target.budget].steps[target.step] {
+                return .failure(StudioRefusal("\(pool.name) pays from credits at this step, so it holds no accounts."))
+            }
             // A pool is one provider's budget, and an account a person already put in a pool stays
             // there: the wire only gathers the source's accounts of the pool's provider that sit
             // in pools of their own.
@@ -172,13 +177,22 @@ public enum StudioLinks {
             guard !matching.isEmpty else {
                 return .failure(StudioRefusal("\(source.displayName) has no accounts of this pool's provider."))
             }
-            let placed = Set(document.pools.filter { $0.id != poolID }.flatMap(\.accounts))
+            let placed = Set(budgets.indices.flatMap { index in
+                budgets[index].steps.indices.flatMap { stepIndex -> [String] in
+                    guard target != StepRef(budget: index, step: stepIndex), case let .accounts(ids) = budgets[index].steps[stepIndex] else { return [] }
+                    return ids
+                }
+            })
             let joining = matching.map(\.id.rawValue).filter { !placed.contains($0) && !pool.accounts.map(\.rawValue).contains($0) }
             if joining.isEmpty {
                 if matching.allSatisfy({ pool.accounts.contains($0.id) }) { return .success(document) }
                 return .failure(StudioRefusal("\(source.displayName)'s accounts are already in other pools. Move single accounts in the pool's panel."))
             }
-            result.pools = upserting(pool, in: result.pools) { $0.accounts += joining }
+            let ref = target ?? own(pool, in: &budgets)
+            if case let .accounts(ids) = budgets[ref.budget].steps[ref.step] {
+                budgets[ref.budget].steps[ref.step] = .accounts(ids + joining)
+            }
+            result.budgets = budgets
 
         case let (.pool(fromID), .pool(toID)):
             guard fromID != toID else { return .failure(StudioRefusal("A pool cannot overflow into itself.")) }
@@ -188,7 +202,27 @@ public enum StudioLinks {
             if Pool.chain(from: target, in: pools).contains(where: { $0.id == fromID }) {
                 return .failure(StudioRefusal("\(target.name) already overflows into \(pool.name), so this would go in a circle."))
             }
-            result.pools = upserting(pool, in: result.pools) { $0.overflow = toID }
+            // Overflow is a budget's last step, naming the budget that takes over as a whole.
+            var budgets = document.budgets
+            let next: String
+            if let ref = step(of: toID, in: budgets) {
+                guard ref.step == 0 else {
+                    return .failure(StudioRefusal("\(target.name) is a later step of its budget. Link to that budget's first pool instead."))
+                }
+                next = budgets[ref.budget].id
+            } else {
+                next = budgets[own(target, in: &budgets).budget].id
+            }
+            let ref = step(of: fromID, in: budgets) ?? own(pool, in: &budgets)
+            var steps = budgets[ref.budget].steps
+            if case .budget? = steps.last { steps.removeLast() }
+            steps.append(.budget(next))
+            budgets[ref.budget].steps = steps
+            if let problem = Config.Budget.problem(in: budgets) { return .failure(StudioRefusal(problem)) }
+            guard isLastStep(ref, in: budgets) else {
+                return .failure(StudioRefusal("\(pool.name) already hands over to the next step of its budget. Change the budget's steps to change that."))
+            }
+            result.budgets = budgets
 
         case let (.pool(poolID), .item(itemID)):
             guard pools.contains(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
@@ -224,21 +258,22 @@ public enum StudioLinks {
     /// The document with `link` removed, or why removing it cannot change anything.
     public static func disconnect(_ link: StudioLink, in document: StudioDocument, world: StudioWorld) -> Result<StudioDocument, StudioRefusal> {
         if let locked = link.locked { return .failure(StudioRefusal(locked)) }
-        let pools = Pool.resolve(document.pools, accounts: world.accounts)
+        let pools = Pool.resolve(budgets: document.budgets, accounts: world.accounts)
         var result = document
         switch (link.kind, link.from, link.to) {
         case let (.members, .source(sourceID), .pool(poolID)):
             let members = world.accounts(of: sourceID)
-            guard document.pools.contains(where: { $0.id == poolID }) else {
+            guard let ref = step(of: poolID, in: document.budgets), case let .accounts(ids) = document.budgets[ref.budget].steps[ref.step] else {
                 return .failure(StudioRefusal("Every account needs a pool, so this one keeps its own. Link the source to another pool to move it."))
             }
-            for index in result.pools.indices where result.pools[index].id == poolID {
-                result.pools[index].accounts.removeAll { members.contains($0) }
-            }
+            result.budgets[ref.budget].steps[ref.step] = .accounts(ids.filter { !members.contains($0) })
 
         case let (.overflow, .pool(poolID), _):
             guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
-            result.pools = upserting(pool, in: result.pools) { $0.overflow = nil }
+            guard let ref = step(of: poolID, in: document.budgets), isLastStep(ref, in: document.budgets) else {
+                return .failure(StudioRefusal("\(pool.name) hands over to the next step of its budget. Change the budget's steps to change that."))
+            }
+            if case .budget? = result.budgets[ref.budget].steps.last { result.budgets[ref.budget].steps.removeLast() }
 
         case let (.shows, node, .item(itemID)):
             guard let subject = subject(for: node, world: world),
@@ -372,18 +407,31 @@ public enum StudioLinks {
         return .success(result)
     }
 
-    /// Applies `change` to the configured pool behind `pool`, writing a pool hubbar made for a lone
-    /// account to the config first so it keeps its name.
-    private static func upserting(_ pool: Pool, in configured: [Config.Pool], _ change: (inout Config.Pool) -> Void) -> [Config.Pool] {
-        var list = configured
-        if let index = list.firstIndex(where: { $0.id == pool.id }) {
-            change(&list[index])
-        } else {
-            var entry = Config.Pool(id: pool.id, name: pool.name, accounts: pool.accounts.map(\.rawValue), overflow: pool.overflow)
-            change(&entry)
-            list.append(entry)
-        }
-        return list
+    /// A step of a budget, by index into the budgets and into that budget's steps.
+    private struct StepRef: Equatable {
+        let budget: Int
+        let step: Int
+    }
+
+    /// The budget step a canvas pool plays out, or nil for a pool hubbar made for a lone account.
+    private static func step(of poolID: String, in budgets: [Config.Budget]) -> StepRef? {
+        Config.Budget.step(ofPool: poolID, in: budgets).map { StepRef(budget: $0.budget, step: $0.step) }
+    }
+
+    /// Whether `ref` is the budget's last step that plays out as a pool, the one its overflow leaves.
+    private static func isLastStep(_ ref: StepRef, in budgets: [Config.Budget]) -> Bool {
+        let steps = budgets[ref.budget].steps
+        return steps.indices.last { index in
+            if case .budget = steps[index] { return false }
+            return true
+        } == ref.step
+    }
+
+    /// Writes a pool hubbar made for a lone account to the budgets as a budget of its own, so it
+    /// keeps its name, and returns its one step.
+    private static func own(_ pool: Pool, in budgets: inout [Config.Budget]) -> StepRef {
+        budgets.append(Config.Budget(lone: pool))
+        return StepRef(budget: budgets.count - 1, step: 0)
     }
 
     private static func blockTitle(_ kind: Block.Kind) -> String {

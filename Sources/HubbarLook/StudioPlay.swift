@@ -18,17 +18,17 @@ import SwiftUI
 @MainActor @Observable
 final class StudioStage {
     var layout: HubbarCore.Layout
-    var pools: [Config.Pool]
+    var budgets: [Config.Budget]
 
-    init(layout: HubbarCore.Layout, pools: [Config.Pool]) {
+    init(layout: HubbarCore.Layout, budgets: [Config.Budget]) {
         self.layout = layout
-        self.pools = pools
+        self.budgets = budgets
     }
 
     var content: MenuContent {
         var content = Sample.live
         content.layout = layout
-        content.pools = Pool.resolve(pools, accounts: content.accounts)
+        content.pools = Pool.resolve(budgets: budgets, accounts: content.accounts)
         return content
     }
 }
@@ -40,9 +40,9 @@ private struct StudioStageView: View {
         InfiniteCanvasStudio(
             layout: $stage.layout,
             content: stage.content,
-            configuredPools: stage.pools,
-            actions: StudioActions(replacePools: { pools in
-                stage.pools = pools
+            configuredBudgets: stage.budgets,
+            actions: StudioActions(replaceBudgets: { budgets in
+                stage.budgets = budgets
                 return nil
             })
         )
@@ -80,7 +80,7 @@ func playStudio(to folder: URL) async throws {
         "hover:pool-default": CanvasPoint(x: 1500, y: 40),
     ]
     layout.canvas.positions = spots
-    let stage = StudioStage(layout: layout, pools: Sample.poolConfig)
+    let stage = StudioStage(layout: layout, budgets: Sample.budgets)
     let size = CGSize(width: 1200, height: 800)
     let viewport = CanvasViewport()
 
@@ -194,18 +194,19 @@ func playStudio(to folder: URL) async throws {
     // 2. Drag the Mac Studio wire onto a pool: refused, with the reason on screen.
     try await drag(from: outPort("source:mac-studio"), to: inside("pool:claude-spare"), hold: .milliseconds(1200))
     try snapshot("3-refused")
-    check(stage.pools == Sample.poolConfig, "a machine dropped on a pool changes no pool")
+    check(stage.budgets == Sample.budgets, "a machine dropped on a pool changes no budget")
 
     // 3. Drag the hub's wire onto the codex-c pool: the hub's other Codex account joins it, and
     // the Claude accounts stay in the pools they are in.
     try await drag(from: outPort("source:hub"), to: inside("pool:c"))
     try snapshot("4-hub-into-codex")
-    let codex = stage.pools.first { $0.id == "c" }?.accounts ?? []
-    check(codex == ["c", "d"], "dragging the hub onto codex-c gathers codex-d into it, and nothing else")
+    let codex = stage.budgets.first { $0.id == "c" }?.steps.first
+    let others = stage.budgets.filter { $0.id != "c" }
+    check(codex == .accounts(["c", "d"]) && others == Sample.budgets, "dragging the hub onto codex-c gathers codex-d into it, and nothing else")
 
-    // 4. Undo twice with Command Z: the pools, then the machine block, come back.
+    // 4. Undo twice with Command Z: the budgets, then the machine block, come back.
     try await key("z", code: 6, flags: .command)
-    check(stage.pools == Sample.poolConfig, "Command Z puts the pools back")
+    check(stage.budgets == Sample.budgets, "Command Z puts the budgets back")
     try await key("z", code: 6, flags: .command)
     try snapshot("5-undone")
     check(machineBlocks() == 0, "a second Command Z removes the Mac Studio block again")

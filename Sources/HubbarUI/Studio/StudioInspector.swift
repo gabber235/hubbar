@@ -9,6 +9,8 @@ struct StudioInspector: View {
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
     let content: MenuContent
+    /// The budgets as the studio edits them, for the pool panel to save into.
+    let budgets: [Config.Budget]
     let actions: StudioActions
     let links: [StudioLink]
     let unlink: (StudioLink) -> Void
@@ -106,7 +108,7 @@ struct StudioInspector: View {
 
         case let .pool(id):
             if let pool = content.pools.first(where: { $0.id == id }) {
-                PoolInspectorView(pool: pool, content: content, actions: actions) {
+                PoolInspectorView(pool: pool, content: content, budgets: budgets, layout: layout, actions: actions) {
                     selection = nil
                 }
                 .id(id)
@@ -599,9 +601,13 @@ private struct SourceInspectorView: View {
 private struct PoolInspectorView: View {
     let pool: Pool
     let content: MenuContent
+    let budgets: [Config.Budget]
+    let layout: HubbarCore.Layout
     let actions: StudioActions
     let onDeleted: () -> Void
 
+    /// Why the last save did not happen.
+    @State private var problem: String?
     @State private var name = ""
     @State private var short = ""
     @State private var overflow = ""
@@ -642,18 +648,13 @@ private struct PoolInspectorView: View {
                     }
                 }
 
-                Button("Save Pool") {
-                    let configPool = Config.Pool(
-                        id: pool.id,
-                        name: name.isEmpty ? pool.name : name,
-                        short: short.isEmpty ? nil : short,
-                        accounts: Array(selectedAccounts).sorted(),
-                        overflow: overflow.isEmpty ? nil : overflow,
-                        localLogs: localLogs
-                    )
-                    _ = actions.upsertPool?(configPool)
+                Button("Save Pool") { problem = save() }
+                    .buttonStyle(.borderedProminent)
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(Palette.out)
                 }
-                .buttonStyle(.borderedProminent)
 
                 if let reorderPools = actions.reorderPools, content.pools.count > 1 {
                     Divider()
@@ -667,7 +668,7 @@ private struct PoolInspectorView: View {
 
                 Divider()
                 Button(role: .destructive) {
-                    actions.deletePool?(pool.id)
+                    actions.deleteBudget?(pool.id)
                     onDeleted()
                 } label: {
                     Label("Remove Pool", systemImage: "trash")
@@ -687,6 +688,34 @@ private struct PoolInspectorView: View {
             selectedAccounts = Set(pool.accounts.map(\.rawValue))
             localLogs = pool.localLogs
         }
+    }
+
+    /// Saves the panel into the pool's budget; the overflow follows the same rules as its wire.
+    /// Returns why it could not, or nil.
+    private func save() -> String? {
+        let saved = Config.Budget.saving(
+            pool,
+            name: name.isEmpty ? pool.name : name,
+            short: short.isEmpty ? nil : short,
+            accounts: Array(selectedAccounts).sorted(),
+            localLogs: localLogs,
+            in: budgets
+        )
+        var document = StudioDocument(budgets: saved, layout: layout)
+        if overflow != (pool.overflow ?? "") {
+            let world = StudioWorld(sources: content.sources, accounts: content.accounts)
+            let change: Result<StudioDocument, StudioRefusal>
+            if overflow.isEmpty, let current = pool.overflow {
+                change = StudioLinks.disconnect(StudioLink(from: .pool(pool.id), to: .pool(current), kind: .overflow), in: document, world: world)
+            } else {
+                change = StudioLinks.connect(.pool(pool.id), to: .pool(overflow), in: document, world: world)
+            }
+            switch change {
+            case let .success(next): document = next
+            case let .failure(refusal): return refusal.message
+            }
+        }
+        return actions.replaceBudgets?(document.budgets)
     }
 }
 

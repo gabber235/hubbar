@@ -12,9 +12,9 @@ struct StudioAndBlocksViewTests {
     func richContent() -> MenuContent {
         let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "claude@example.com", status: .active, requestsServed: 100, recentRequests: [10], sourceID: "hub")
         let agy = Account(id: AccountID(rawValue: "antigravity:gemini-models"), provider: .antigravity, label: "Gemini Models", status: .active, requestsServed: 0, recentRequests: [], sourceID: "antigravity")
-        let pools = Pool.resolve([
-            Config.Pool(id: "claude", name: "Claude", accounts: ["a"], overflow: "agy"),
-            Config.Pool(id: "agy", name: "Gemini", accounts: ["antigravity:gemini-models"]),
+        let pools = Pool.resolve(budgets: [
+            Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"]), .budget("agy")]),
+            Config.Budget(id: "agy", name: "Gemini", steps: [.accounts(["antigravity:gemini-models"])]),
         ], accounts: [a, agy])
 
         let machine = MachineState(
@@ -98,14 +98,14 @@ struct StudioAndBlocksViewTests {
     /// including a wire, without a layout loop or a crash.
     @Test func theCanvasDrawsWithEachKindOfThingSelected() {
         let content = richContent()
-        let pools = [
-            Config.Pool(id: "claude", name: "Claude", accounts: ["a"], overflow: "agy"),
-            Config.Pool(id: "agy", name: "Gemini", accounts: ["antigravity:gemini-models"]),
+        let budgets = [
+            Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"]), .budget("agy")]),
+            Config.Budget(id: "agy", name: "Gemini", steps: [.accounts(["antigravity:gemini-models"])]),
         ]
         var layout = content.layout
         layout.items[0].columns[0].blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
         let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: "claude")
-        let links = StudioLinks.links(in: StudioDocument(pools: pools, layout: layout), world: world)
+        let links = StudioLinks.links(in: StudioDocument(budgets: budgets, layout: layout), world: world)
         let unlocked = links.first { $0.locked == nil }
         let locked = links.first { $0.locked != nil }
         #expect(unlocked != nil && locked != nil)
@@ -117,7 +117,7 @@ struct StudioAndBlocksViewTests {
         ]
         for selection in selections {
             let size = render(
-                InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredPools: pools, selection: selection),
+                InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredBudgets: budgets, selection: selection),
                 size: CGSize(width: 1100, height: 760)
             )
             #expect(size.width > 0 && size.height > 0)
@@ -160,7 +160,7 @@ struct StudioAndBlocksViewTests {
         var graphLayout = content.layout
         graphLayout.items = [colsEntry]
         let world = StudioWorld(sources: content.sources, accounts: content.accounts)
-        let wires = StudioLinks.links(in: StudioDocument(pools: [], layout: graphLayout), world: world)
+        let wires = StudioLinks.links(in: StudioDocument(budgets: [], layout: graphLayout), world: world)
         #expect(wires.contains { $0.from == .source("mac-studio") && $0.to == .item("dash") && $0.locked?.contains("Machines") == true })
         #expect(wires.contains { $0.from == .source("openrouter") && $0.to == .item("dash") && $0.locked?.contains("Credits") == true })
 

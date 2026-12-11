@@ -17,11 +17,12 @@ public enum StudioSelection: Hashable, Sendable {
 public struct StudioActions: Sendable {
     public var upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)?
     public var deleteSource: (@MainActor @Sendable (String) -> Void)?
-    public var upsertPool: (@MainActor @Sendable (Config.Pool) -> String?)?
-    public var deletePool: (@MainActor @Sendable (String) -> Void)?
+    /// Removes the budget with this id, and the steps of other budgets that handed over to it.
+    public var deleteBudget: (@MainActor @Sendable (String) -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
-    /// Replaces every configured pool at once; wires and undo use it. Returns an error message.
-    public var replacePools: (@MainActor @Sendable ([Config.Pool]) -> String?)?
+    /// Replaces every configured budget at once; wires, panels and undo use it. Returns why it
+    /// could not, or nil.
+    public var replaceBudgets: (@MainActor @Sendable ([Config.Budget]) -> String?)?
     public var reorderPools: (@MainActor @Sendable ([String]) -> Void)?
     public var reorderAccounts: (@MainActor @Sendable ([String]) -> Void)?
     public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)?
@@ -30,10 +31,9 @@ public struct StudioActions: Sendable {
     public init(
         upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)? = nil,
         deleteSource: (@MainActor @Sendable (String) -> Void)? = nil,
-        upsertPool: (@MainActor @Sendable (Config.Pool) -> String?)? = nil,
-        deletePool: (@MainActor @Sendable (String) -> Void)? = nil,
+        deleteBudget: (@MainActor @Sendable (String) -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
-        replacePools: (@MainActor @Sendable ([Config.Pool]) -> String?)? = nil,
+        replaceBudgets: (@MainActor @Sendable ([Config.Budget]) -> String?)? = nil,
         reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,
         reorderAccounts: (@MainActor @Sendable ([String]) -> Void)? = nil,
         addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)? = nil,
@@ -41,10 +41,9 @@ public struct StudioActions: Sendable {
     ) {
         self.upsertSource = upsertSource
         self.deleteSource = deleteSource
-        self.upsertPool = upsertPool
-        self.deletePool = deletePool
+        self.deleteBudget = deleteBudget
         self.renamePool = renamePool
-        self.replacePools = replacePools
+        self.replaceBudgets = replaceBudgets
         self.reorderPools = reorderPools
         self.reorderAccounts = reorderAccounts
         self.addCreditTopUp = addCreditTopUp

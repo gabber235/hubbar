@@ -36,11 +36,11 @@ public enum Sample {
         AccountID(rawValue: "d"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 0, resetsAt: nil)],
     ]
     // Claude accounts pooled with an overflow; Codex accounts in pools of their own, one still learning.
-    public static let poolConfig = [
-        Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
-        Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
+    public static let budgets = [
+        Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .budget("claude-spare")]),
+        Config.Budget(id: "claude-spare", name: "Claude spare", steps: [.accounts(["a"])]),
     ]
-    public static let pools = Pool.resolve(poolConfig, accounts: accounts)
+    public static let pools = Pool.resolve(budgets: budgets, accounts: accounts)
     public static let today = calendar.startOfDay(for: now)
     public static let week = [9.0, 14, 13, 4, 3, 12].enumerated().map { DayOutlook(start: today.addingTimeInterval(Double($0.offset) * 86_400), usualPercent: $0.element) }
     public static let outlooks = [

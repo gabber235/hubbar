@@ -27,9 +27,12 @@ struct BudgetTests {
     /// settings did, with the same ids, members and overflow.
     @Test func convertedBudgetsResolveToTheSamePools() {
         let accounts = [account("a"), account("b"), account("c", provider: .codex)]
-        let before = Pool.resolve(oldPools, accounts: accounts)
         let after = Pool.resolve(budgets: Config.Budget.migrate(oldPools), accounts: accounts)
-        #expect(after == before)
+        #expect(after == [
+            Pool(id: "claude", name: "Claude", accounts: [AccountID(rawValue: "b")], overflow: "claude-spare"),
+            Pool(id: "claude-spare", name: "Claude spare", accounts: [AccountID(rawValue: "a")]),
+            Pool(id: "c", name: "c", accounts: [AccountID(rawValue: "c")]),
+        ])
     }
 
     @Test func stepsAfterTheFirstChainInOrderEndingInCredits() throws {
