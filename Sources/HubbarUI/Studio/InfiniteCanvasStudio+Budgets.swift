@@ -55,10 +55,13 @@ extension InfiniteCanvasStudio {
         return nil
     }
 
-    /// Saves an edit of the budgets as an undo step of its own. A budget that goes closes its card.
-    func editBudgets(_ next: [Config.Budget]) {
+    /// Saves an edit of the budgets, made on them as they are now, as an undo step of its own.
+    /// Blocks about steps the edit renumbers follow them in the same step. A budget that goes
+    /// closes its card.
+    func editBudgets(_ change: ([Config.Budget]) -> [Config.Budget]) {
         let current = document
-        guard editor.applyAlone(.success(StudioDocument(budgets: next, layout: current.layout)), over: current, write: write) != nil else { return }
+        let next = change(current.budgets)
+        guard editor.applyAlone(.success(current.with(budgets: next)), over: current, write: write) != nil else { return }
         if case let .pool(id) = selection, current.budgets.budget(id) != nil, next.budget(id) == nil { selection = nil }
     }
 }

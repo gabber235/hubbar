@@ -109,9 +109,7 @@ struct StudioInspector: View {
         case let .pool(id):
             // A budget opens in place on its card; only a lone account's pool edits here.
             if budgets.budget(id) == nil, let pool = content.pools.first(where: { $0.id == id }) {
-                PoolInspectorView(pool: pool, content: content, budgets: budgets, layout: layout, actions: actions) {
-                    selection = nil
-                }
+                PoolInspectorView(pool: pool, content: content, budgets: budgets, actions: actions)
                 .id(id)
             } else {
                 paletteView
@@ -600,21 +598,18 @@ private struct SourceInspectorView: View {
 
 // MARK: Pool Inspector
 
+/// A lone account's pool: hubbar made it because the account is in no budget. Naming it saves it
+/// as a budget of that one account, which then opens in place on its card.
 private struct PoolInspectorView: View {
     let pool: Pool
     let content: MenuContent
     let budgets: [Config.Budget]
-    let layout: HubbarCore.Layout
     let actions: StudioActions
-    let onDeleted: () -> Void
 
     /// Why the last save did not happen.
     @State private var problem: String?
     @State private var name = ""
     @State private var short = ""
-    @State private var overflow = ""
-    @State private var selectedAccounts: Set<String> = []
-    @State private var localLogs = false
 
     var body: some View {
         ScrollView {
@@ -622,33 +617,9 @@ private struct PoolInspectorView: View {
                 Text("Pool").font(.title3.weight(.semibold))
                 TextField("Name", text: $name).textFieldStyle(.roundedBorder)
                 TextField("Short name (menu bar)", text: $short).textFieldStyle(.roundedBorder)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Overflow into").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Overflow into", selection: $overflow) {
-                        Text("None").tag("")
-                        ForEach(content.pools.filter { $0.id != pool.id }) { other in
-                            Text(other.name).tag(other.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                Toggle("Include local Claude Code / Codex logs", isOn: $localLogs)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Member Accounts").font(.subheadline.weight(.semibold))
-                    ForEach(content.accounts) { account in
-                        Toggle(account.label, isOn: Binding(
-                            get: { selectedAccounts.contains(account.id.rawValue) },
-                            set: { on in
-                                if on { selectedAccounts.insert(account.id.rawValue) }
-                                else { selectedAccounts.remove(account.id.rawValue) }
-                            }
-                        ))
-                    }
-                }
+                Text("Naming this account's pool makes it a budget you can add steps to.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 Button("Save Pool") { problem = save() }
                     .buttonStyle(.borderedProminent)
@@ -667,57 +638,19 @@ private struct PoolInspectorView: View {
                         onReset: { reorderPools([]) }
                     )
                 }
-
-                Divider()
-                Button(role: .destructive) {
-                    actions.deleteBudget?(pool.id)
-                    onDeleted()
-                } label: {
-                    Label("Remove Pool", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .foregroundStyle(Palette.out)
-                        .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
             }
             .padding(18)
         }
         .onAppear {
             name = pool.name
             short = pool.short
-            overflow = pool.overflow ?? ""
-            selectedAccounts = Set(pool.accounts.map(\.rawValue))
-            localLogs = pool.localLogs
         }
     }
 
-    /// Saves the panel into the pool's budget; the overflow follows the same rules as its wire.
-    /// Returns why it could not, or nil.
+    /// Saves the names as a budget of this one account. Returns why it could not, or nil.
     private func save() -> String? {
-        let saved = Config.Budget.saving(
-            pool,
-            name: name.isEmpty ? pool.name : name,
-            short: short.isEmpty ? nil : short,
-            accounts: Array(selectedAccounts).sorted(),
-            localLogs: localLogs,
-            in: budgets
-        )
-        var document = StudioDocument(budgets: saved, layout: layout)
-        if overflow != (pool.overflow ?? "") {
-            let world = StudioWorld(sources: content.sources, accounts: content.accounts)
-            let change: Result<StudioDocument, StudioRefusal>
-            if overflow.isEmpty, let current = pool.overflow {
-                change = StudioLinks.disconnect(StudioLink(from: .pool(pool.id), to: .pool(current), kind: .overflow), in: document, world: world)
-            } else {
-                change = StudioLinks.connect(.pool(pool.id), to: .pool(overflow), in: document, world: world)
-            }
-            switch change {
-            case let .success(next): document = next
-            case let .failure(refusal): return refusal.message
-            }
-        }
-        return actions.replaceBudgets?(document.budgets)
+        let saved = Config.Budget.saving(pool, name: name.isEmpty ? pool.name : name, short: short.isEmpty ? nil : String(short.prefix(3)), in: budgets)
+        return actions.replaceBudgets?(saved)
     }
 }
 

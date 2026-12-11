@@ -19,7 +19,6 @@ struct SettingsView: View {
                 actions: StudioActions(
                     upsertSource: { source, secrets in model.upsertSource(source, secrets: secrets) },
                     deleteSource: { id in model.deleteSource(id) },
-                    deleteBudget: { id in model.deleteBudget(id) },
                     renamePool: { pool, name, short in model.rename(pool, name: name, short: short) },
                     replaceBudgets: { budgets in model.replaceBudgets(budgets) },
                     reorderPools: { ids in model.reorderPools(ids) },

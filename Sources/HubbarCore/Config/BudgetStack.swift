@@ -60,7 +60,8 @@ public extension [Config.Budget] {
     }
 
     /// The budget with a new step of these accounts, before a last credits or budget step. The
-    /// accounts leave any other budget's steps, since an account counts in one place only.
+    /// accounts leave any other budget's steps, since an account counts in one place only; a step
+    /// they leave empty goes, and so does a budget left with nothing of its own.
     func addingAccounts(_ accounts: [String], to id: String) -> [Config.Budget] {
         guard !accounts.isEmpty, budget(id) != nil else { return self }
         let moved = map { budget in
@@ -72,10 +73,38 @@ public extension [Config.Budget] {
             }
             return budget
         }
-        return moved.editing(id) { steps in
+        return moved.droppingStepsEmptied(since: self).editing(id) { steps in
             let at = steps.firstIndex { !$0.isAccounts } ?? steps.endIndex
             steps.insert(.accounts(accounts), at: at)
         }
+    }
+
+    /// The budget whose steps hold `account`, if any.
+    func owner(ofAccount account: String) -> Config.Budget? {
+        first { $0.accountIDs.contains(account) }
+    }
+
+    /// These budgets without the accounts steps an edit emptied, compared with the budgets
+    /// `before` it, step by step. A budget left with no accounts or credits goes, with the steps
+    /// of others that handed over to it, as `Config.Budget.removing` does. Steps that were empty
+    /// already stay, so an old config with an empty pool can still be edited.
+    func droppingStepsEmptied(since before: [Config.Budget]) -> [Config.Budget] {
+        var gone: [String] = []
+        var result: [Config.Budget] = []
+        for budget in self {
+            let old = before.budget(budget.id)
+            var budget = budget
+            budget.steps = budget.steps.enumerated().filter { index, step in
+                guard step == .accounts([]), let old, old.steps.indices.contains(index) else { return true }
+                return old.steps[index] == .accounts([])
+            }.map(\.element)
+            if budget.steps.contains(where: \.holdsRoom) || old?.steps.contains(where: \.holdsRoom) == false {
+                result.append(budget)
+            } else {
+                gone.append(budget.id)
+            }
+        }
+        return gone.reduce(result) { list, id in list.deletingBudget(id) }
     }
 
     /// The budget ending in this credits source, when nothing ends it yet.
@@ -134,7 +163,8 @@ public extension [Config.Budget] {
         }
     }
 
-    /// The budget with its name and short name set; an empty short name means none.
+    /// The budget with its name and short name set; an empty name keeps the old one, an empty
+    /// short name means none, and a short name keeps its first three letters.
     func renaming(_ id: String, name: String, short: String?) -> [Config.Budget] {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let short = short?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,7 +172,7 @@ public extension [Config.Budget] {
             guard budget.id == id else { return budget }
             var budget = budget
             if !name.isEmpty { budget.name = name }
-            budget.short = short?.isEmpty == false ? short : nil
+            budget.short = short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) }
             return budget
         }
     }
@@ -193,5 +223,68 @@ public extension Config.Budget.Step {
 
     var isAccounts: Bool {
         if case .accounts = self { true } else { false }
+    }
+}
+
+/// Which pool each budget step played out as before an edit, and which it plays out as after: a
+/// step keeps following its accounts or credits when the steps around it move, merge or split.
+/// A step that went falls back to its budget's first step.
+public enum StepRenumbering {
+    /// Old step pool id to new, only for ids that change, for budgets in both lists.
+    public static func map(from before: [Config.Budget], to after: [Config.Budget]) -> [String: String] {
+        var result: [String: String] = [:]
+        for old in before {
+            guard let new = after.budget(old.id) else { continue }
+            for (index, step) in old.steps.enumerated() where step.holdsRoom {
+                let id = Pool.stepID(budget: old.id, index: index)
+                let target = new.steps.firstIndex(of: step)
+                    ?? new.steps.firstIndex { !Set($0.accountIDs).isDisjoint(with: step.accountIDs) }
+                    ?? 0
+                let moved = Pool.stepID(budget: new.id, index: target)
+                if moved != id { result[id] = moved }
+            }
+        }
+        return result
+    }
+}
+
+public extension Layout {
+    /// The layout with blocks about a pool following that pool to its new id.
+    func remappingPools(_ map: [String: String]) -> Layout {
+        guard !map.isEmpty else { return self }
+        func remap(_ blocks: [Block]) -> [Block] {
+            blocks.map { block in
+                var block = block
+                if case let .pool(id) = block.subject, let moved = map[id] { block.subject = .pool(moved) }
+                return block
+            }
+        }
+        var layout = self
+        for index in layout.items.indices {
+            layout.items[index].menuBar = remap(layout.items[index].menuBar)
+            for column in layout.items[index].columns.indices {
+                layout.items[index].columns[column].blocks = remap(layout.items[index].columns[column].blocks)
+            }
+        }
+        for index in layout.hoverPanels.indices {
+            layout.hoverPanels[index].blocks = remap(layout.hoverPanels[index].blocks)
+        }
+        return layout
+    }
+}
+
+public extension StudioDocument {
+    /// The document with these budgets, and the layout's blocks following the steps they renumber,
+    /// so both change together as one undo step.
+    func with(budgets next: [Config.Budget]) -> StudioDocument {
+        StudioDocument(budgets: next, layout: layout.remappingPools(StepRenumbering.map(from: budgets, to: next)))
+    }
+}
+
+public extension [String] {
+    /// Pool ids following the steps they renumber; two that land on one pool keep the first.
+    func remappingPools(_ map: [String: String]) -> [String] {
+        var seen: Set<String> = []
+        return self.map { map[$0] ?? $0 }.filter { seen.insert($0).inserted }
     }
 }
