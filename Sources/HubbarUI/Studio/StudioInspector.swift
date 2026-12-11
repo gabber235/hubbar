@@ -107,7 +107,8 @@ struct StudioInspector: View {
             }
 
         case let .pool(id):
-            if let pool = content.pools.first(where: { $0.id == id }) {
+            // A budget opens in place on its card; only a lone account's pool edits here.
+            if budgets.budget(id) == nil, let pool = content.pools.first(where: { $0.id == id }) {
                 PoolInspectorView(pool: pool, content: content, budgets: budgets, layout: layout, actions: actions) {
                     selection = nil
                 }

@@ -294,10 +294,10 @@ MainActor.assumeIsolated {
             var studioLayout = live.layout
             _ = studioLayout.addColumn(to: "main", title: "Providers", width: 320)
             let studioWorld = StudioWorld(sources: studioContent.sources, accounts: studioContent.accounts, inUsePoolID: studioContent.pool(.inUse)?.id)
-            let studioWires = StudioLinks.links(in: StudioDocument(budgets: Sample.budgets, layout: studioLayout), world: studioWorld)
+            let studioWires = StudioCanvas.links(in: StudioDocument(budgets: Sample.budgets, layout: studioLayout), world: studioWorld)
             studioLayout.canvas.positions = StudioGraph.arrangedPositions(
                 sources: studioContent.sources,
-                pools: studioContent.pools,
+                pools: StudioCanvas.cardPools(studioContent.pools, budgets: Sample.budgets),
                 items: studioLayout.items,
                 hoverPanels: studioLayout.hoverPanels,
                 links: studioWires

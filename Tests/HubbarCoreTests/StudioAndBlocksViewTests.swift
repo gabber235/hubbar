@@ -129,6 +129,26 @@ struct StudioAndBlocksViewTests {
             )
             #expect(size.width > 0 && size.height > 0)
         }
+
+        // A budget card closed and opened in place, with accounts used together, credits that
+        // run out, and a hand over to another budget.
+        let stacks = [
+            Config.Budget(id: "claude", name: "Claude", short: "CL", steps: [.accounts(["a", "antigravity:gemini-models"]), .credits("openrouter")], localLogs: true),
+            Config.Budget(id: "empty", name: "Empty", steps: [.accounts([]), .budget("claude")]),
+        ]
+        var stacked = content.with(layout)
+        stacked.pools = Pool.resolve(budgets: stacks, accounts: content.accounts)
+        stacked.outlooks = [
+            "claude": PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: now.addingTimeInterval(86_400 * 2), spareAtReset: [:]),
+            "claude/2": PoolOutlook(pool: "claude/2", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 30]),
+        ]
+        for selection: StudioSelection? in [nil, .pool("claude"), .pool("empty")] {
+            let size = render(
+                InfiniteCanvasStudio(layout: .constant(layout), content: stacked, configuredBudgets: stacks, selection: selection),
+                size: CGSize(width: 1100, height: 760)
+            )
+            #expect(size.width > 0 && size.height > 0)
+        }
     }
 
     @Test func menusLinkTheMachinesAndCreditProvidersTheyShow() {

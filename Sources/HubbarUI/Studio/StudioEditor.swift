@@ -66,6 +66,16 @@ final class StudioEditor {
         }
     }
 
+    /// Applies a finished edit or a single action as an undo step of its own, so it never joins a
+    /// change made a moment before or after it. A refused or empty edit marks nothing.
+    @discardableResult
+    func applyAlone(_ result: Result<StudioDocument, StudioRefusal>, over current: StudioDocument, write: StudioWrite) -> StudioDocument? {
+        if case let .success(next) = result, next != current { nextIsSeparate = true }
+        let applied = apply(result, over: current, write: write)
+        if applied == nil { nextIsSeparate = false }
+        return applied
+    }
+
     /// Steps back one change. History only moves once the step has been put back.
     func undo(from current: StudioDocument, write: StudioWrite) -> Bool {
         var trial = history
@@ -97,12 +107,18 @@ final class StudioEditor {
     }
 }
 
-/// Which history step a key press asks for: Command Z undoes, Shift Command Z redoes.
+/// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, and Escape
+/// closes what is open.
 enum StudioUndoKey: Equatable {
-    case undo, redo
+    case undo, redo, close
 
     init?(_ event: NSEvent) {
-        guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
+        guard event.type == .keyDown else { return nil }
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            self = .close
+            return
+        }
+        guard event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
         switch event.modifierFlags.intersection(.deviceIndependentFlagsMask) {
         case .command: self = .undo
         case [.command, .shift]: self = .redo

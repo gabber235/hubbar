@@ -58,6 +58,29 @@ struct StudioEditorTests {
         #expect(editor.notice == nil)
     }
 
+    /// An edit the open budget card makes (a rename, a step moved) is an undo step of its own, even
+    /// right after another change; a refused one marks nothing, so the next change still joins.
+    @Test func aBudgetCardEditIsAnUndoStepOfItsOwn() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        edit(editor, target, to: withPool, at: 0)
+        var renamed = target.document
+        renamed.budgets[0].name = "Renamed"
+        editor.applyAlone(.success(renamed), over: target.document, write: target.write)
+        editor.changed(from: withPool, to: target.document, at: Date(timeIntervalSince1970: 0.1))
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == withPool)
+
+        let before = target.document
+        edit(editor, target, to: start, at: 0.2)
+        target.refusal = "No."
+        #expect(editor.applyAlone(.success(withPool), over: target.document, write: target.write) == nil)
+        target.refusal = nil
+        edit(editor, target, to: renamed, at: 0.3)
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == before)
+    }
+
     @Test func aRefusedWireShowsWhyAndChangesNothing() {
         let target = Target(start)
         let editor = StudioEditor()
@@ -158,12 +181,13 @@ struct StudioEditorTests {
         #expect(editor.document(shown: start) == start)
     }
 
+    /// Command Z undoes, Shift Command Z redoes, and Escape alone closes what is open.
     @Test func commandZUndoesAndShiftCommandZRedoes() throws {
-        func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+        func key(_ characters: String, _ flags: NSEvent.ModifierFlags, code: UInt16 = 6) throws -> NSEvent {
             try #require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
                 context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                isARepeat: false, keyCode: 6
+                isARepeat: false, keyCode: code
             ))
         }
         #expect(StudioUndoKey(try key("z", .command)) == .undo)
@@ -171,5 +195,7 @@ struct StudioEditorTests {
         #expect(StudioUndoKey(try key("z", [])) == nil)
         #expect(StudioUndoKey(try key("z", [.command, .option])) == nil)
         #expect(StudioUndoKey(try key("x", .command)) == nil)
+        #expect(StudioUndoKey(try key("\u{1b}", [], code: 53)) == .close)
+        #expect(StudioUndoKey(try key("\u{1b}", .command, code: 53)) == nil)
     }
 }
