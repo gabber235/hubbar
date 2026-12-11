@@ -12,6 +12,8 @@ public struct Outlook: Sendable {
     public var accounts: [Account]
     public var quotas: [AccountID: [QuotaWindow]]
     public var settings: [String: Config.AccountSettings]
+    /// Remaining dollars per credits source, for budgets that end in credits.
+    public var credits: [String: Double] = [:]
     public var calendar: Calendar
     /// How many futures to simulate; more gives smoother medians at a linear cost.
     public var paths = 400
@@ -43,9 +45,9 @@ public struct Outlook: Sendable {
         let overflowTargets = Set(pools.compactMap(\.overflow))
         for root in pools where !overflowTargets.contains(root.id) || isInLoop(root) {
             let chain = Pool.chain(from: root, in: pools).filter { outlooks[$0.id] == nil }
-            let eventMembers = chain.map { pool in (pool: pool.id, accounts: pool.accounts.compactMap { eventBudgets[$0] }) }
+            let eventMembers = chain.map { pool in (pool: pool.id, accounts: pool.accounts.compactMap { eventBudgets[$0] } + creditsBudget(pool)) }
 
-            if let hubStart, let lead = eventMembers.first?.accounts.first {
+            if let hubStart, let lead = eventMembers.first?.accounts.first, lead.resets {
                 let withLocalLogs = chain.contains(where: \.localLogs)
                 let belongs = self.belongs(to: Set(chain.flatMap(\.accounts)), localLogs: withLocalLogs)
                 let demand = hourly.filter { belongs($0.account, $0.provider) }.reduce(into: [Date: Double]()) { $0[$1.hour, default: 0] += $1.dollars }
@@ -55,12 +57,12 @@ public struct Outlook: Sendable {
 
                 let windowStart = lead.resetsAt.addingTimeInterval(-Double(lead.windowSeconds))
                 let spentSoFar = demand.filter { $0.key >= windowStart && $0.key < now }.values.reduce(0, +)
-                let horizon = min(eventMembers.flatMap(\.accounts).map(\.resetsAt).max()!, now.addingTimeInterval(Self.maxHorizon))
+                let horizon = min(eventMembers.flatMap(\.accounts).filter(\.resets).map(\.resetsAt).max()!, now.addingTimeInterval(Self.maxHorizon))
                 let futures = days.paths(from: now, to: horizon, count: paths, windowStart: windowStart, spentSoFar: spentSoFar)
                 let today = calendar.startOfDay(for: now)
                 for (index, var outlook) in PoolSimulation.run(chain: eventMembers, demand: futures, calendar: calendar).enumerated() where !outlook.spareAtReset.isEmpty {
                     let budgets = eventMembers[index].accounts
-                    let lastReset = budgets.map(\.resetsAt).max()!
+                    let lastReset = budgets.filter(\.resets).map(\.resetsAt).max() ?? horizon
                     outlook.days = outlook.days.filter { $0.start < lastReset }
                     let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
                     let spentToday = try budgets.reduce(0) { $0 + (try store.dollars(account: $1.id, from: today, to: now)) }
@@ -241,6 +243,13 @@ public struct Outlook: Sendable {
         return stats
     }
 
+    /// A credits step's balance as the simulation sees it: dollars that never reset, where a
+    /// percent is a hundredth of the balance. Credits only count where use is known in dollars.
+    private func creditsBudget(_ pool: Pool) -> [AccountBudget] {
+        guard let source = pool.credits, let balance = credits[source], balance > 0 else { return [] }
+        return [AccountBudget(id: Pool.creditsAccount(source), usedPercent: 0, resetsAt: .distantFuture, windowSeconds: 0, dollarsPerPercent: balance / 100)]
+    }
+
     /// Whether an hour's or a request's use counts toward a set of accounts: it was served by one
     /// of them, or it comes from the local logs (which know no account) on one of their providers.
     private func belongs(to members: Set<AccountID>, localLogs: Bool) -> (AccountID?, Provider) -> Bool {
@@ -321,4 +330,9 @@ public struct Outlook: Sendable {
         }
         return budgets
     }
+}
+
+extension AccountBudget {
+    /// Whether the room comes back at a reset; credits never do.
+    var resets: Bool { resetsAt != .distantFuture }
 }

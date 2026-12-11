@@ -13,14 +13,47 @@ public struct Pool: Hashable, Sendable, Identifiable {
     /// Whether this machine's Claude Code and Codex logs belong to this pool's demand. They fill in
     /// the history from before Usage Keeper, and know no account, so a person says whose they are.
     public var localLogs: Bool
+    /// The credits source this pool pays from, for the credits step of a budget.
+    public var credits: String?
 
-    public init(id: String, name: String, short: String? = nil, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false) {
+    public init(id: String, name: String, short: String? = nil, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false, credits: String? = nil) {
         self.id = id
         self.name = name
         self.short = short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) } ?? Pool.initials(name)
         self.accounts = accounts
         self.overflow = overflow
         self.localLogs = localLogs
+        self.credits = credits
+    }
+
+    /// The id a credits balance goes by in the simulation, next to the accounts.
+    public static func creditsAccount(_ sourceID: String) -> AccountID {
+        AccountID(rawValue: "credits:\(sourceID)")
+    }
+
+    /// The pools budgets play out as: one per step, each handing over to the next. The first step
+    /// keeps the budget's id, so menus that named a pool still find it; later steps are
+    /// `<budget>/<n>`. A budget as the last step hands over to that budget's first step.
+    public static func resolve(budgets: [Config.Budget], accounts: [Account], order: [String]? = nil) -> [Pool] {
+        var steps: [(pool: Config.Pool, credits: String?)] = []
+        for budget in budgets {
+            var produced: [Int] = []
+            for (index, step) in budget.steps.enumerated() {
+                let id = index == 0 ? budget.id : "\(budget.id)/\(index + 1)"
+                switch step {
+                case let .accounts(members):
+                    steps.append((Config.Pool(id: id, name: budget.name, short: budget.short, accounts: members, localLogs: budget.localLogs), nil))
+                case let .credits(source):
+                    steps.append((Config.Pool(id: id, name: budget.name, short: budget.short, accounts: [], localLogs: budget.localLogs), source))
+                case let .budget(next):
+                    if let last = produced.last { steps[last].pool.overflow = next }
+                    continue
+                }
+                if let last = produced.last { steps[last].pool.overflow = id }
+                produced.append(steps.count - 1)
+            }
+        }
+        return resolve(steps, accounts: accounts, order: order)
     }
 
     /// The configured pools, plus a pool of its own for every account no pool names, so a new
@@ -29,11 +62,15 @@ public struct Pool: Hashable, Sendable, Identifiable {
     /// When `order` is provided, listed pool ids come first in that exact order, followed by any
     /// remaining pools in their natural order.
     public static func resolve(_ configured: [Config.Pool], accounts: [Account], order: [String]? = nil) -> [Pool] {
+        resolve(configured.map { ($0, nil) }, accounts: accounts, order: order)
+    }
+
+    private static func resolve(_ configured: [(pool: Config.Pool, credits: String?)], accounts: [Account], order: [String]?) -> [Pool] {
         let known = Set(accounts.map(\.id))
         var claimed: Set<AccountID> = []
-        var pools: [Pool] = configured.map { pool in
+        var pools: [Pool] = configured.map { pool, credits in
             let members = pool.accounts.map(AccountID.init(rawValue:)).filter { known.contains($0) && claimed.insert($0).inserted }
-            return Pool(id: pool.id, name: pool.name, short: pool.short, accounts: members, overflow: pool.overflow, localLogs: pool.localLogs ?? false)
+            return Pool(id: pool.id, name: pool.name, short: pool.short, accounts: members, overflow: pool.overflow, localLogs: pool.localLogs ?? false, credits: credits)
         }
         for account in accounts where !claimed.contains(account.id) {
             pools.append(Pool(id: account.id.rawValue, name: account.shortName, accounts: [account.id]))

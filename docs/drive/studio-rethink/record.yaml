@@ -1,0 +1,101 @@
+goal: "think bigger and think much nicer": rethink how the studio looks and works, including pools and overflow, so it is easy to discover, stays organized, and does not become one big spaghetti
+
+pieces:
+  - id: model
+    status: building
+    tries:
+      - id: budget-stacks
+        what: one concept, a budget, holds accounts, credits or other budgets, used together or in order; overflow is just order
+        state: picked
+        why: user picked Budgets
+        taught: PoolSimulation needs no change; credits work as a never-resetting step whose 100% is the balance. Outlook.compute needs edits (horizon and last reset must skip credits; credits-only budgets need their own window; no history for credits). Steps need their own names, and a member should be able to hold a group of accounts so migrated pools do not need a hidden '/own' budget.
+        evidence: [throwaway prototype, 3 tests passed, deleted after; PoolSimulation.swift:66]
+      - id: dataflow
+        what: signals from sources run through small operator nodes (group, then, filter, alert) into views
+        state: dropped
+        why: not picked; many more boxes and wires
+      - id: keep-pools
+        what: keep pools, make overflow a field on the pool, polish only
+        state: dropped
+        why: not picked; keeps the legacy split
+  - id: organization
+    status: figuring-out
+    open: free placement that still stays organized and readable
+    tries:
+      - id: fixed-lanes
+        what: four fixed lanes left to right
+        taught: tidy but too rigid; the user likes some free placement
+        state: dropped
+        why: user wants free placement that stays organized
+        evidence: [scratchpad mockups/1-overview.png]
+      - id: areas-notes-focus
+        what: free placement inside named areas, notes, links shown for the selection only, saved views
+        state: trying
+  - id: editing
+    status: figuring-out
+    open: what replaces the sidebar inspector
+    tries:
+      - id: slimmer-sidebar
+        what: sidebar that only edits the selection
+        taught: better, still not liked
+        state: dropped
+        why: user dislikes the sidebar inspector
+      - id: inline-card
+        what: the selected box opens in place into its editor
+        state: picked
+        why: user picked Opens in place
+        evidence: [scratchpad mockups/4-bigger.png]
+      - id: peek
+        what: a floating panel next to the selected box
+        state: dropped
+        why: not picked
+  - id: discovery
+    status: figuring-out
+    open: how people learn what things do and get what they want quickly
+    tries:
+      - id: templates-explain
+        what: starter setups on an empty canvas, plain explanations on hover, an Add menu that explains each concept
+        state: trying
+
+decided:
+  - id: direction
+    what: screens 4, 5 and 6 set the direction; plan the build
+  - id: order
+    what: redesign, then disk; errors and disk land in the new design after
+  - id: budgets
+    what: Budgets replace pools and overflow
+  - id: open-in-place
+    what: editing opens in place instead of a sidebar
+  - id: redesign
+    what: premium studio redesign, like Linear or Superhuman, mockups first
+  - id: not-just-ui
+    what: "The experience is not just UI": discovering how things work, getting what I want easily, keeping things organized, remembering placement
+
+open: []
+slices:
+  - id: budgets-core
+    tests: [BudgetTests, BudgetCreditsOutlookTests]
+    status: done
+  - id: budgets-in-app
+    tests: [blocks that showed a pool show the converted budget, outlook says what running out costs]
+    status: todo
+  - id: canvas-areas-notes
+    tests: [areas and notes save and load, moving an area moves what is inside, links show for the selection only, saved views restore camera]
+    status: todo
+  - id: open-in-place
+    tests: [selecting a box opens its editor in place, sidebar inspector removed, film edits a budget stack]
+    status: todo
+  - id: menu-editor
+    tests: [ghost column adds a column, column menu removes one, block library inserts at the plus line, film]
+    status: todo
+  - id: add-and-command
+    tests: [one Add menu creates each kind, command palette finds and runs actions, live menu bar opens an item]
+    status: todo
+  - id: first-run
+    tests: [empty studio shows starting points, each starting point builds its boxes]
+    status: todo
+  - id: alerts
+    tests: [budget runs out before reset notifies once, machine threshold notifies]
+    status: todo
+
+next: build budgets-in-app (AppModel saves budgets, credits balances reach the outlook, studio wires edit budgets)

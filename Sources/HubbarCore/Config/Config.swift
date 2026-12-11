@@ -6,8 +6,12 @@ public struct Config: Codable, Equatable, Sendable {
     public var hub: Service?
     /// CPA Usage Keeper, where the usage history comes from.
     public var usageKeeper: Service?
-    /// Groups of accounts that act as one budget. Accounts in none get a pool of their own.
+    /// Groups of accounts that act as one, from before budgets. Read for files that still have
+    /// them; never written once `budgets` is set.
     public var pools: [Pool]?
+    /// Accounts, credits and other budgets that act as one, used in order. Accounts in none get a
+    /// pool of their own.
+    public var budgets: [Budget]?
     /// Settings per account, keyed by the hub's account id (`auth_index`).
     public var accounts: [String: AccountSettings]?
     /// Configured telemetry & usage sources (CLIProxy hubs, Antigravity CLI, machines, cloud credits).
@@ -22,6 +26,7 @@ public struct Config: Codable, Equatable, Sendable {
         hub: Service? = nil,
         usageKeeper: Service? = nil,
         pools: [Pool]? = nil,
+        budgets: [Budget]? = nil,
         accounts: [String: AccountSettings]? = nil,
         sources: [SourceConfig]? = nil,
         poolOrder: [String]? = nil,
@@ -30,10 +35,28 @@ public struct Config: Codable, Equatable, Sendable {
         self.hub = hub
         self.usageKeeper = usageKeeper
         self.pools = pools
+        self.budgets = budgets
         self.accounts = accounts
         self.sources = sources
         self.poolOrder = poolOrder
         self.accountOrder = accountOrder
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hub, usageKeeper, pools, budgets, accounts, sources, poolOrder, accountOrder
+    }
+
+    /// Writes everything but the old pools once budgets stand in for them.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(hub, forKey: .hub)
+        try container.encodeIfPresent(usageKeeper, forKey: .usageKeeper)
+        try container.encodeIfPresent(budgets == nil ? pools : nil, forKey: .pools)
+        try container.encodeIfPresent(budgets, forKey: .budgets)
+        try container.encodeIfPresent(accounts, forKey: .accounts)
+        try container.encodeIfPresent(sources, forKey: .sources)
+        try container.encodeIfPresent(poolOrder, forKey: .poolOrder)
+        try container.encodeIfPresent(accountOrder, forKey: .accountOrder)
     }
 
     /// All configured sources, synthesizing the legacy `hub` / `usageKeeper` pair when `sources`

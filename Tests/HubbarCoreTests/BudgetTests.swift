@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+@testable import HubbarCore
+
+/// Budgets: one idea for "accounts that act as one" and "what takes over when it runs out". A
+/// budget is a list of steps used in order; a step is a group of accounts used together, a credits
+/// balance, or another budget.
+struct BudgetTests {
+    private func account(_ id: String, provider: Provider = .claude) -> Account {
+        Account(id: AccountID(rawValue: id), provider: provider, label: "\(id)@example.com", status: .active, requestsServed: 0, recentRequests: [])
+    }
+
+    private let oldPools = [
+        Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
+        Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
+    ]
+
+    @Test func savedPoolsBecomeBudgets() {
+        let budgets = Config.Budget.migrate(oldPools)
+        #expect(budgets == [
+            Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .budget("claude-spare")]),
+            Config.Budget(id: "claude-spare", name: "Claude spare", steps: [.accounts(["a"])]),
+        ])
+    }
+
+    /// Everything shown today keeps working: converted budgets resolve to the very pools the old
+    /// settings did, with the same ids, members and overflow.
+    @Test func convertedBudgetsResolveToTheSamePools() {
+        let accounts = [account("a"), account("b"), account("c", provider: .codex)]
+        let before = Pool.resolve(oldPools, accounts: accounts)
+        let after = Pool.resolve(budgets: Config.Budget.migrate(oldPools), accounts: accounts)
+        #expect(after == before)
+    }
+
+    @Test func stepsAfterTheFirstChainInOrderEndingInCredits() throws {
+        let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"]), .credits("openrouter")])
+        let pools = Pool.resolve(budgets: [budget], accounts: [account("a"), account("b")])
+        #expect(pools.map(\.id) == ["claude", "claude/2", "claude/3"])
+        #expect(pools.map(\.overflow) == ["claude/2", "claude/3", nil])
+        #expect(pools[0].accounts == [AccountID(rawValue: "b")])
+        let credits = try #require(pools.last)
+        #expect(credits.accounts.isEmpty)
+        #expect(credits.credits == "openrouter")
+        #expect(credits.name == "Claude")
+    }
+
+    /// A budget can only hand over to another budget, or to credits, as its last step: a shared
+    /// budget has one way to go on once it runs out, so nothing can follow it.
+    @Test func budgetsThatCannotWorkSayWhy() {
+        let spare = Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["a"])])
+        func problem(_ steps: [Config.Budget.Step], _ others: [Config.Budget] = [spare]) -> String? {
+            Config.Budget.problem(in: [Config.Budget(id: "main", name: "Main", steps: steps)] + others)
+        }
+        #expect(problem([.accounts(["b"]), .budget("spare")]) == nil)
+        #expect(problem([.accounts(["b"]), .credits("or")]) == nil)
+        #expect(problem([.budget("spare"), .accounts(["b"])])?.contains("last") == true)
+        #expect(problem([.credits("or"), .accounts(["b"])])?.contains("last") == true)
+        #expect(problem([.accounts(["b"]), .budget("gone")])?.contains("no longer exists") == true)
+        let loop = Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["a"]), .budget("main")])
+        #expect(problem([.accounts(["b"]), .budget("spare")], [loop])?.contains("circle") == true)
+    }
+
+    @Test func configReadsSavedPoolsAndWritesBudgets() throws {
+        let saved = #"{"pools":[{"id":"claude","name":"Claude","accounts":["b"],"overflow":"claude-spare"},{"id":"claude-spare","name":"Claude spare","accounts":["a"]}]}"#
+        var config = try JSONDecoder().decode(Config.self, from: Data(saved.utf8))
+        #expect(config.resolvedBudgets == Config.Budget.migrate(oldPools))
+
+        config.budgets = config.resolvedBudgets
+        let written = try #require(String(data: JSONEncoder().encode(config), encoding: .utf8))
+        #expect(written.contains("\"budgets\""))
+        #expect(!written.contains("\"pools\""))
+        let reread = try JSONDecoder().decode(Config.self, from: Data(written.utf8))
+        #expect(reread.resolvedBudgets == config.resolvedBudgets)
+    }
+}
+
+/// Credits as the last step of a budget: what the quota cannot serve before its reset is paid
+/// from the balance, and the forecast says how much.
+struct BudgetCreditsOutlookTests {
+    let store = try! HistoryStore(file: nil)
+    let a = AccountID(rawValue: "a")
+    let now = date("2026-11-16T00:00:00Z")
+    let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    /// Account a spends 20 dollars at 10:00 and at 14:00 every day from 2 Nov. Its window began
+    /// 13 Nov: 120 dollars since then read 60%, so a percent is 2 dollars and 80 dollars are left
+    /// until the reset on 20 Nov.
+    private func outlook(balance: Double) throws -> [String: PoolOutlook] {
+        var day = date("2026-11-02T00:00:00Z")
+        var events: [UsageEvent] = []
+        while day < now {
+            for hour in [10.0, 14] {
+                events.append(UsageEvent(id: "keeper:\(events.count)", timestamp: day + hour * 3600, account: a, model: "claude-opus-5-5", tokens: TokenCounts(output: 1_000_000)))
+            }
+            day += 86_400
+        }
+        try store.insert(events)
+        let window = QuotaWindow(length: .weekly, usedPercent: 60, resetsAt: date("2026-11-20T00:00:00Z"))
+        try store.record([QuotaSample(account: a, observedAt: now, window: window)])
+        let accounts = [Account(id: a, provider: .claude, label: "a@example.com", status: .active, requestsServed: 0, recentRequests: [])]
+        let budget = Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .credits("openrouter")])
+        var outlook = Outlook(pools: Pool.resolve(budgets: [budget], accounts: accounts), accounts: accounts, quotas: [a: [window]], settings: [:], calendar: utc)
+        outlook.credits = ["openrouter": balance]
+        return try outlook.compute(store: store, now: now)
+    }
+
+    @Test func creditsPayForWhatTheQuotaCannotBeforeTheReset() throws {
+        let result = try outlook(balance: 100)
+        // The quota is empty at the second payment on 17 Nov; 18 and 19 Nov cost 80 of the 100.
+        #expect(result["main"]?.runsOutAt == date("2026-11-17T14:00:00Z"))
+        let credits = try #require(result["main/2"])
+        #expect(credits.runsOutAt == nil)
+        #expect(credits.spareAtReset[Pool.creditsAccount("openrouter")] == 20)
+        // The look ahead still ends at the quota's reset, not weeks later because credits never reset.
+        #expect(credits.days.count == 4)
+    }
+
+    @Test func creditsThatAreTooLowRunOutToo() throws {
+        let result = try outlook(balance: 50)
+        // 40 on 18 Nov, then the first payment on 19 Nov empties the last 10.
+        #expect(result["main/2"]?.runsOutAt == date("2026-11-19T10:00:00Z"))
+    }
+}
