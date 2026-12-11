@@ -42,9 +42,13 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
 
     // 2. Add a note with the toolbar button and type into it.
     try await rig.click(StudioToolbar.note(in: rig))
-    let typed = "Budgets\nClaude first, then Gemini."
+    let typed = "Budgets\nClaude first, then Gemini.\nCodex stays apart.\nThe hub feeds both.\nCheck weekly."
     try await rig.type(typed)
     try rig.snapshot("areas-3-note-typed")
+    // Drag the note being edited by its grip onto the hub's wires: it draws above them.
+    let grip = rig.window(430, 371)
+    try await rig.drag(from: grip, to: CGPoint(x: grip.x, y: grip.y - 70), hold: .milliseconds(200))
+    try rig.snapshot("areas-3b-note-over-wires")
     rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the toolbar saves the text typed into it")
 
     // 3. Click the empty canvas to finish the note, save the view, pan away, then return to it.
