@@ -10,6 +10,30 @@ public enum StudioSelection: Hashable, Sendable {
     case block(String)
     /// A wire, by `StudioLink.id`.
     case link(String)
+    /// A canvas area, by `CanvasArea.id`.
+    case area(String)
+    /// A sticky note, by `CanvasNote.id`. A selected note is being edited.
+    case note(String)
+
+    /// The node this selection is, if it is one.
+    var node: StudioNode? {
+        switch self {
+        case let .source(id): .source(id)
+        case let .pool(id): .pool(id)
+        case let .menuItem(id): .item(id)
+        case let .hoverPanel(id): .hover(id)
+        case .block, .link, .area, .note: nil
+        }
+    }
+
+    /// The wires to draw at full strength while `selection` is selected; the rest fade so the
+    /// selection's own wires stand out. Nil means every wire, as when nothing (or nothing with
+    /// wires, such as an area) is selected.
+    public static func emphasizedLinks(for selection: StudioSelection?, in links: [StudioLink]) -> Set<String>? {
+        if case let .link(id) = selection { return [id] }
+        guard let node = selection?.node else { return nil }
+        return Set(links.filter { $0.from == node || $0.to == node }.map(\.id))
+    }
 }
 
 /// Actions the unified infinite canvas studio delegates to the host app (`AppModel`).

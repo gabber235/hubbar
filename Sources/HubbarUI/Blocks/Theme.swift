@@ -1,5 +1,6 @@
 import AppKit
 import Charts
+import HubbarCore
 import SwiftUI
 
 /// hubbar's few colors, each with one meaning, tuned for light and dark.
@@ -21,6 +22,22 @@ enum Palette {
         adaptive(light: (0.62, 0.50, 0.33), dark: (0.80, 0.69, 0.50)),
         adaptive(light: (0.45, 0.49, 0.55), dark: (0.62, 0.66, 0.72)),
     ]
+
+    /// Sticky notes on the studio canvas: warm paper in light mode, a dim amber card in dark mode,
+    /// with text that keeps its contrast on both.
+    static let noteFill = adaptive(light: (1.00, 0.957, 0.80), dark: (0.24, 0.21, 0.12))
+    static let noteBorder = adaptive(light: (0.941, 0.878, 0.627), dark: (0.42, 0.37, 0.20))
+    static let noteText = adaptive(light: (0.29, 0.247, 0.07), dark: (0.98, 0.92, 0.72))
+
+    /// The tint behind a canvas area.
+    static func tint(_ tint: CanvasTint) -> Color {
+        switch tint {
+        case .indigo: series(1)
+        case .green: used
+        case .gray: series(3)
+        case .orange: tight
+        }
+    }
 
     static func series(_ index: Int) -> Color {
         series[min(index, series.count - 1)]

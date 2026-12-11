@@ -151,7 +151,8 @@ struct StudioInspector: View {
                 paletteView
             }
 
-        case nil:
+        case .area, .note, nil:
+            // Areas and notes edit on the canvas itself, so the palette stays at hand.
             paletteView
         }
     }

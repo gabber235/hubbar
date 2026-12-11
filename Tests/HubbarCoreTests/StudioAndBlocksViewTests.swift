@@ -104,6 +104,12 @@ struct StudioAndBlocksViewTests {
         ]
         var layout = content.layout
         layout.items[0].columns[0].blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
+        layout.canvas.areas = [CanvasArea(id: "coding", title: "Coding", x: 20, y: 20, width: 320, height: 300, tint: .orange)]
+        layout.canvas.notes = [
+            CanvasNote(id: "plan", text: "Plan\nClaude first", x: 400, y: 600),
+            CanvasNote(id: "blank", x: 700, y: 600),
+        ]
+        layout.canvas.views = [CanvasView(id: "v1", name: "View 1", camera: CanvasCamera(x: 0, y: 0, zoom: 0.68))]
         let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: "claude")
         let links = StudioLinks.links(in: StudioDocument(budgets: budgets, layout: layout), world: world)
         let unlocked = links.first { $0.locked == nil }
@@ -114,6 +120,7 @@ struct StudioAndBlocksViewTests {
             nil, .source("hub"), .source("mac-studio"), .source("openrouter"), .pool("claude"),
             .menuItem(layout.items[0].id), .hoverPanel(layout.hoverPanels[0].id),
             unlocked.map { .link($0.id) }, locked.map { .link($0.id) },
+            .area("coding"), .note("plan"), .note("blank"),
         ]
         for selection in selections {
             let size = render(

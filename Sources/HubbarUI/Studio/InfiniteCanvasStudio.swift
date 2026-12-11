@@ -21,6 +21,8 @@ public struct InfiniteCanvasStudio: View {
     @State private var panStart: CGSize?
     @State private var magnifyStart: CanvasViewport?
     @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
+    /// The area or note being dragged; the layout changes when the drag ends.
+    @State private var organizerDrag: CanvasOrganizerDrag?
     /// The wire being dragged out of a port, in world coordinates.
     @State private var wireDrag: WireDrag?
     /// Wire edits, undo and the notice of a refused edit.
@@ -52,7 +54,7 @@ public struct InfiniteCanvasStudio: View {
     }
 
     public var body: some View {
-        let shownLayout = blockDrag.map { $0.apply(to: layout) } ?? layout
+        let shownLayout = shownLayout
         let preview = content.with(shownLayout)
         let wires = StudioLinks.links(in: StudioDocument(budgets: configuredBudgets, layout: shownLayout), world: world)
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
@@ -71,6 +73,7 @@ public struct InfiniteCanvasStudio: View {
                             .transition(.opacity)
                             .onTapGesture { editor.notice = nil }
                     }
+                    viewsStrip(shownLayout: shownLayout, preview: preview)
                     floatingToolbar(preview: preview, wires: wires)
                 }
                 .padding(.bottom, 18)
@@ -122,6 +125,15 @@ public struct InfiniteCanvasStudio: View {
         .onChange(of: shownDocument) { old, new in
             editor.changed(from: old, to: new)
         }
+    }
+
+    /// The layout as drawn: with the block, area or note being dragged where the pointer has it.
+    private var shownLayout: HubbarCore.Layout {
+        var shown = blockDrag.map { $0.apply(to: layout) } ?? layout
+        if let organizerDrag {
+            shown.canvas = organizerDrag.apply(to: canvasForDrag(organizerDrag, in: shown))
+        }
+        return shown
     }
 
     /// The document as this render's inputs hold it.
@@ -179,6 +191,7 @@ public struct InfiniteCanvasStudio: View {
 
                 // World-space canvas layer (wires underneath all live cards)
                 ZStack(alignment: .topLeading) {
+                    areasLayer(shownLayout.canvas.areas)
                     wiresLayer(wires: wires, shownLayout: shownLayout, preview: preview)
 
                     // 1. Source Nodes
@@ -266,6 +279,8 @@ public struct InfiniteCanvasStudio: View {
                         .offset(x: pos.x, y: pos.y)
                         .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
                     }
+
+                    notesLayer(shownLayout.canvas.notes)
                 }
                 .scaleEffect(viewport.zoom, anchor: .topLeading)
                 .offset(x: viewport.pan.width, y: viewport.pan.height)
@@ -309,11 +324,15 @@ public struct InfiniteCanvasStudio: View {
         }
         return ZStack(alignment: .topLeading) {
             Canvas { context, _ in
+                // Quiet wires: with a node selected, wires that do not touch it fade back.
+                let emphasized = StudioSelection.emphasizedLinks(for: selection, in: wires)
                 for link in wires {
                     let selected = selection == .link(link.id)
+                    let faded = emphasized.map { !$0.contains(link.id) } ?? false
                     let (color, dashed) = wireStyle(link.kind)
                     let style = StrokeStyle(lineWidth: selected ? 4 : 2, lineCap: .round, dash: dashed ? [6, 5] : [])
-                    context.stroke(path(for: link), with: .color(selected ? Color.accentColor : color.opacity(0.68)), style: style)
+                    let shade = selected ? Color.accentColor : color.opacity(faded ? 0.15 : 0.68)
+                    context.stroke(path(for: link), with: .color(shade), style: style)
                 }
                 if let drag = wireDrag {
                     let start = CGPoint(x: drag.start.x - origin.x, y: drag.start.y - origin.y)
@@ -431,6 +450,114 @@ public struct InfiniteCanvasStudio: View {
         }
     }
 
+    // MARK: Areas, Notes & Saved Views
+
+    private func areasLayer(_ areas: [CanvasArea]) -> some View {
+        ForEach(areas) { area in
+            CanvasAreaView(
+                area: area,
+                selected: selection == .area(area.id),
+                handlers: organizerHandlers,
+                select: { select(.area(area.id)) },
+                title: Binding(
+                    get: { area.title },
+                    set: { title in update(\.areas, area.id) { $0.title = title } }
+                ),
+                retint: { tint in update(\.areas, area.id) { $0.tint = tint } },
+                remove: {
+                    layout.canvas.removeArea(area.id)
+                    selection = nil
+                }
+            )
+            .offset(x: area.x, y: area.y)
+        }
+    }
+
+    private func notesLayer(_ notes: [CanvasNote]) -> some View {
+        ForEach(notes) { note in
+            CanvasNoteView(
+                note: note,
+                selected: selection == .note(note.id),
+                handlers: organizerHandlers,
+                select: { select(.note(note.id)) },
+                text: Binding(
+                    get: { note.text },
+                    set: { text in update(\.notes, note.id) { $0.text = text } }
+                )
+            )
+            .offset(x: note.x, y: note.y)
+        }
+    }
+
+    private func select(_ next: StudioSelection) {
+        editor.notice = nil
+        selection = next
+    }
+
+    /// Edits the area or note with this id in the saved layout.
+    private func update<Item: Identifiable>(
+        _ list: WritableKeyPath<CanvasLayout, [Item]>,
+        _ id: Item.ID,
+        _ change: (inout Item) -> Void
+    ) {
+        guard let index = layout.canvas[keyPath: list].firstIndex(where: { $0.id == id }) else { return }
+        change(&layout.canvas[keyPath: list][index])
+    }
+
+    private var organizerHandlers: CanvasOrganizerHandlers {
+        CanvasOrganizerHandlers(
+            space: Self.viewportSpace,
+            changed: { kind, value in
+                organizerDrag = CanvasOrganizerDrag(kind: kind, delta: viewport.worldDelta(forScreenDelta: value.translation))
+            },
+            ended: { kind, value in
+                let drag = CanvasOrganizerDrag(kind: kind, delta: viewport.worldDelta(forScreenDelta: value.translation))
+                layout.canvas = drag.apply(to: canvasForDrag(drag, in: layout))
+                organizerDrag = nil
+            }
+        )
+    }
+
+    /// The canvas a drag starts from. Moving an area carries nodes by their saved spots, so every
+    /// node the canvas draws gets its spot saved first, including nodes never dragged, which
+    /// otherwise sit at a computed default spot and would stay behind.
+    private func canvasForDrag(_ drag: CanvasOrganizerDrag, in shownLayout: HubbarCore.Layout) -> CanvasLayout {
+        guard case .moveArea = drag.kind else { return shownLayout.canvas }
+        var canvas = shownLayout.canvas
+        for id in nodeIDs(in: shownLayout, preview: content) where canvas.positions[id] == nil {
+            canvas.positions[id] = position(for: id, in: shownLayout, preview: content)
+        }
+        return canvas
+    }
+
+    /// The world point at the middle of what the canvas shows, where new areas and notes go.
+    private var visibleCenter: CanvasPoint {
+        viewport.worldPoint(for: CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2))
+    }
+
+    private func viewsStrip(shownLayout: HubbarCore.Layout, preview: MenuContent) -> some View {
+        let bounds = currentContentBounds(in: shownLayout, preview: preview)
+        let everything = bounds.width > 1 ? CanvasViewport.fit(bounds: bounds, in: viewportSize) : CanvasViewport()
+        return CanvasViewsStrip(
+            views: shownLayout.canvas.views,
+            current: viewport.camera,
+            everything: everything.camera,
+            open: { camera in
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
+                    viewport = CanvasViewport(camera: camera)
+                }
+            },
+            save: { layout.canvas.saveView(viewport.camera) },
+            rename: { id, name in layout.canvas.renameView(id, to: name) },
+            remove: { id in layout.canvas.removeView(id) }
+        )
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10)))
+        .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
+    }
+
     // MARK: Floating Creation & Zoom Dock
 
     private func floatingToolbar(preview: MenuContent, wires: [StudioLink]) -> some View {
@@ -500,6 +627,24 @@ public struct InfiniteCanvasStudio: View {
                 Label("Hover Panel", systemImage: "rectangle.on.rectangle")
             }
             .buttonStyle(.plain)
+
+            Divider().frame(height: 16)
+
+            Button {
+                selection = .area(layout.canvas.addArea(centeredOn: visibleCenter))
+            } label: {
+                Label("Area", systemImage: "rectangle.dashed")
+            }
+            .buttonStyle(.plain)
+            .help("Add an area to group boxes")
+
+            Button {
+                selection = .note(layout.canvas.addNote(centeredOn: visibleCenter))
+            } label: {
+                Label("Note", systemImage: "note.text")
+            }
+            .buttonStyle(.plain)
+            .help("Add a sticky note")
 
             Divider().frame(height: 16)
 
@@ -682,18 +827,27 @@ public struct InfiniteCanvasStudio: View {
     }
 
     private func currentContentBounds(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
-        let allIDs = preview.sources.map { "source:\($0.id)" }
-            + preview.pools.map { "pool:\($0.id)" }
-            + shownLayout.items.map { "item:\($0.id)" }
-            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
         var rect: CGRect?
-        for id in allIDs {
+        for id in nodeIDs(in: shownLayout, preview: preview) {
             let pos = position(for: id, in: shownLayout, preview: preview)
             let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 140)
             let nodeRect = CGRect(x: pos.x, y: pos.y, width: size.width, height: size.height)
             rect = rect.map { $0.union(nodeRect) } ?? nodeRect
         }
+        let organizers = shownLayout.canvas.areas.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+            + shownLayout.canvas.notes.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: CanvasNoteView.estimatedHeight) }
+        for frame in organizers {
+            rect = rect.map { $0.union(frame) } ?? frame
+        }
         return rect ?? .zero
+    }
+
+    /// Every node's canvas id, in drawing order.
+    private func nodeIDs(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [String] {
+        preview.sources.map { "source:\($0.id)" }
+            + preview.pools.map { "pool:\($0.id)" }
+            + shownLayout.items.map { "item:\($0.id)" }
+            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
     }
 
     private func addSource(_ kind: SourceConfig.Kind) {
@@ -711,11 +865,7 @@ public struct InfiniteCanvasStudio: View {
 
     /// Every node's frame in world coordinates, in drawing order.
     private func nodeFrames(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [(node: StudioNode, frame: CGRect)] {
-        let ids = preview.sources.map { "source:\($0.id)" }
-            + preview.pools.map { "pool:\($0.id)" }
-            + shownLayout.items.map { "item:\($0.id)" }
-            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
-        return ids.compactMap { id in
+        nodeIDs(in: shownLayout, preview: preview).compactMap { id in
             guard let node = StudioNode(id: id) else { return nil }
             let pos = position(for: id, in: shownLayout, preview: preview)
             let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 120)
@@ -777,6 +927,10 @@ public struct InfiniteCanvasStudio: View {
                 unlink(link)
             }
             return
+        case let .area(id):
+            layout.canvas.removeArea(id)
+        case let .note(id):
+            layout.canvas.removeNote(id)
         }
         self.selection = nil
     }
