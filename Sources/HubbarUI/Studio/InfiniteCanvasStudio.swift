@@ -23,11 +23,8 @@ public struct InfiniteCanvasStudio: View {
     @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
     /// The wire being dragged out of a port, in world coordinates.
     @State private var wireDrag: WireDrag?
-    /// Why the last wire could not be drawn or removed, shown until the next canvas action.
-    @State private var notice: String?
-    /// Undo, kept in one object: a keyboard shortcut can run an action closure from an earlier
-    /// render, and writes through that closure must reach the same history the buttons read.
-    @State private var undo = StudioUndo()
+    /// Wire edits, undo and the notice of a refused edit.
+    @State private var editor = StudioEditor()
     @State private var nodeSizes: [String: CGSize] = [:]
     @State private var activeTarget: SurfaceTarget?
 
@@ -64,7 +61,7 @@ public struct InfiniteCanvasStudio: View {
             ZStack(alignment: .bottom) {
                 canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
                 VStack(spacing: 10) {
-                    if let notice {
+                    if let notice = editor.notice {
                         Label(notice, systemImage: "exclamationmark.circle")
                             .font(.callout)
                             .padding(.horizontal, 14)
@@ -72,7 +69,7 @@ public struct InfiniteCanvasStudio: View {
                             .background(.regularMaterial, in: Capsule())
                             .overlay(Capsule().strokeBorder(Palette.out.opacity(0.5)))
                             .transition(.opacity)
-                            .onTapGesture { self.notice = nil }
+                            .onTapGesture { editor.notice = nil }
                     }
                     floatingToolbar(preview: preview, wires: wires)
                 }
@@ -118,11 +115,11 @@ public struct InfiniteCanvasStudio: View {
         .onExitCommand {
             blockDrag = nil
             wireDrag = nil
-            notice = nil
+            editor.notice = nil
             selection = nil
         }
         .onChange(of: shownDocument) { old, new in
-            undo.changed(from: old, to: new)
+            editor.changed(from: old, to: new)
         }
     }
 
@@ -133,58 +130,32 @@ public struct InfiniteCanvasStudio: View {
 
     /// What the studio edits right now.
     private var document: StudioDocument {
-        undo.latest ?? shownDocument
+        editor.document(shown: shownDocument)
     }
 
     private var world: StudioWorld {
         StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: content.pool(.inUse)?.id)
     }
 
-    /// Puts the studio back to `target`: the pools through the app, the layout through the binding.
-    /// Returns false, changing nothing, when the app refuses the pools.
-    private func restore(_ target: StudioDocument) -> Bool {
-        if target.pools != document.pools, let problem = actions.replacePools?(target.pools) {
-            notice = problem
-            return false
-        }
-        undo.restoring(target)
-        layout = target.layout
-        selection = nil
-        return true
+    private var write: StudioWrite {
+        StudioWrite(pools: { actions.replacePools?($0) }, layout: { layout = $0 })
     }
 
-    // History only moves once the step it hands out has been put back.
     private func undoStep() {
-        var history = undo.history
-        if let previous = history.undo(from: document), restore(previous) { undo.history = history }
+        if editor.undo(from: document, write: write) { selection = nil }
     }
 
     private func redoStep() {
-        var history = undo.history
-        if let next = history.redo(from: document), restore(next) { undo.history = history }
+        if editor.redo(from: document, write: write) { selection = nil }
     }
 
-    /// Applies a wire edit and returns the edited document, or shows why it was refused.
     @discardableResult
     private func apply(_ result: Result<StudioDocument, StudioRefusal>) -> StudioDocument? {
-        switch result {
-        case let .success(next):
-            notice = nil
-            if next.pools != document.pools, let problem = actions.replacePools?(next.pools) {
-                notice = problem
-                return nil
-            }
-            if next.layout != layout { layout = next.layout }
-            return next
-        case let .failure(refusal):
-            notice = refusal.message
-            return nil
-        }
+        editor.apply(result, over: document, write: write)
     }
 
     private func unlink(_ link: StudioLink) {
-        apply(StudioLinks.disconnect(link, in: document, world: world))
-        if notice == nil { selection = nil }
+        if apply(StudioLinks.disconnect(link, in: document, world: world)) != nil { selection = nil }
     }
 
     // MARK: Infinite Canvas Stage
@@ -201,7 +172,7 @@ public struct InfiniteCanvasStudio: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         selection = nil
-                        notice = nil
+                        editor.notice = nil
                     }
                     .gesture(panGesture)
 
@@ -362,7 +333,7 @@ public struct InfiniteCanvasStudio: View {
                 line.stroke(Color.clear, lineWidth: 1)
                     .contentShape(line.strokedPath(StrokeStyle(lineWidth: 14, lineCap: .round)))
                     .onTapGesture {
-                        notice = nil
+                        editor.notice = nil
                         selection = .link(link.id)
                     }
                     .help("Click to select this link")
@@ -468,14 +439,14 @@ public struct InfiniteCanvasStudio: View {
                 Image(systemName: "arrow.uturn.backward")
             }
             .buttonStyle(.plain)
-            .disabled(!undo.history.canUndo)
+            .disabled(!editor.history.canUndo)
             .help("Undo (Command Z)")
 
             Button { redoStep() } label: {
                 Image(systemName: "arrow.uturn.forward")
             }
             .buttonStyle(.plain)
-            .disabled(!undo.history.canRedo)
+            .disabled(!editor.history.canRedo)
             .help("Redo (Shift Command Z)")
 
             Divider().frame(height: 16)
@@ -765,7 +736,7 @@ public struct InfiniteCanvasStudio: View {
                 let verdict = target.map { target in
                     StudioLinks.connect(node, to: target, in: document, world: world).map { _ in () }
                 }
-                notice = nil
+                editor.notice = nil
                 selection = nil
                 wireDrag = WireDrag(
                     from: node,
@@ -807,30 +778,6 @@ public struct InfiniteCanvasStudio: View {
             return
         }
         self.selection = nil
-    }
-}
-
-/// The studio's undo history and the document as of the latest change, which action closures from
-/// an earlier render read instead of their own stale inputs.
-@MainActor @Observable
-final class StudioUndo {
-    var history = StudioHistory()
-    private(set) var latest: StudioDocument?
-    /// The document undo or redo is putting back, so that change is not recorded as a new step.
-    private var putting: StudioDocument?
-
-    func changed(from old: StudioDocument, to new: StudioDocument) {
-        latest = new
-        if new == putting {
-            putting = nil
-            return
-        }
-        history.record(old, at: Date())
-    }
-
-    func restoring(_ target: StudioDocument) {
-        putting = target
-        latest = target
     }
 }
 
@@ -1527,12 +1474,12 @@ private struct StudioUndoKeys: NSViewRepresentable {
         }
 
         private func handle(_ event: NSEvent) -> NSEvent? {
-            guard let window, event.window === window,
-                  event.charactersIgnoringModifiers?.lowercased() == "z" else { return event }
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard flags == .command || flags == [.command, .shift] else { return event }
-            if window.firstResponder is NSText { return event }
-            if flags.contains(.shift) { redo?() } else { undo?() }
+            guard let window, event.window === window, let key = StudioUndoKey(event),
+                  !(window.firstResponder is NSText) else { return event }
+            switch key {
+            case .undo: undo?()
+            case .redo: redo?()
+            }
             return nil
         }
     }

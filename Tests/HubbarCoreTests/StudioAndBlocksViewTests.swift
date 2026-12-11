@@ -94,6 +94,36 @@ struct StudioAndBlocksViewTests {
         )
     }
 
+    /// The canvas draws its cards, wires and inspector for each kind of thing that can be selected,
+    /// including a wire, without a layout loop or a crash.
+    @Test func theCanvasDrawsWithEachKindOfThingSelected() {
+        let content = richContent()
+        let pools = [
+            Config.Pool(id: "claude", name: "Claude", accounts: ["a"], overflow: "agy"),
+            Config.Pool(id: "agy", name: "Gemini", accounts: ["antigravity:gemini-models"]),
+        ]
+        var layout = content.layout
+        layout.items[0].columns[0].blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
+        let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: "claude")
+        let links = StudioLinks.links(in: StudioDocument(pools: pools, layout: layout), world: world)
+        let unlocked = links.first { $0.locked == nil }
+        let locked = links.first { $0.locked != nil }
+        #expect(unlocked != nil && locked != nil)
+
+        let selections: [StudioSelection?] = [
+            nil, .source("hub"), .source("mac-studio"), .source("openrouter"), .pool("claude"),
+            .menuItem(layout.items[0].id), .hoverPanel(layout.hoverPanels[0].id),
+            unlocked.map { .link($0.id) }, locked.map { .link($0.id) },
+        ]
+        for selection in selections {
+            let size = render(
+                InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredPools: pools, selection: selection),
+                size: CGSize(width: 1100, height: 760)
+            )
+            #expect(size.width > 0 && size.height > 0)
+        }
+    }
+
     @Test func menusLinkTheMachinesAndCreditProvidersTheyShow() {
         let content = richContent()
         let colsEntry = MenuBarEntry(

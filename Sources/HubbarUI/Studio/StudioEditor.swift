@@ -1,0 +1,102 @@
+import AppKit
+import HubbarCore
+import Observation
+
+/// Where the studio's edits land: the pools go to the app (which may refuse them), the layout to
+/// the view's binding.
+struct StudioWrite {
+    /// Saves the pools; returns why it could not, or nil when it did.
+    var pools: ([Config.Pool]) -> String?
+    var layout: (HubbarCore.Layout) -> Void
+}
+
+/// The studio's edits outside the view: wire edits, undo and redo, and the notice that says why an
+/// edit did not happen. One object, so an action closure from an earlier render (a key monitor, a
+/// drag) still reaches the same history the toolbar reads.
+@MainActor @Observable
+final class StudioEditor {
+    private(set) var history = StudioHistory()
+    /// Why the last edit could not happen, shown until the next canvas action.
+    var notice: String?
+    /// The document as of the latest change, for closures from an earlier render whose own inputs
+    /// are stale.
+    private(set) var latest: StudioDocument?
+    /// The document undo or redo is putting back, so that change is not recorded as a new step.
+    private var putting: StudioDocument?
+
+    init(history: StudioHistory = StudioHistory()) {
+        self.history = history
+    }
+
+    /// What the studio edits right now, given the document the view shows.
+    func document(shown: StudioDocument) -> StudioDocument {
+        latest ?? shown
+    }
+
+    /// Records a change the view saw, unless undo or redo made it.
+    func changed(from old: StudioDocument, to new: StudioDocument, at now: Date = Date()) {
+        latest = new
+        if new == putting {
+            putting = nil
+            return
+        }
+        history.record(old, at: now)
+    }
+
+    /// Applies a wire edit and returns the edited document, or notes why it did not happen.
+    @discardableResult
+    func apply(_ result: Result<StudioDocument, StudioRefusal>, over current: StudioDocument, write: StudioWrite) -> StudioDocument? {
+        switch result {
+        case let .success(next):
+            notice = nil
+            return put(next, over: current, write: write) ? next : nil
+        case let .failure(refusal):
+            notice = refusal.message
+            return nil
+        }
+    }
+
+    /// Steps back one change. History only moves once the step has been put back.
+    func undo(from current: StudioDocument, write: StudioWrite) -> Bool {
+        var trial = history
+        guard let previous = trial.undo(from: current), put(previous, over: current, write: write, restoring: true) else { return false }
+        history = trial
+        return true
+    }
+
+    /// Steps forward one undone change. History only moves once the step has been put back.
+    func redo(from current: StudioDocument, write: StudioWrite) -> Bool {
+        var trial = history
+        guard let next = trial.redo(from: current), put(next, over: current, write: write, restoring: true) else { return false }
+        history = trial
+        return true
+    }
+
+    /// Writes `next`: the pools first, since the app may refuse them, then the layout.
+    private func put(_ next: StudioDocument, over current: StudioDocument, write: StudioWrite, restoring: Bool = false) -> Bool {
+        if next.pools != current.pools, let problem = write.pools(next.pools) {
+            notice = problem
+            return false
+        }
+        if restoring {
+            putting = next
+            latest = next
+        }
+        if next.layout != current.layout { write.layout(next.layout) }
+        return true
+    }
+}
+
+/// Which history step a key press asks for: Command Z undoes, Shift Command Z redoes.
+enum StudioUndoKey: Equatable {
+    case undo, redo
+
+    init?(_ event: NSEvent) {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
+        switch event.modifierFlags.intersection(.deviceIndependentFlagsMask) {
+        case .command: self = .undo
+        case [.command, .shift]: self = .redo
+        default: return nil
+        }
+    }
+}

@@ -168,6 +168,60 @@ struct StudioLinksTests {
         #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: document, world: world).get() }
     }
 
+    /// A block can open its own hover panel; unlinking that panel takes the option off the block.
+    @Test func unlinkingAPanelABlockOpensClearsTheBlock() throws {
+        var doc = document
+        doc.layout.hoverPanels.append(HoverPanelLayout(id: "h2", name: "Other"))
+        doc.layout.items[0].columns[0].blocks = [Block(kind: .outlook, options: ["hoverPanel": "h2"])]
+        let wire = try #require(link(.item("bar"), .hover("h2"), in: doc))
+        let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
+        #expect(cleared.layout.items[0].columns[0].blocks[0].options["hoverPanel"] == nil)
+    }
+
+    /// A credit block with no provider picked shows the first one, so that wire is locked.
+    @Test func creditBlocksWithNoProviderPickedLinkTheFirstProvider() throws {
+        var doc = document
+        doc.layout.items[0].columns[0].blocks = [Block(kind: .creditBalance)]
+        let wire = try #require(link(.source("or"), .item("bar"), in: doc))
+        #expect(wire.locked?.contains("first credit provider") == true)
+    }
+
+    @Test func unlinkingACreditSourceRemovesItsBlocks() throws {
+        let doc = try connect(.source("or"), .item("bar"))
+        let wire = try #require(link(.source("or"), .item("bar"), in: doc))
+        let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
+        #expect(cleared.layout.items[0].columns[0].blocks.isEmpty)
+    }
+
+    /// Wires that name a source, pool or item that is gone, or a source with nothing to gather, are
+    /// refused rather than half applied.
+    @Test func wiresToThingsThatAreMissingOrEmptyAreRefused() {
+        let empty = StudioWorld(sources: world.sources, accounts: [], inUsePoolID: nil)
+        guard case let .failure(noAccounts) = StudioLinks.connect(.source("hub"), to: .pool("main"), in: document, world: empty) else {
+            Issue.record("a source with no accounts linked to a pool")
+            return
+        }
+        #expect(noAccounts.message.contains("no accounts yet"))
+
+        // "x" is a Codex account in a pool of its own; the Antigravity source only has Claude accounts.
+        let codex = StudioWorld(sources: world.sources, accounts: [account("x", source: "hub", provider: .codex), account("g", source: "agy")])
+        guard case let .failure(otherProvider) = StudioLinks.connect(.source("agy"), to: .pool("x"), in: document, world: codex) else {
+            Issue.record("a source joined a pool of another provider")
+            return
+        }
+        #expect(otherProvider.message.contains("this pool's provider"))
+
+        #expect(refusal(.pool("main"), .pool("gone")) == "That pool no longer exists.")
+        #expect(refusal(.pool("main"), .item("gone")) == "That menu bar item no longer exists.")
+        #expect(refusal(.item("gone"), .hover("h")) == "That menu bar item no longer exists.")
+        let missingItem = StudioLink(from: .pool("main"), to: .item("gone"), kind: .shows)
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(missingItem, in: document, world: world).get() }
+        let missingHover = StudioLink(from: .item("gone"), to: .hover("h"), kind: .hover)
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(missingHover, in: document, world: world).get() }
+        let nonsense = StudioLink(from: .hover("h"), to: .pool("main"), kind: .overflow)
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(nonsense, in: document, world: world).get() }
+    }
+
     @Test func wiresThatMakeNoSenseAreRefusedWithAReason() {
         #expect(refusal(.source("mac"), .pool("main"))?.contains("no quota accounts") == true)
         #expect(refusal(.source("hub"), .item("bar"))?.contains("through a pool") == true)
