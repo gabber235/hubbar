@@ -58,9 +58,57 @@ struct BudgetTests {
         #expect(problem([.accounts(["b"]), .credits("or")]) == nil)
         #expect(problem([.budget("spare"), .accounts(["b"])])?.contains("last") == true)
         #expect(problem([.credits("or"), .accounts(["b"])])?.contains("last") == true)
-        #expect(problem([.accounts(["b"]), .budget("gone")])?.contains("no longer exists") == true)
+        #expect(problem([.budget("spare")])?.contains("no accounts or credits") == true)
         let loop = Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["a"]), .budget("main")])
         #expect(problem([.accounts(["b"]), .budget("spare")], [loop])?.contains("circle") == true)
+    }
+
+    /// The old studio let a pool overflow into a lone account's pool, and the old settings ignored
+    /// overflow into itself or in a circle. Converted, those still work and can still be edited.
+    @Test func oddSavedOverflowsConvertToBudgetsThatWork() {
+        let pools = [
+            Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "a"),
+            Config.Pool(id: "self", name: "Self", accounts: ["c"], overflow: "self"),
+            Config.Pool(id: "x", name: "X", accounts: ["d"], overflow: "y"),
+            Config.Pool(id: "y", name: "Y", accounts: ["e"], overflow: "x"),
+        ]
+        let budgets = Config.Budget.migrate(pools)
+        #expect(Config.Budget.problem(in: budgets) == nil)
+        #expect(budgets.map(\.steps) == [
+            [.accounts(["b"]), .budget("a")],
+            [.accounts(["c"])],
+            [.accounts(["d"]), .budget("y")],
+            [.accounts(["e"])],
+        ])
+        let resolved = Pool.resolve(budgets: budgets, accounts: ["a", "b", "c", "d", "e"].map { account($0) })
+        #expect(resolved.first { $0.id == "claude" }?.overflow == "a")
+    }
+
+    /// Removing a pool removes the step it plays out as; the budget goes once no accounts or credits
+    /// are left, with the steps that handed over to it.
+    @Test func removingAPoolRemovesItsStep() {
+        let main = Config.Budget(id: "main", name: "Main", steps: [.accounts(["b"]), .accounts(["a"]), .credits("or")])
+        let other = Config.Budget(id: "other", name: "Other", steps: [.accounts(["c"]), .budget("main")])
+        #expect(Config.Budget.removing("main/2", from: [main, other]) == [
+            Config.Budget(id: "main", name: "Main", steps: [.accounts(["b"]), .credits("or")]),
+            other,
+        ])
+        #expect(Config.Budget.removing("main", from: [main, other])[0].steps == [.accounts(["a"]), .credits("or")])
+        let lone = Config.Budget(id: "lone", name: "Lone", steps: [.accounts(["d"]), .budget("main")])
+        #expect(Config.Budget.removing("lone", from: [main, lone]) == [main])
+        #expect(Config.Budget.removing("main", from: [Config.Budget(id: "main", name: "Main", steps: [.accounts(["b"])]), other]) == [
+            Config.Budget(id: "other", name: "Other", steps: [.accounts(["c"])]),
+        ])
+    }
+
+    /// The config file is meant to be edited by hand, so steps read as plain keys.
+    @Test func stepsSaveAsPlainKeys() throws {
+        let budget = Config.Budget(id: "main", name: "Main", steps: [.accounts(["b"]), .credits("or")])
+        let json = try #require(String(data: JSONEncoder().encode(budget.steps), encoding: .utf8))
+        #expect(json == #"[{"accounts":["b"]},{"credits":"or"}]"#)
+        let read = try JSONDecoder().decode([Config.Budget.Step].self, from: Data(#"[{"accounts":["b"]},{"budget":"x"}]"#.utf8))
+        #expect(read == [.accounts(["b"]), .budget("x")])
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Config.Budget.Step.self, from: Data(#"{"other":1}"#.utf8)) }
     }
 
     @Test func configReadsSavedPoolsAndWritesBudgets() throws {

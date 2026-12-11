@@ -78,7 +78,7 @@ slices:
     status: done
   - id: budgets-in-app
     tests: [blocks that showed a pool show the converted budget, outlook says what running out costs]
-    status: todo
+    status: done
   - id: canvas-areas-notes
     tests: [areas and notes save and load, moving an area moves what is inside, links show for the selection only, saved views restore camera]
     status: todo
@@ -98,4 +98,4 @@ slices:
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: build budgets-in-app (AppModel saves budgets, credits balances reach the outlook, studio wires edit budgets)
+next: open the budgets pull request, then build canvas-areas-notes
