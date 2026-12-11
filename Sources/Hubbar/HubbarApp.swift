@@ -14,7 +14,7 @@ struct HubbarApp: App {
     private static let look = CommandLine.arguments.contains("--look")
 
     init() {
-        let model = AppModel(sample: Self.look ? Sample.live : nil)
+        let model = AppModel(sample: Self.look ? Sample.live : nil, samplePools: Sample.poolConfig)
         model.start()
         _model = State(initialValue: model)
         delegate.configure(model: model, isLookMode: Self.look)

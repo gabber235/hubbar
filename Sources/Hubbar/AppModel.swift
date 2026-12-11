@@ -29,7 +29,8 @@ final class AppModel {
     private var savedLayout = Layout.standard
     private(set) var layoutProblem: String?
     private(set) var poolProblem: String?
-    private var poolConfig: [Config.Pool] = []
+    /// The pools as the config holds them, before hubbar adds a pool for each account in none.
+    private(set) var poolConfig: [Config.Pool] = []
     private var poolOrder: [String] = []
     private var accountOrder: [String] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
@@ -50,11 +51,12 @@ final class AppModel {
     /// Nothing is read from or written to the config, the Keychain or the history then.
     private let sample: MenuContent?
 
-    init(sample: MenuContent? = nil) {
+    init(sample: MenuContent? = nil, samplePools: [Config.Pool] = []) {
         self.sample = sample
         if let sample {
             layout = sample.layout
             savedLayout = sample.layout
+            poolConfig = samplePools
         }
     }
 
@@ -70,13 +72,16 @@ final class AppModel {
     private static let machineRetention: TimeInterval = 7 * 86_400
 
     var accounts: [Account] { aggregator.orderedAccounts(customOrder: accountOrder) }
-    var pools: [Pool] { sample?.pools ?? Pool.resolve(poolConfig, accounts: accounts, order: poolOrder) }
+    var pools: [Pool] {
+        Pool.resolve(poolConfig, accounts: sample?.accounts ?? accounts, order: sample == nil ? poolOrder : nil)
+    }
     var machines: [MachineState] { machinesBySource.keys.sorted().compactMap { machinesBySource[$0] } }
     var credits: [CreditSnapshot] { creditsBySource.keys.sorted().compactMap { creditsBySource[$0] } }
 
     var content: MenuContent {
         if var sample {
             sample.layout = layout
+            sample.pools = pools
             return sample
         }
         return MenuContent(
@@ -657,18 +662,23 @@ final class AppModel {
         }
     }
 
-    func setPoolOverflow(_ poolID: String, to overflowID: String?) {
-        guard sample == nil else { return }
-        if let existing = pools.first(where: { $0.id == poolID }) {
-            let updated = Config.Pool(
-                id: existing.id,
-                name: existing.name,
-                short: existing.short,
-                accounts: existing.accounts.map(\.rawValue),
-                overflow: overflowID == poolID ? nil : overflowID,
-                localLogs: existing.localLogs
-            )
-            _ = upsertPool(updated)
+    /// Replaces every configured pool at once, as studio wires and undo do. In `--look` the change
+    /// stays in memory. Returns an error message on failure.
+    func replacePools(_ pools: [Config.Pool]) -> String? {
+        guard sample == nil else {
+            poolConfig = pools
+            return nil
+        }
+        do {
+            var config = try configStore.load()
+            config.pools = pools
+            try configStore.save(config)
+            poolConfig = pools
+            outlookAt = nil
+            refreshOutlook(now: Date())
+            return nil
+        } catch {
+            return "Could not save the pools: \(error.localizedDescription)"
         }
     }
 

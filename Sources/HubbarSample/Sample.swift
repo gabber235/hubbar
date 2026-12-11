@@ -20,10 +20,10 @@ public enum Sample {
     // Two Claude accounts and two Codex accounts, the way a hub with fill-first routing looks: one
     // busy, one waiting out a cooldown, one never used.
     public static let accounts = [
-        Account(id: AccountID(rawValue: "b"), provider: .claude, label: "claude-b@example.com", status: .active, requestsServed: 1_429, recentRequests: [0, 78, 143, 18]),
-        Account(id: AccountID(rawValue: "a"), provider: .claude, label: "claude-a@example.com", status: .unavailable(until: now.addingTimeInterval(5_400)), requestsServed: 462, recentRequests: [12, 0, 0, 0]),
-        Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex-c@example.com", status: .active, requestsServed: 2, recentRequests: [0, 0, 0, 0]),
-        Account(id: AccountID(rawValue: "d"), provider: .codex, label: "codex-d@example.com", status: .active, requestsServed: 0, recentRequests: []),
+        Account(id: AccountID(rawValue: "b"), provider: .claude, label: "claude-b@example.com", status: .active, requestsServed: 1_429, recentRequests: [0, 78, 143, 18], sourceID: "hub"),
+        Account(id: AccountID(rawValue: "a"), provider: .claude, label: "claude-a@example.com", status: .unavailable(until: now.addingTimeInterval(5_400)), requestsServed: 462, recentRequests: [12, 0, 0, 0], sourceID: "hub"),
+        Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex-c@example.com", status: .active, requestsServed: 2, recentRequests: [0, 0, 0, 0], sourceID: "hub"),
+        Account(id: AccountID(rawValue: "d"), provider: .codex, label: "codex-d@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub"),
     ]
     public static let plans: [AccountID: String] = [AccountID(rawValue: "b"): "Max 20x", AccountID(rawValue: "a"): "Max 5x", AccountID(rawValue: "c"): "Plus"]
     public static let quotas: [AccountID: [QuotaWindow]] = [
@@ -36,10 +36,11 @@ public enum Sample {
         AccountID(rawValue: "d"): [QuotaWindow(length: .seconds(2_592_000), usedPercent: 0, resetsAt: nil)],
     ]
     // Claude accounts pooled with an overflow; Codex accounts in pools of their own, one still learning.
-    public static let pools = Pool.resolve([
+    public static let poolConfig = [
         Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
         Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
-    ], accounts: accounts)
+    ]
+    public static let pools = Pool.resolve(poolConfig, accounts: accounts)
     public static let today = calendar.startOfDay(for: now)
     public static let week = [9.0, 14, 13, 4, 3, 12].enumerated().map { DayOutlook(start: today.addingTimeInterval(Double($0.offset) * 86_400), usualPercent: $0.element) }
     public static let outlooks = [

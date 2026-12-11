@@ -1,6 +1,7 @@
 // Draws hubbar's views from fixed sample data into PNG stills, so Fearlezz can compare how the
 // app looks between a change and its base. Usage: HubbarLook <output folder>
-// With `motion` first, it records videos instead; see Motion.swift.
+// With `motion` first, it records videos instead; see Motion.swift. With `studio` first, it plays
+// pointer and key events into the studio canvas and films them; see StudioPlay.swift.
 //
 // Everything that changes on its own is pinned: the clock, the time zone and the locale.
 
@@ -76,6 +77,22 @@ func still(_ view: some View, appearance: NSAppearance.Name, to file: URL) throw
     try png.write(to: file)
 }
 
+
+if CommandLine.arguments.dropFirst().first == "studio" {
+    let folder = URL(filePath: CommandLine.arguments.dropFirst(2).first ?? "studio", directoryHint: .isDirectory)
+    MainActor.assumeIsolated {
+        Task { @MainActor in
+            do {
+                try await playStudio(to: folder)
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+        NSApplication.shared.run()
+    }
+}
 
 if CommandLine.arguments.dropFirst().first == "motion" {
     let folder = URL(filePath: CommandLine.arguments.dropFirst(2).first ?? "motion", directoryHint: .isDirectory)
@@ -276,23 +293,26 @@ MainActor.assumeIsolated {
             studioContent.sourceHealth["anthropic-credits"] = .failed("Anthropic Cost Reports require an Admin API key (sk-ant-admin...).")
             var studioLayout = live.layout
             _ = studioLayout.addColumn(to: "main", title: "Providers", width: 320)
-            let studioWires = StudioGraph.wires(layout: studioLayout, content: studioContent)
+            let studioWorld = StudioWorld(sources: studioContent.sources, accounts: studioContent.accounts, inUsePoolID: studioContent.pool(.inUse)?.id)
+            let studioWires = StudioLinks.links(in: StudioDocument(pools: Sample.poolConfig, layout: studioLayout), world: studioWorld)
             studioLayout.canvas.positions = StudioGraph.arrangedPositions(
                 sources: studioContent.sources,
                 pools: studioContent.pools,
                 items: studioLayout.items,
                 hoverPanels: studioLayout.hoverPanels,
-                wires: studioWires
+                links: studioWires
             ).positions
             let previewActions = StudioActions(reorderPools: { _ in }, reorderAccounts: { _ in })
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .pool("claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-pool.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .source("openrouter")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .source("anthropic-credits")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source-anthropic.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .hoverPanel("pool-default")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-hover.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .block("menu-pools")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-pools.png"))
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, actions: previewActions, selection: .block("menu-accounts")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-accounts.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .pool("claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-pool.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .source("openrouter")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .source("anthropic-credits")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-source-anthropic.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .hoverPanel("pool-default")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-hover.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .block("menu-pools")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-pools.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .block("menu-accounts")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-accounts.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .link("source:hub->pool:claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredPools: Sample.poolConfig, actions: previewActions, selection: .link("pool:claude-spare->item:main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link-locked.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

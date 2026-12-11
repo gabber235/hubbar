@@ -12,6 +12,8 @@ public struct InfiniteCanvasStudio: View {
 
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
+    /// The pools as the config holds them; wires between sources and pools edit these.
+    let configuredPools: [Config.Pool]
     let actions: StudioActions
     @State private var selection: StudioSelection?
     @State private var viewport = CanvasViewport()
@@ -19,8 +21,13 @@ public struct InfiniteCanvasStudio: View {
     @State private var panStart: CGSize?
     @State private var magnifyStart: CanvasViewport?
     @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
-    @State private var wiringFrom: (nodeID: String, point: CGPoint)?
-    @State private var wireCursor: CGPoint = .zero
+    /// The wire being dragged out of a port, in world coordinates.
+    @State private var wireDrag: WireDrag?
+    /// Why the last wire could not be drawn or removed, shown until the next canvas action.
+    @State private var notice: String?
+    /// Undo, kept in one object: a keyboard shortcut can run an action closure from an earlier
+    /// render, and writes through that closure must reach the same history the buttons read.
+    @State private var undo = StudioUndo()
     @State private var nodeSizes: [String: CGSize] = [:]
     @State private var activeTarget: SurfaceTarget?
 
@@ -36,11 +43,13 @@ public struct InfiniteCanvasStudio: View {
     public init(
         layout: Binding<HubbarCore.Layout>,
         content: MenuContent,
+        configuredPools: [Config.Pool] = [],
         actions: StudioActions = .preview,
         selection: StudioSelection? = nil
     ) {
         _layout = layout
         self.content = content
+        self.configuredPools = configuredPools
         self.actions = actions
         _selection = State(initialValue: selection)
     }
@@ -48,14 +57,26 @@ public struct InfiniteCanvasStudio: View {
     public var body: some View {
         let shownLayout = blockDrag.map { $0.apply(to: layout) } ?? layout
         let preview = content.with(shownLayout)
-        let wires = StudioGraph.wires(layout: shownLayout, content: preview)
+        let wires = StudioLinks.links(in: StudioDocument(pools: configuredPools, layout: shownLayout), world: world)
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
         HStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
-                floatingToolbar(preview: preview, wires: wires)
-                    .padding(.bottom, 18)
+                VStack(spacing: 10) {
+                    if let notice {
+                        Label(notice, systemImage: "exclamationmark.circle")
+                            .font(.callout)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.regularMaterial, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Palette.out.opacity(0.5)))
+                            .transition(.opacity)
+                            .onTapGesture { self.notice = nil }
+                    }
+                    floatingToolbar(preview: preview, wires: wires)
+                }
+                .padding(.bottom, 18)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { canvasRectInRoot = $0 }
 
@@ -67,6 +88,8 @@ public struct InfiniteCanvasStudio: View {
                 activeTarget: $activeTarget,
                 content: content.with(layout),
                 actions: actions,
+                links: wires,
+                unlink: unlink,
                 dragCallbacks: dragCallbacks,
                 draggingPaletteKind: blockDrag?.paletteKind,
                 rootSpace: Self.rootSpace
@@ -94,9 +117,75 @@ public struct InfiniteCanvasStudio: View {
         .onDeleteCommand { handleDelete() }
         .onExitCommand {
             blockDrag = nil
-            wiringFrom = nil
+            wireDrag = nil
+            notice = nil
             selection = nil
         }
+        .onChange(of: shownDocument) { old, new in
+            undo.changed(from: old, to: new)
+        }
+    }
+
+    /// The document as this render's inputs hold it.
+    private var shownDocument: StudioDocument {
+        StudioDocument(pools: configuredPools, layout: layout)
+    }
+
+    /// What the studio edits right now.
+    private var document: StudioDocument {
+        undo.latest ?? shownDocument
+    }
+
+    private var world: StudioWorld {
+        StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: content.pool(.inUse)?.id)
+    }
+
+    /// Puts the studio back to `target`: the layout through the binding, the pools through the app.
+    private func restore(_ target: StudioDocument) {
+        let current = document
+        undo.restoring(target)
+        if target.pools != current.pools, let problem = actions.replacePools?(target.pools) {
+            notice = problem
+        }
+        layout = target.layout
+        selection = nil
+    }
+
+    /// Runs undo or redo for a toolbar click or a key press. SwiftUI can hand Command Z to the
+    /// Shift Command Z button (and the other way round), so a key press decides by the Shift key it
+    /// actually carries.
+    private func shortcutStep(redo: Bool) {
+        let event = NSApp.currentEvent
+        let wantsRedo = event?.type == .keyDown ? event?.modifierFlags.contains(.shift) == true : redo
+        if wantsRedo { redoStep() } else { undoStep() }
+    }
+
+    private func undoStep() {
+        if let previous = undo.history.undo(from: document) { restore(previous) }
+    }
+
+    private func redoStep() {
+        if let next = undo.history.redo(from: document) { restore(next) }
+    }
+
+    /// Applies a wire edit, or shows why it was refused.
+    private func apply(_ result: Result<StudioDocument, StudioRefusal>) {
+        switch result {
+        case let .success(next):
+            notice = nil
+            if next.pools != document.pools, let problem = actions.replacePools?(next.pools) {
+                notice = problem
+                return
+            }
+            if next.layout != layout { layout = next.layout }
+        case let .failure(refusal):
+            notice = refusal.message
+        }
+    }
+
+    private func unlink(_ link: StudioLink) {
+        apply(StudioLinks.disconnect(link, in: document, world: world))
+        if notice == nil { selection = nil }
     }
 
     // MARK: Infinite Canvas Stage
@@ -104,7 +193,7 @@ public struct InfiniteCanvasStudio: View {
     private func canvasStage(
         shownLayout: HubbarCore.Layout,
         preview: MenuContent,
-        wires: [VisualWire],
+        wires: [StudioLink],
         dragCallbacks: StudioDragCallbacks
     ) -> some View {
         GeometryReader { geometry in
@@ -113,7 +202,7 @@ public struct InfiniteCanvasStudio: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         selection = nil
-                        wiringFrom = nil
+                        notice = nil
                     }
                     .gesture(panGesture)
 
@@ -132,8 +221,7 @@ public struct InfiniteCanvasStudio: View {
                             selected: selection == .source(source.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .source(source.id) },
-                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
-                            onEndWire: { completeWire(to: nodeID) }
+                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
                         .offset(x: pos.x, y: pos.y)
@@ -150,8 +238,7 @@ public struct InfiniteCanvasStudio: View {
                             selected: selection == .pool(pool.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .pool(pool.id) },
-                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
-                            onEndWire: { completeWire(to: nodeID) }
+                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
                         .offset(x: pos.x, y: pos.y)
@@ -181,8 +268,7 @@ public struct InfiniteCanvasStudio: View {
                                     layout.items[idx].presentation = layout.items[idx].presentation == .columns ? .pages : .columns
                                 }
                             },
-                            onStartWire: { startWire(from: nodeID, in: shownLayout, preview: preview) },
-                            onEndWire: { completeWire(to: nodeID) }
+                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
                         .offset(x: pos.x, y: pos.y)
@@ -203,7 +289,7 @@ public struct InfiniteCanvasStudio: View {
                             dragCallbacks: dragCallbacks,
                             rootSpace: Self.rootSpace,
                             portY: Self.portY(for: nodeID),
-                            onEndWire: { completeWire(to: nodeID) }
+                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
                         .offset(x: pos.x, y: pos.y)
@@ -235,56 +321,73 @@ public struct InfiniteCanvasStudio: View {
 
     // MARK: Live Bezier Wires Layer
 
-    private func wiresLayer(wires: [VisualWire], shownLayout: HubbarCore.Layout, preview: MenuContent) -> some View {
+    private func wiresLayer(wires: [StudioLink], shownLayout: HubbarCore.Layout, preview: MenuContent) -> some View {
         let bounds = wireBounds(wires: wires, shownLayout: shownLayout, preview: preview)
-        return Canvas { context, _ in
-            let ox = bounds.minX
-            let oy = bounds.minY
-            for wire in wires {
-                let start = outputPort(for: wire.fromNode, in: shownLayout, preview: preview)
-                let end = inputPort(for: wire.toNode, in: shownLayout, preview: preview)
-                let shiftedStart = CGPoint(x: start.x - ox, y: start.y - oy)
-                let shiftedEnd = CGPoint(x: end.x - ox, y: end.y - oy)
-                let path = bezierPath(from: shiftedStart, to: shiftedEnd, isLoopback: wire.style == .overflow)
-                let (color, dashed) = wireStyle(wire.style)
-                let style = dashed
-                    ? StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5])
-                    : StrokeStyle(lineWidth: 2, lineCap: .round)
-                context.stroke(path, with: .color(color.opacity(0.68)), style: style)
+        let origin = CGPoint(x: bounds.minX, y: bounds.minY)
+        func path(for link: StudioLink) -> Path {
+            let start = outputPort(for: link.from.id, in: shownLayout, preview: preview)
+            let end = inputPort(for: link.to.id, in: shownLayout, preview: preview)
+            return bezierPath(
+                from: CGPoint(x: start.x - origin.x, y: start.y - origin.y),
+                to: CGPoint(x: end.x - origin.x, y: end.y - origin.y),
+                isLoopback: link.kind == .overflow
+            )
+        }
+        return ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+                for link in wires {
+                    let selected = selection == .link(link.id)
+                    let (color, dashed) = wireStyle(link.kind)
+                    let style = StrokeStyle(lineWidth: selected ? 4 : 2, lineCap: .round, dash: dashed ? [6, 5] : [])
+                    context.stroke(path(for: link), with: .color(selected ? Color.accentColor : color.opacity(0.68)), style: style)
+                }
+                if let drag = wireDrag {
+                    let start = CGPoint(x: drag.start.x - origin.x, y: drag.start.y - origin.y)
+                    let end = CGPoint(x: drag.cursor.x - origin.x, y: drag.cursor.y - origin.y)
+                    let color: Color = switch drag.verdict {
+                    case .success?: Palette.used
+                    case .failure?: Palette.out
+                    case nil: Color.accentColor
+                    }
+                    context.stroke(bezierPath(from: start, to: end, isLoopback: false), with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 4]))
+                }
             }
+            .allowsHitTesting(false)
 
-            if let active = wiringFrom {
-                let shiftedStart = CGPoint(x: active.point.x - ox, y: active.point.y - oy)
-                let shiftedEnd = CGPoint(x: wireCursor.x - ox, y: wireCursor.y - oy)
-                let path = bezierPath(from: shiftedStart, to: shiftedEnd, isLoopback: false)
-                context.stroke(path, with: .color(Color.accentColor), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 4]))
+            // Each wire is clickable along its line, so it can be selected and removed.
+            ForEach(wires) { link in
+                let line = path(for: link)
+                line.stroke(Color.clear, lineWidth: 1)
+                    .contentShape(line.strokedPath(StrokeStyle(lineWidth: 14, lineCap: .round)))
+                    .onTapGesture {
+                        notice = nil
+                        selection = .link(link.id)
+                    }
+                    .help("Click to select this link")
             }
         }
         .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
         .offset(x: bounds.minX, y: bounds.minY)
-        .allowsHitTesting(false)
     }
 
-    private func wireBounds(wires: [VisualWire], shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
+    private func wireBounds(wires: [StudioLink], shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
         var minX: CGFloat = 0
         var minY: CGFloat = 0
         var maxX: CGFloat = 1600
         var maxY: CGFloat = 1000
-        for wire in wires {
-            for pt in [outputPort(for: wire.fromNode, in: shownLayout, preview: preview), inputPort(for: wire.toNode, in: shownLayout, preview: preview)] {
-                minX = min(minX, pt.x - 120)
-                minY = min(minY, pt.y - 120)
-                maxX = max(maxX, pt.x + 120)
-                maxY = max(maxY, pt.y + 120)
-            }
+        func include(_ pt: CGPoint) {
+            minX = min(minX, pt.x - 120)
+            minY = min(minY, pt.y - 120)
+            maxX = max(maxX, pt.x + 120)
+            maxY = max(maxY, pt.y + 120)
         }
-        if let active = wiringFrom {
-            for pt in [active.point, wireCursor] {
-                minX = min(minX, pt.x - 120)
-                minY = min(minY, pt.y - 120)
-                maxX = max(maxX, pt.x + 120)
-                maxY = max(maxY, pt.y + 120)
-            }
+        for link in wires {
+            include(outputPort(for: link.from.id, in: shownLayout, preview: preview))
+            include(inputPort(for: link.to.id, in: shownLayout, preview: preview))
+        }
+        if let drag = wireDrag {
+            include(drag.start)
+            include(drag.cursor)
         }
         return CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, maxY - minY))
     }
@@ -346,20 +449,37 @@ public struct InfiniteCanvasStudio: View {
         return path
     }
 
-    private func wireStyle(_ style: VisualWire.Style) -> (Color, Bool) {
-        switch style {
-        case .data: (Palette.used, false)
+    private func wireStyle(_ kind: StudioLink.Kind) -> (Color, Bool) {
+        switch kind {
+        case .members, .shows: (Palette.used, false)
         case .overflow: (Palette.tight, true)
         case .hover: (Palette.series(1), true)
-        case .custom: (Color.accentColor, false)
         }
     }
 
     // MARK: Floating Creation & Zoom Dock
 
-    private func floatingToolbar(preview: MenuContent, wires: [VisualWire]) -> some View {
+    private func floatingToolbar(preview: MenuContent, wires: [StudioLink]) -> some View {
         let centerAnchor = CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
         return HStack(spacing: 8) {
+            Button { shortcutStep(redo: false) } label: {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!undo.history.canUndo)
+            .keyboardShortcut("z", modifiers: .command)
+            .help("Undo")
+
+            Button { shortcutStep(redo: true) } label: {
+                Image(systemName: "arrow.uturn.forward")
+            }
+            .buttonStyle(.plain)
+            .disabled(!undo.history.canRedo)
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .help("Redo")
+
+            Divider().frame(height: 16)
+
             Menu {
                 Button("CLIProxy Hub", systemImage: "server.rack") { addSource(.cliProxy) }
                 Button("Antigravity CLI (agy)", systemImage: "terminal") { addSource(.antigravity) }
@@ -417,7 +537,7 @@ public struct InfiniteCanvasStudio: View {
                     pools: preview.pools,
                     items: layout.items,
                     hoverPanels: layout.hoverPanels,
-                    wires: wires,
+                    links: wires,
                     nodeSizes: nodeSizes
                 )
                 withAnimation(.snappy(duration: 0.3)) {
@@ -617,31 +737,54 @@ public struct InfiniteCanvasStudio: View {
         selection = .source(id)
     }
 
-    private func startWire(from nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) {
-        let pt = outputPort(for: nodeID, in: shownLayout, preview: preview)
-        wiringFrom = (nodeID, pt)
-        wireCursor = CGPoint(x: pt.x + 60, y: pt.y)
+    /// Every node's frame in world coordinates, in drawing order.
+    private func nodeFrames(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [(node: StudioNode, frame: CGRect)] {
+        let ids = preview.sources.map { "source:\($0.id)" }
+            + preview.pools.map { "pool:\($0.id)" }
+            + shownLayout.items.map { "item:\($0.id)" }
+            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
+        return ids.compactMap { id in
+            guard let node = StudioNode(id: id) else { return nil }
+            let pos = position(for: id, in: shownLayout, preview: preview)
+            let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 120)
+            return (node, CGRect(x: pos.x, y: pos.y, width: size.width, height: size.height))
+        }
     }
 
-    private func completeWire(to targetNodeID: String) {
-        guard let from = wiringFrom, from.nodeID != targetNodeID else {
-            wiringFrom = nil
-            return
-        }
-        if from.nodeID.hasPrefix("pool:"), targetNodeID.hasPrefix("pool:") {
-            let fromPool = String(from.nodeID.dropFirst(5))
-            let toPool = String(targetNodeID.dropFirst(5))
-            actions.setPoolOverflow?(fromPool, toPool)
-        } else if from.nodeID.hasPrefix("item:"), targetNodeID.hasPrefix("hover:") {
-            let itemID = String(from.nodeID.dropFirst(5))
-            let hoverID = String(targetNodeID.dropFirst(6))
-            if let idx = layout.items.firstIndex(where: { $0.id == itemID }) {
-                layout.items[idx].defaultHoverID = hoverID
-            }
-        } else {
-            _ = layout.connectWire(fromNode: from.nodeID, toNode: targetNodeID)
-        }
-        wiringFrom = nil
+    private func wirePort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> WirePort {
+        let node = StudioNode(id: nodeID)
+        let verdict: Result<Void, StudioRefusal>? = if let drag = wireDrag, drag.target == node { drag.verdict } else { nil }
+        return WirePort(
+            space: Self.viewportSpace,
+            changed: { value in
+                guard let node else { return }
+                let cursor = viewport.worldPoint(for: value.location)
+                let point = CGPoint(x: cursor.x, y: cursor.y)
+                let hit = StudioGraph.node(at: point, frames: nodeFrames(in: shownLayout, preview: preview))
+                let target = hit == node ? nil : hit
+                let verdict = target.map { target in
+                    StudioLinks.connect(node, to: target, in: document, world: world).map { _ in () }
+                }
+                notice = nil
+                selection = nil
+                wireDrag = WireDrag(
+                    from: node,
+                    start: outputPort(for: nodeID, in: shownLayout, preview: preview),
+                    cursor: point,
+                    target: target,
+                    verdict: verdict
+                )
+            },
+            ended: { _ in
+                defer { wireDrag = nil }
+                guard let drag = wireDrag, let target = drag.target else { return }
+                apply(StudioLinks.connect(drag.from, to: target, in: document, world: world))
+                if notice == nil, let made = StudioLinks.links(in: document, world: world).first(where: { $0.from == drag.from && $0.to == target }) {
+                    selection = .link(made.id)
+                }
+            },
+            hoverVerdict: verdict
+        )
     }
 
     private func handleDelete() {
@@ -657,9 +800,49 @@ public struct InfiniteCanvasStudio: View {
             actions.deleteSource?(id)
         case let .pool(id):
             actions.deletePool?(id)
+        case let .link(id):
+            if let link = StudioLinks.links(in: document, world: world).first(where: { $0.id == id }) {
+                unlink(link)
+            }
+            return
         }
         self.selection = nil
     }
+}
+
+/// The studio's undo history and the document as of the latest change, which action closures from
+/// an earlier render read instead of their own stale inputs.
+@MainActor @Observable
+final class StudioUndo {
+    var history = StudioHistory()
+    private(set) var latest: StudioDocument?
+    /// The document undo or redo is putting back, so that change is not recorded as a new step.
+    private var putting: StudioDocument?
+
+    func changed(from old: StudioDocument, to new: StudioDocument) {
+        latest = new
+        if new == putting {
+            putting = nil
+            return
+        }
+        history.record(old, at: Date())
+    }
+
+    func restoring(_ target: StudioDocument) {
+        putting = target
+        latest = target
+    }
+}
+
+/// A wire being dragged out of a node's output dot, in world coordinates.
+private struct WireDrag {
+    let from: StudioNode
+    let start: CGPoint
+    let cursor: CGPoint
+    /// The node under the pointer, other than the one the wire starts from.
+    let target: StudioNode?
+    /// Whether dropping on `target` would link, and if not, why.
+    let verdict: Result<Void, StudioRefusal>?
 }
 
 // MARK: Lifted Drag Overlay
@@ -740,20 +923,60 @@ private struct DotGridBackground: View {
     }
 }
 
+/// A dot on a card's edge. Output dots start a wire when dragged; input dots only show where wires
+/// arrive.
 private struct CanvasPort: View {
     let color: Color
-    var onTap: () -> Void
+    var wire: WirePort?
+    @State private var hovering = false
 
     var body: some View {
-        Button(action: onTap) {
-            Circle()
-                .fill(color)
-                .frame(width: 10, height: 10)
-                .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
-                .shadow(color: color.opacity(0.4), radius: 3)
+        let dot = Circle()
+            .fill(color)
+            .frame(width: 12, height: 12)
+            .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
+            .shadow(color: color.opacity(0.4), radius: 3)
+            .scaleEffect(hovering ? 1.35 : 1)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+        if let wire {
+            dot
+                .padding(6)
+                .contentShape(Circle())
+                .onHover { hovering = $0 }
+                .gesture(
+                    DragGesture(minimumDistance: 2, coordinateSpace: .named(wire.space))
+                        .onChanged(wire.changed)
+                        .onEnded(wire.ended)
+                )
+                .help("Drag to another box to link it")
+                .padding(-6)
+        } else {
+            dot.allowsHitTesting(false)
         }
-        .buttonStyle(.plain)
-        .help("Click to wire node")
+    }
+}
+
+/// What a card needs to start a wire from its output dot and to show whether a wire being dragged
+/// over it would link.
+struct WirePort {
+    let space: String
+    let changed: (DragGesture.Value) -> Void
+    let ended: (DragGesture.Value) -> Void
+    /// While a wire hovers this card: nil when the wire would link, else why it would not.
+    let hoverVerdict: Result<Void, StudioRefusal>?
+}
+
+private extension View {
+    func wireTarget(_ wire: WirePort) -> some View {
+        overlay {
+            if let verdict = wire.hoverVerdict {
+                let ok = if case .success = verdict { true } else { false }
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(ok ? Palette.used : Palette.out, style: StrokeStyle(lineWidth: 3, dash: ok ? [] : [6, 4]))
+                    .padding(-4)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -764,8 +987,7 @@ private struct SourceCanvasCard: View {
     let selected: Bool
     let portY: CGFloat
     let onSelect: () -> Void
-    let onStartWire: () -> Void
-    let onEndWire: () -> Void
+    let wire: WirePort
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -805,13 +1027,11 @@ private struct SourceCanvasCard: View {
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(selected ? 0.14 : 0.07), radius: selected ? 14 : 8, y: 4)
         .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.used, onTap: onStartWire).offset(x: 5, y: portY - 5)
+            CanvasPort(color: Palette.used, wire: wire).offset(x: 5, y: portY - 5)
         }
+        .wireTarget(wire)
         .contentShape(shape)
-        .onTapGesture {
-            onEndWire()
-            onSelect()
-        }
+        .onTapGesture(perform: onSelect)
     }
 
     private var icon: String {
@@ -848,8 +1068,7 @@ private struct PoolCanvasCard: View {
     let selected: Bool
     let portY: CGFloat
     let onSelect: () -> Void
-    let onStartWire: () -> Void
-    let onEndWire: () -> Void
+    let wire: WirePort
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -888,16 +1107,14 @@ private struct PoolCanvasCard: View {
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(selected ? 0.14 : 0.07), radius: selected ? 14 : 8, y: 4)
         .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.used, onTap: onEndWire).offset(x: -5, y: portY - 5)
+            CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
         }
         .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.tight, onTap: onStartWire).offset(x: 5, y: portY - 5)
+            CanvasPort(color: Palette.tight, wire: wire).offset(x: 5, y: portY - 5)
         }
+        .wireTarget(wire)
         .contentShape(shape)
-        .onTapGesture {
-            onEndWire()
-            onSelect()
-        }
+        .onTapGesture(perform: onSelect)
     }
 }
 
@@ -913,8 +1130,7 @@ private struct MenuItemCanvasCard: View {
     let portY: CGFloat
     let onAddColumn: () -> Void
     let onTogglePresentation: () -> Void
-    let onStartWire: () -> Void
-    let onEndWire: () -> Void
+    let wire: WirePort
 
     @State private var activePage = 0
 
@@ -1077,14 +1293,14 @@ private struct MenuItemCanvasCard: View {
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
         .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.used, onTap: onEndWire).offset(x: -5, y: portY - 5)
+            CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
         }
         .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.series(1), onTap: onStartWire).offset(x: 5, y: portY - 5)
+            CanvasPort(color: Palette.series(1), wire: wire).offset(x: 5, y: portY - 5)
         }
+        .wireTarget(wire)
         .contentShape(shape)
         .onTapGesture {
-            onEndWire()
             selection = .menuItem(entry.id)
         }
     }
@@ -1100,7 +1316,7 @@ private struct HoverPanelCanvasCard: View {
     let dragCallbacks: StudioDragCallbacks
     let rootSpace: String
     let portY: CGFloat
-    let onEndWire: () -> Void
+    let wire: WirePort
 
     var body: some View {
         let selected = selection == .hoverPanel(panel.id)
@@ -1170,11 +1386,11 @@ private struct HoverPanelCanvasCard: View {
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
         .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
         .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.series(1), onTap: onEndWire).offset(x: -5, y: portY - 5)
+            CanvasPort(color: Palette.series(1)).offset(x: -5, y: portY - 5)
         }
+        .wireTarget(wire)
         .contentShape(shape)
         .onTapGesture {
-            onEndWire()
             activeTarget = target
             selection = .hoverPanel(panel.id)
         }

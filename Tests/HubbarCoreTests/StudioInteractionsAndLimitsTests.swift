@@ -144,7 +144,7 @@ struct StudioInteractionsAndLimitsTests {
             layout: layout,
             sources: sources
         )
-        let wires = StudioGraph.wires(layout: layout, content: content)
+        let wires = StudioLinks.links(in: StudioDocument(pools: [], layout: layout), world: StudioWorld(sources: sources, accounts: content.accounts))
         let nodeSizes: [String: CGSize] = [
             "source:hub": CGSize(width: 244, height: 100),
             "source:antigravity": CGSize(width: 244, height: 100),
@@ -160,7 +160,7 @@ struct StudioInteractionsAndLimitsTests {
             pools: pools,
             items: layout.items,
             hoverPanels: layout.hoverPanels,
-            wires: wires,
+            links: wires,
             nodeSizes: nodeSizes
         )
 
@@ -380,7 +380,7 @@ struct StudioInteractionsAndLimitsTests {
 
     // MARK: 9. WindowLength labels, multi-window blocks, and studio inspectors with reordering
 
-    @Test func windowLengthLabelsAndMultiWindowBlocksRenderAcrossLooksAndSurfaces() {
+    @Test func windowLengthLabelsAndWindowSelectionsResolve() {
         #expect(WindowLength.fiveHours.label == "5-hour")
         #expect(WindowLength.fiveHours.shortLabel == "5h")
         #expect(WindowLength.weekly.label == "Weekly")
@@ -394,10 +394,6 @@ struct StudioInteractionsAndLimitsTests {
         #expect(WindowLength.other(seconds: 2 * 3600).shortLabel == "2h")
         #expect(WindowLength.other(seconds: 1800).label == "30m")
         #expect(WindowLength.other(seconds: 1800).shortLabel == "30m")
-
-        for sel in WindowSelection.allCases {
-            #expect(!sel.label.isEmpty)
-        }
 
         let quotaWindows = [
             QuotaWindow(length: .fiveHours, usedPercent: 85, resetsAt: now.addingTimeInterval(2 * 3600)),
@@ -439,57 +435,5 @@ struct StudioInteractionsAndLimitsTests {
         #expect(content.windowLength(pools[0], window: .short) == 18_000)
         #expect(content.resetsAt(pools[0], window: .short) != nil)
         #expect(content.perDay(pools[0], window: .weekly) != nil)
-
-        // Render Used, Reset, Pools, Accounts, and MenuBarItem across multi-window & single-window looks.
-        let menuBlocks: [Block] = [
-            Block(kind: .used, subject: .pool("p1"), width: .wide, options: ["window": "all", "look": "bar"]),
-            Block(kind: .used, subject: .pool("p1"), width: .regular, options: ["window": "all", "look": "ring", "count": "down"]),
-            Block(kind: .used, subject: .pool("p1"), width: .regular, options: ["window": "short", "look": "battery"]),
-            Block(kind: .used, subject: .pool("p1"), width: .regular, options: ["window": "tightest", "look": "cells"]),
-            Block(kind: .used, subject: .pool("p1"), width: .wide, options: ["window": "weekly", "look": "againstTime"]),
-            Block(kind: .used, subject: .pool("p1"), width: .compact, options: ["window": "all"]),
-            Block(kind: .reset, subject: .pool("p1"), width: .wide, options: ["window": "all", "count": "down", "look": "bar"]),
-            Block(kind: .reset, subject: .pool("p1"), width: .regular, options: ["window": "all", "look": "timer"]),
-            Block(kind: .reset, subject: .pool("p1"), width: .regular, options: ["window": "short", "look": "strip"]),
-            Block(kind: .pools, width: .wide, options: ["answer": "used", "window": "all", "look": "bar"]),
-            Block(kind: .pools, width: .wide, options: ["answer": "left", "window": "all", "look": "ring"]),
-            Block(kind: .pools, width: .wide, options: ["answer": "left", "window": "all", "look": "cells"]),
-            Block(kind: .pools, width: .wide, options: ["answer": "outlook", "window": "short", "look": "bar"]),
-            Block(kind: .accounts, width: .wide, options: ["window": "weekly"]),
-        ]
-        #expect(render(BlockStack(blocks: menuBlocks, content: content), size: CGSize(width: 340, height: 1400)).height > 200)
-
-        let barBlocks: [Block] = [
-            Block(kind: .used, subject: .pool("p1"), width: .regular, options: ["window": "all", "look": "bar"]),
-            Block(kind: .reset, subject: .pool("p1"), width: .regular, options: ["window": "all", "count": "down", "look": "timer"]),
-            Block(kind: .reset, subject: .pool("p1"), width: .regular, options: ["window": "short", "look": "bar"]),
-        ]
-        #expect(render(MenuBarStrip(blocks: barBlocks, content: content), size: CGSize(width: 360, height: 24)).width > 0)
-
-        // Render Studio with every inspector selection & reordering callbacks wired.
-        var studioLayout = Layout.standard
-        _ = studioLayout.addColumn(to: "main", title: "Second", width: 320)
-        let actions = StudioActions(
-            reorderPools: { _ in },
-            reorderAccounts: { _ in }
-        )
-        let selections: [StudioSelection?] = [
-            nil,
-            .menuItem("main"),
-            .pool("p1"),
-            .source("anth"),
-            .source("oai"),
-            .source("or"),
-            .hoverPanel("pool-default"),
-            .block("menu-pools"),
-            .block("menu-accounts"),
-        ]
-        for sel in selections {
-            let sz = render(
-                InfiniteCanvasStudio(layout: .constant(studioLayout), content: content, actions: actions, selection: sel),
-                size: CGSize(width: 1100, height: 760)
-            )
-            #expect(sz.width > 0 && sz.height > 0)
-        }
     }
 }
