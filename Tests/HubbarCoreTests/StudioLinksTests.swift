@@ -5,8 +5,8 @@ import Testing
 /// The wire rules of the studio canvas: every wire stands for a setting, drawing one changes it,
 /// removing one changes it back, and a wire that makes no sense is refused with a reason.
 struct StudioLinksTests {
-    private func account(_ id: String, source: String) -> Account {
-        Account(id: AccountID(rawValue: id), provider: .claude, label: "\(id)@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: source)
+    private func account(_ id: String, source: String, provider: Provider = .claude) -> Account {
+        Account(id: AccountID(rawValue: id), provider: provider, label: "\(id)@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: source)
     }
 
     private var world: StudioWorld {
@@ -53,12 +53,48 @@ struct StudioLinksTests {
         #expect(!Pool.resolve(doc.pools, accounts: world.accounts).contains { $0.id == "g" })
     }
 
-    @Test func sourceToAnotherPoolTakesItsAccountsOutOfTheOldOne() throws {
-        let doc = try connect(.source("hub"), .pool("g"))
-        #expect(doc.pools.first { $0.id == "main" }?.accounts == [])
-        // A pool hubbar made for a lone account is written to the config so it can take members.
-        #expect(doc.pools.first { $0.id == "g" }?.accounts == ["g", "a", "b"])
-        #expect(link(.source("hub"), .pool("main"), in: doc) == nil)
+    @Test func accountsAlreadyInAnotherPoolStayThere() {
+        // The hub's accounts already sit in "main", so linking the hub to the Antigravity
+        // account's own pool moves nothing and says so.
+        guard case let .failure(refusal) = StudioLinks.connect(.source("hub"), to: .pool("g"), in: document, world: world) else {
+            Issue.record("accounts were pulled out of the pool a person put them in")
+            return
+        }
+        #expect(refusal.message.contains("already in other pools"))
+    }
+
+    @Test func aPoolOnlyGathersAccountsOfItsOwnProvider() throws {
+        var mixed = world
+        mixed.accounts.append(account("x", source: "hub", provider: .codex))
+        mixed.accounts.append(account("y", source: "hub", provider: .codex))
+        // Linking the hub to codex account x's own pool gathers the other Codex account, not the
+        // Claude ones.
+        let doc = try StudioLinks.connect(.source("hub"), to: .pool("x"), in: document, world: mixed).get()
+        #expect(doc.pools.first { $0.id == "x" }?.accounts == ["x", "y"])
+        #expect(doc.pools.first { $0.id == "main" }?.accounts == ["a", "b"])
+        // Drawing it again changes nothing.
+        #expect(try StudioLinks.connect(.source("hub"), to: .pool("x"), in: doc, world: mixed).get() == doc)
+    }
+
+    @Test func anEmptyPoolRefusesASourceWithMixedProviders() throws {
+        var mixed = world
+        mixed.accounts.append(account("x", source: "hub", provider: .codex))
+        var doc = document
+        doc.pools.append(Config.Pool(id: "empty", name: "Empty", accounts: []))
+        doc.pools[0].accounts = []
+        guard case let .failure(refusal) = StudioLinks.connect(.source("hub"), to: .pool("empty"), in: doc, world: mixed) else {
+            Issue.record("Claude and Codex accounts were put in one pool")
+            return
+        }
+        #expect(refusal.message.contains("more than one provider"))
+    }
+
+    @Test func machineBlocksWithNoMachinePickedLinkTheFirstMachine() throws {
+        var doc = document
+        doc.layout.items[0].columns[0].blocks = [Block(kind: .machineCPU)]
+        let wire = try #require(link(.source("mac"), .item("bar"), in: doc))
+        #expect(wire.locked?.contains("first machine") == true)
+        #expect(link(.pool("main"), .item("bar"), in: doc) == nil)
     }
 
     @Test func removingTheSourceToPoolWireTakesTheAccountsOutAgain() throws {
@@ -114,12 +150,22 @@ struct StudioLinksTests {
     }
 
     @Test func itemToHoverSetsAndClearsThePanel() throws {
-        let doc = try connect(.item("bar"), .hover("h"))
-        #expect(doc.layout.items[0].defaultHoverID == "h")
-        let wire = try #require(link(.item("bar"), .hover("h"), in: doc))
+        var start = document
+        start.layout.hoverPanels.append(HoverPanelLayout(id: "h2", name: "Other"))
+        let doc = try connect(.item("bar"), .hover("h2"), in: start)
+        #expect(doc.layout.items[0].defaultHoverID == "h2")
+        let wire = try #require(link(.item("bar"), .hover("h2"), in: doc))
+        #expect(wire.locked == nil)
         let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
         #expect(cleared.layout.items[0].defaultHoverID == nil)
-        #expect(link(.item("bar"), .hover("h"), in: cleared) == nil)
+        #expect(link(.item("bar"), .hover("h2"), in: cleared) == nil)
+    }
+
+    /// An item with no panel linked still opens the first panel, so that wire shows, locked.
+    @Test func theFallbackHoverPanelShowsAsALockedWire() throws {
+        let wire = try #require(link(.item("bar"), .hover("h"), in: document))
+        #expect(wire.locked != nil)
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: document, world: world).get() }
     }
 
     @Test func wiresThatMakeNoSenseAreRefusedWithAReason() {
@@ -183,6 +229,15 @@ struct StudioHistoryTests {
         #expect(history.undoStack == [doc("A")])
         history.record(doc("Abcd"), at: t.addingTimeInterval(2))
         #expect(history.undoStack.count == 2)
+    }
+
+    /// Two edits that end where they began leave a step equal to now; undo skips it.
+    @Test func undoSkipsStepsThatChangeNothing() {
+        var history = StudioHistory(coalesce: 0)
+        let t = Date(timeIntervalSince1970: 0)
+        history.record(doc("A"), at: t)
+        history.record(doc("B"), at: t.addingTimeInterval(1))
+        #expect(history.undo(from: doc("B")) == doc("A"))
     }
 
     @Test func aNewChangeDropsTheRedoSteps() {

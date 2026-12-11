@@ -196,11 +196,12 @@ func playStudio(to folder: URL) async throws {
     try snapshot("3-refused")
     check(stage.pools == Sample.poolConfig, "a machine dropped on a pool changes no pool")
 
-    // 3. Drag the hub's wire onto the Claude spare pool: every hub account moves into that pool.
-    try await drag(from: outPort("source:hub"), to: inside("pool:claude-spare"))
-    try snapshot("4-hub-into-spare")
-    let spare = stage.pools.first { $0.id == "claude-spare" }?.accounts ?? []
-    check(Set(spare) == ["a", "b", "c", "d"], "dragging the hub onto Claude spare moves all its accounts there")
+    // 3. Drag the hub's wire onto the codex-c pool: the hub's other Codex account joins it, and
+    // the Claude accounts stay in the pools they are in.
+    try await drag(from: outPort("source:hub"), to: inside("pool:c"))
+    try snapshot("4-hub-into-codex")
+    let codex = stage.pools.first { $0.id == "c" }?.accounts ?? []
+    check(codex == ["c", "d"], "dragging the hub onto codex-c gathers codex-d into it, and nothing else")
 
     // 4. Undo twice with Command Z: the pools, then the machine block, come back.
     try await key("z", code: 6, flags: .command)

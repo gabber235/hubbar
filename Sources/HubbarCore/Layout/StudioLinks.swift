@@ -127,8 +127,19 @@ public enum StudioLinks {
             for shown in shownNodes(in: item, world: world, poolIDs: poolIDs) {
                 links.append(StudioLink(from: shown.node, to: .item(item.id), kind: .shows, locked: shown.locked))
             }
-            for hoverID in hoverIDs(of: item) where document.layout.hoverPanels.contains(where: { $0.id == hoverID }) {
+            let linked = hoverIDs(of: item).filter { id in document.layout.hoverPanels.contains(where: { $0.id == id }) }
+            for hoverID in linked {
                 links.append(StudioLink(from: .item(item.id), to: .hover(hoverID), kind: .hover))
+            }
+            // With no panel picked, the item still opens the layout's fallback panel, so that wire
+            // is shown but cannot be removed.
+            if linked.isEmpty, let fallback = document.layout.hoverPanel() {
+                links.append(StudioLink(
+                    from: .item(item.id),
+                    to: .hover(fallback.id),
+                    kind: .hover,
+                    locked: "A menu bar item with no panel linked opens this one. Link another panel to change it."
+                ))
             }
         }
         return links
@@ -149,11 +160,25 @@ public enum StudioLinks {
                 return .failure(StudioRefusal("\(source.displayName) has no accounts yet. Wait until it connects."))
             }
             guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
-            for index in result.pools.indices {
-                result.pools[index].accounts.removeAll { members.contains($0) }
+            // A pool is one provider's budget, and an account a person already put in a pool stays
+            // there: the wire only gathers the source's accounts of the pool's provider that sit
+            // in pools of their own.
+            let owned = world.accounts.filter { $0.sourceID == sourceID }
+            let providers = Set(world.accounts.filter { pool.accounts.contains($0.id) }.map(\.provider))
+            let matching = owned.filter { providers.isEmpty || providers.contains($0.provider) }
+            if providers.isEmpty, Set(matching.map(\.provider)).count > 1 {
+                return .failure(StudioRefusal("\(source.displayName) has accounts from more than one provider. Pick the ones this pool holds in its panel."))
             }
-            result.pools = upserting(pool, in: result.pools) { $0.accounts += members.filter { !$0.isEmpty } }
-            result.pools = dedupe(result.pools)
+            guard !matching.isEmpty else {
+                return .failure(StudioRefusal("\(source.displayName) has no accounts of this pool's provider."))
+            }
+            let placed = Set(document.pools.filter { $0.id != poolID }.flatMap(\.accounts))
+            let joining = matching.map(\.id.rawValue).filter { !placed.contains($0) && !pool.accounts.map(\.rawValue).contains($0) }
+            if joining.isEmpty {
+                if matching.allSatisfy({ pool.accounts.contains($0.id) }) { return .success(document) }
+                return .failure(StudioRefusal("\(source.displayName)'s accounts are already in other pools. Move single accounts in the pool's panel."))
+            }
+            result.pools = upserting(pool, in: result.pools) { $0.accounts += joining }
 
         case let (.pool(fromID), .pool(toID)):
             guard fromID != toID else { return .failure(StudioRefusal("A pool cannot overflow into itself.")) }
@@ -285,6 +310,15 @@ public enum StudioLinks {
                     for source in world.sources where source.kind == .cloudCredits {
                         lock(.source(source.id), "The \(title) block in this menu shows every credit provider. Remove that block to unlink.")
                     }
+                case .machineCPU, .machineMemory, .machineProcesses:
+                    // A machine block with no machine picked shows the first machine.
+                    if let first = world.sources.first(where: { $0.kind == .machine }) {
+                        lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")
+                    }
+                case .creditBalance, .creditBurn, .creditBreakdown:
+                    if let first = world.sources.first(where: { $0.kind == .cloudCredits }) {
+                        lock(.source(first.id), "The \(title) block shows the first credit provider. Pick one for that block to unlink this one.")
+                    }
                 default:
                     if let active = world.inUsePoolID, poolIDs.contains(active) {
                         lock(.pool(active), "The \(title) block follows the pool in use. Pick a pool for that block to unlink this one.")
@@ -352,15 +386,6 @@ public enum StudioLinks {
         return list
     }
 
-    private static func dedupe(_ pools: [Config.Pool]) -> [Config.Pool] {
-        pools.map { pool in
-            var pool = pool
-            var seen: Set<String> = []
-            pool.accounts = pool.accounts.filter { seen.insert($0).inserted }
-            return pool
-        }
-    }
-
     private static func blockTitle(_ kind: Block.Kind) -> String {
         switch kind {
         case .pools: "All pools"
@@ -398,8 +423,10 @@ public struct StudioHistory: Sendable {
         if undoStack.count > limit { undoStack.removeFirst() }
     }
 
-    /// The document to go back to from `current`, if any.
+    /// The document to go back to from `current`, if any. Steps that match `current` (edits that
+    /// returned to where they started) are skipped, so every undo changes something.
     public mutating func undo(from current: StudioDocument) -> StudioDocument? {
+        while undoStack.last == current { undoStack.removeLast() }
         guard let previous = undoStack.popLast() else { return nil }
         redoStack.append(current)
         lastRecord = nil
@@ -408,6 +435,7 @@ public struct StudioHistory: Sendable {
 
     /// The document to go forward to from `current`, if any.
     public mutating func redo(from current: StudioDocument) -> StudioDocument? {
+        while redoStack.last == current { redoStack.removeLast() }
         guard let next = redoStack.popLast() else { return nil }
         undoStack.append(current)
         lastRecord = nil

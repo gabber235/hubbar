@@ -140,46 +140,45 @@ public struct InfiniteCanvasStudio: View {
         StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: content.pool(.inUse)?.id)
     }
 
-    /// Puts the studio back to `target`: the layout through the binding, the pools through the app.
-    private func restore(_ target: StudioDocument) {
-        let current = document
-        undo.restoring(target)
-        if target.pools != current.pools, let problem = actions.replacePools?(target.pools) {
+    /// Puts the studio back to `target`: the pools through the app, the layout through the binding.
+    /// Returns false, changing nothing, when the app refuses the pools.
+    private func restore(_ target: StudioDocument) -> Bool {
+        if target.pools != document.pools, let problem = actions.replacePools?(target.pools) {
             notice = problem
+            return false
         }
+        undo.restoring(target)
         layout = target.layout
         selection = nil
+        return true
     }
 
-    /// Runs undo or redo for a toolbar click or a key press. SwiftUI can hand Command Z to the
-    /// Shift Command Z button (and the other way round), so a key press decides by the Shift key it
-    /// actually carries.
-    private func shortcutStep(redo: Bool) {
-        let event = NSApp.currentEvent
-        let wantsRedo = event?.type == .keyDown ? event?.modifierFlags.contains(.shift) == true : redo
-        if wantsRedo { redoStep() } else { undoStep() }
-    }
-
+    // History only moves once the step it hands out has been put back.
     private func undoStep() {
-        if let previous = undo.history.undo(from: document) { restore(previous) }
+        var history = undo.history
+        if let previous = history.undo(from: document), restore(previous) { undo.history = history }
     }
 
     private func redoStep() {
-        if let next = undo.history.redo(from: document) { restore(next) }
+        var history = undo.history
+        if let next = history.redo(from: document), restore(next) { undo.history = history }
     }
 
-    /// Applies a wire edit, or shows why it was refused.
-    private func apply(_ result: Result<StudioDocument, StudioRefusal>) {
+    /// Applies a wire edit and returns the edited document, or shows why it was refused.
+    @discardableResult
+    private func apply(_ result: Result<StudioDocument, StudioRefusal>) -> StudioDocument? {
         switch result {
         case let .success(next):
             notice = nil
             if next.pools != document.pools, let problem = actions.replacePools?(next.pools) {
                 notice = problem
-                return
+                return nil
             }
             if next.layout != layout { layout = next.layout }
+            return next
         case let .failure(refusal):
             notice = refusal.message
+            return nil
         }
     }
 
@@ -302,6 +301,9 @@ public struct InfiniteCanvasStudio: View {
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
             .coordinateSpace(name: Self.viewportSpace)
+            .background {
+                StudioUndoKeys(undo: undoStep, redo: redoStep)
+            }
             .background {
                 CanvasEventMonitor(
                     onPan: { delta in
@@ -462,21 +464,19 @@ public struct InfiniteCanvasStudio: View {
     private func floatingToolbar(preview: MenuContent, wires: [StudioLink]) -> some View {
         let centerAnchor = CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
         return HStack(spacing: 8) {
-            Button { shortcutStep(redo: false) } label: {
+            Button { undoStep() } label: {
                 Image(systemName: "arrow.uturn.backward")
             }
             .buttonStyle(.plain)
             .disabled(!undo.history.canUndo)
-            .keyboardShortcut("z", modifiers: .command)
-            .help("Undo")
+            .help("Undo (Command Z)")
 
-            Button { shortcutStep(redo: true) } label: {
+            Button { redoStep() } label: {
                 Image(systemName: "arrow.uturn.forward")
             }
             .buttonStyle(.plain)
             .disabled(!undo.history.canRedo)
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .help("Redo")
+            .help("Redo (Shift Command Z)")
 
             Divider().frame(height: 16)
 
@@ -778,8 +778,8 @@ public struct InfiniteCanvasStudio: View {
             ended: { _ in
                 defer { wireDrag = nil }
                 guard let drag = wireDrag, let target = drag.target else { return }
-                apply(StudioLinks.connect(drag.from, to: target, in: document, world: world))
-                if notice == nil, let made = StudioLinks.links(in: document, world: world).first(where: { $0.from == drag.from && $0.to == target }) {
+                if let next = apply(StudioLinks.connect(drag.from, to: target, in: document, world: world)),
+                   let made = StudioLinks.links(in: next, world: world).first(where: { $0.from == drag.from && $0.to == target }) {
                     selection = .link(made.id)
                 }
             },
@@ -962,7 +962,8 @@ struct WirePort {
     let space: String
     let changed: (DragGesture.Value) -> Void
     let ended: (DragGesture.Value) -> Void
-    /// While a wire hovers this card: nil when the wire would link, else why it would not.
+    /// While a wire hovers this card: success when it would link, failure with the reason when it
+    /// would not. Nil when no wire is over the card.
     let hoverVerdict: Result<Void, StudioRefusal>?
 }
 
@@ -1471,6 +1472,68 @@ private extension View {
             GeometryReader { geometry in
                 Color.clear.preference(key: StudioTargetFramesKey.self, value: [target: geometry.frame(in: .named(space))])
             }
+        }
+    }
+}
+
+/// Catches Command Z and Shift Command Z in the studio's window for the studio's own undo. A text
+/// field being edited keeps the keys for its own undo. A key monitor reads the Shift key the press
+/// really carries, which SwiftUI keyboard shortcuts on two buttons did not reliably do.
+private struct StudioUndoKeys: NSViewRepresentable {
+    var undo: () -> Void
+    var redo: () -> Void
+
+    func makeNSView(context: Context) -> KeyView {
+        let view = KeyView()
+        view.undo = undo
+        view.redo = redo
+        return view
+    }
+
+    func updateNSView(_ nsView: KeyView, context: Context) {
+        nsView.undo = undo
+        nsView.redo = redo
+    }
+
+    static func dismantleNSView(_ nsView: KeyView, coordinator: ()) {
+        nsView.teardown()
+    }
+
+    final class KeyView: NSView {
+        var undo: (() -> Void)?
+        var redo: (() -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil, monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    self?.handle(event) ?? event
+                }
+            } else if window == nil {
+                teardown()
+            }
+        }
+
+        isolated deinit {
+            teardown()
+        }
+
+        func teardown() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let window, event.window === window,
+                  event.charactersIgnoringModifiers?.lowercased() == "z" else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard flags == .command || flags == [.command, .shift] else { return event }
+            if window.firstResponder is NSText { return event }
+            if flags.contains(.shift) { redo?() } else { undo?() }
+            return nil
         }
     }
 }
