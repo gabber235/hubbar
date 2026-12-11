@@ -49,10 +49,14 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
     let grip = rig.window(430, 371)
     try await rig.drag(from: grip, to: CGPoint(x: grip.x, y: grip.y - 70), hold: .milliseconds(200))
     try rig.snapshot("areas-3b-note-over-wires")
-    rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the toolbar saves the text typed into it")
 
-    // 3. Click the empty canvas to finish the note, save the view, pan away, then return to it.
+    // 3. Click the empty canvas to finish the note, then save the view, pan away, then return to it.
+    // The text is saved once, when editing ends.
     try await rig.click(rig.window(820, 330))
+    rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the toolbar saves the text typed into it")
+    // Studio history groups changes less than 0.8 seconds apart into one undo step; wait past it
+    // so saving the view is a step of its own, as it is when a person does it.
+    try await Task.sleep(for: .seconds(1))
     try await rig.click(StudioToolbar.saveView(in: rig))
     let viewRect = CGRect(x: 0, y: 150, width: 850, height: 500)
     let saved = rig.pixels(viewRect)

@@ -8,6 +8,10 @@ public enum CanvasTint: String, Codable, Sendable, CaseIterable {
 /// A titled, tinted rectangle behind the nodes that groups them ("Coding", "Machines"). Dragging it
 /// carries what lies inside (`CanvasLayout.movingArea`).
 public struct CanvasArea: Codable, Equatable, Sendable, Identifiable {
+    /// The smallest an area can be resized to, so its title and handle stay usable.
+    public static let minimumWidth: Double = 160
+    public static let minimumHeight: Double = 100
+
     public var id: String
     public var title: String
     public var x: Double
@@ -34,6 +38,24 @@ public struct CanvasArea: Codable, Equatable, Sendable, Identifiable {
         self.tint = tint
     }
 
+    /// Reads an area leniently: a missing field or a tint this version does not know takes its
+    /// default, so one odd area never stops the whole layout file from loading.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? "New area"
+        x = try container.decodeIfPresent(Double.self, forKey: .x) ?? 0
+        y = try container.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 480
+        height = try container.decodeIfPresent(Double.self, forKey: .height) ?? 320
+        tint = (try? container.decodeIfPresent(CanvasTint.self, forKey: .tint)) ?? .indigo
+    }
+
+    /// Whether `other` lies wholly inside this area.
+    public func contains(_ other: CanvasArea) -> Bool {
+        other.x >= x && other.y >= y && other.x + other.width <= x + width && other.y + other.height <= y + height
+    }
+
     /// Whether `point` lies inside. The right and bottom edges belong to the space beside the area,
     /// so two areas that touch never both claim a node.
     public func contains(_ point: CanvasPoint) -> Bool {
@@ -57,6 +79,15 @@ public struct CanvasNote: Codable, Equatable, Sendable, Identifiable {
         self.x = x
         self.y = y
         self.width = width
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+        x = try container.decodeIfPresent(Double.self, forKey: .x) ?? 0
+        y = try container.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        width = try container.decodeIfPresent(Double.self, forKey: .width) ?? Self.defaultWidth
     }
 
     /// The first line, trimmed.
@@ -85,6 +116,13 @@ public struct CanvasCamera: Codable, Equatable, Sendable {
         self.y = y
         self.zoom = zoom
     }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        x = try container.decodeIfPresent(Double.self, forKey: .x) ?? 0
+        y = try container.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        zoom = try container.decodeIfPresent(Double.self, forKey: .zoom) ?? 1
+    }
 }
 
 /// A camera saved by name, so a part of a large canvas is one click away.
@@ -98,11 +136,19 @@ public struct CanvasView: Codable, Equatable, Sendable, Identifiable {
         self.name = name
         self.camera = camera
     }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "View"
+        camera = try container.decodeIfPresent(CanvasCamera.self, forKey: .camera) ?? CanvasCamera(x: 0, y: 0, zoom: 1)
+    }
 }
 
 public extension CanvasLayout {
     /// The layout with the area moved by `delta`, carrying every node and note whose top left point
-    /// lies inside the area's old rectangle. A node counts by its saved position, so a node that was
+    /// lies inside the area's old rectangle, and every other area wholly inside it. Each thing moves
+    /// once, however many of the moved areas hold it; an area that only overlaps stays put. A node counts by its saved position, so a node that was
     /// never placed (it has no entry in `positions` and sits at its default spot) is not carried;
     /// the studio saves the spots it draws before it moves an area, so this holds for what is seen.
     func movingArea(_ id: String, by delta: CanvasPoint) -> CanvasLayout {
@@ -111,6 +157,10 @@ public extension CanvasLayout {
         var next = self
         next.areas[index].x += delta.x
         next.areas[index].y += delta.y
+        for nested in next.areas.indices where nested != index && old.contains(areas[nested]) {
+            next.areas[nested].x += delta.x
+            next.areas[nested].y += delta.y
+        }
         for (node, point) in positions where old.contains(point) {
             next.positions[node] = CanvasPoint(x: point.x + delta.x, y: point.y + delta.y)
         }
@@ -118,6 +168,46 @@ public extension CanvasLayout {
             next.notes[noteIndex].x += delta.x
             next.notes[noteIndex].y += delta.y
         }
+        return next
+    }
+
+    /// Of the nodes drawn at `drawn`, those with no saved spot that lie inside the area. Moving an
+    /// area carries nodes by their saved spots, so these need saving first or they stay behind.
+    func unsavedSpots(carriedBy areaID: String, drawn: [String: CanvasPoint]) -> [String: CanvasPoint] {
+        guard let area = areas.first(where: { $0.id == areaID }) else { return [:] }
+        return drawn.filter { node, spot in positions[node] == nil && area.contains(spot) }
+    }
+
+    mutating func setTitle(_ title: String, ofArea id: String) {
+        guard let index = areas.firstIndex(where: { $0.id == id }) else { return }
+        areas[index].title = title
+    }
+
+    mutating func setTint(_ tint: CanvasTint, ofArea id: String) {
+        guard let index = areas.firstIndex(where: { $0.id == id }) else { return }
+        areas[index].tint = tint
+    }
+
+    mutating func setText(_ text: String, ofNote id: String) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].text = text
+    }
+
+    /// The layout with the area's bottom right corner dragged by `delta`. What is inside stays put.
+    func resizingArea(_ id: String, by delta: CanvasPoint) -> CanvasLayout {
+        guard let index = areas.firstIndex(where: { $0.id == id }) else { return self }
+        var next = self
+        next.areas[index].width = max(CanvasArea.minimumWidth, areas[index].width + delta.x)
+        next.areas[index].height = max(CanvasArea.minimumHeight, areas[index].height + delta.y)
+        return next
+    }
+
+    /// The layout with one note moved by `delta`.
+    func movingNote(_ id: String, by delta: CanvasPoint) -> CanvasLayout {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return self }
+        var next = self
+        next.notes[index].x += delta.x
+        next.notes[index].y += delta.y
         return next
     }
 

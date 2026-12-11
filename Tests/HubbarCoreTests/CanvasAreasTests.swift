@@ -56,6 +56,19 @@ struct CanvasAreasTests {
         #expect(moved.notes[1].x == 500 && moved.notes[1].y == 500)
     }
 
+    /// An area wholly inside the dragged area moves with it, and what lies in both moves once. An
+    /// area that only overlaps the dragged one stays where it is.
+    @Test func movingAnAreaCarriesAreasWhollyInsideIt() {
+        var canvas = organized
+        canvas.areas.append(CanvasArea(id: "nested", title: "Hub", x: 20, y: 20, width: 100, height: 100))
+        canvas.areas.append(CanvasArea(id: "overlap", title: "Wide", x: 300, y: 0, width: 400, height: 100))
+        let moved = canvas.movingArea("coding", by: CanvasPoint(x: 50, y: 10))
+        #expect(moved.areas[1].x == 70 && moved.areas[1].y == 30)
+        #expect(moved.areas[2].x == 300 && moved.areas[2].y == 0)
+        // The hub lies inside both areas and moves by the delta once.
+        #expect(moved.positions["source:hub"] == CanvasPoint(x: 90, y: 50))
+    }
+
     /// Moving an area that does not exist changes nothing.
     @Test func movingAMissingAreaChangesNothing() {
         #expect(organized.movingArea("gone", by: CanvasPoint(x: 10, y: 10)) == organized)
@@ -103,6 +116,34 @@ struct CanvasAreasTests {
         #expect(canvas.areas.isEmpty)
         #expect(canvas.positions == organized.positions)
         #expect(canvas.notes.map(\.id) == ["inside"])
+    }
+
+    /// Renaming, recoloring and rewriting change only the area or note named; unknown ids change
+    /// nothing.
+    @Test func areasAndNotesAreEditedByID() {
+        var canvas = organized
+        canvas.setTitle("Machines", ofArea: "coding")
+        canvas.setTint(.gray, ofArea: "coding")
+        canvas.setText("Done", ofNote: "outside")
+        #expect(canvas.areas[0].title == "Machines" && canvas.areas[0].tint == .gray)
+        #expect(canvas.notes[1].text == "Done" && canvas.notes[0] == organized.notes[0])
+        var unchanged = organized
+        unchanged.setTitle("x", ofArea: "gone")
+        unchanged.setTint(.gray, ofArea: "gone")
+        unchanged.setText("x", ofNote: "gone")
+        #expect(unchanged == organized)
+    }
+
+    /// Moving an area must carry nodes never placed by hand, which have no saved spot; only those
+    /// whose drawn spot lies inside the area count.
+    @Test func anAreaCarriesTheUnplacedNodesDrawnInsideIt() {
+        let drawn = [
+            "source:hub": CanvasPoint(x: 1, y: 1),
+            "pool:spare": CanvasPoint(x: 10, y: 10),
+            "pool:far": CanvasPoint(x: 900, y: 10),
+        ]
+        #expect(organized.unsavedSpots(carriedBy: "coding", drawn: drawn) == ["pool:spare": CanvasPoint(x: 10, y: 10)])
+        #expect(organized.unsavedSpots(carriedBy: "gone", drawn: drawn).isEmpty)
     }
 
     /// Saved views are numbered after the highest number in use, and can be renamed and deleted.
@@ -195,22 +236,50 @@ struct CanvasAreasTests {
         #expect(!history.canUndo)
     }
 
-    /// While an area or note is dragged the canvas shows it where the pointer has it: an area's
-    /// corner resizes it, never below a usable size, and a note moves alone.
-    @Test func draggingResizesAreasAndMovesNotes() {
-        let grow = CanvasOrganizerDrag(kind: .resizeArea("coding"), delta: CanvasPoint(x: 60, y: -500)).apply(to: organized)
-        #expect(grow.areas[0].width == 460 && grow.areas[0].height == CanvasOrganizerDrag.minimumAreaSize.height)
-        #expect(grow.positions == organized.positions)
+    /// An area's corner resizes it, never below a usable size, and leaves what is inside alone; a
+    /// note moves by itself. Unknown ids change nothing.
+    @Test func resizingAreasAndMovingNotes() {
+        let grown = organized.resizingArea("coding", by: CanvasPoint(x: 60, y: -500))
+        #expect(grown.areas[0].width == 460 && grown.areas[0].height == CanvasArea.minimumHeight)
+        #expect(organized.resizingArea("coding", by: CanvasPoint(x: -900, y: 0)).areas[0].width == CanvasArea.minimumWidth)
+        #expect(grown.positions == organized.positions && grown.notes == organized.notes)
 
-        let note = CanvasOrganizerDrag(kind: .moveNote("outside"), delta: CanvasPoint(x: -10, y: 5)).apply(to: organized)
+        let note = organized.movingNote("outside", by: CanvasPoint(x: -10, y: 5))
         #expect(note.notes[1].x == 490 && note.notes[1].y == 505)
-        #expect(note.areas == organized.areas)
+        #expect(note.areas == organized.areas && note.notes[0] == organized.notes[0])
 
-        let area = CanvasOrganizerDrag(kind: .moveArea("coding"), delta: CanvasPoint(x: 5, y: 5)).apply(to: organized)
-        #expect(area == organized.movingArea("coding", by: CanvasPoint(x: 5, y: 5)))
+        #expect(organized.resizingArea("gone", by: CanvasPoint(x: 1, y: 1)) == organized)
+        #expect(organized.movingNote("gone", by: CanvasPoint(x: 1, y: 1)) == organized)
+    }
 
-        #expect(CanvasOrganizerDrag(kind: .resizeArea("gone"), delta: CanvasPoint(x: 1, y: 1)).apply(to: organized) == organized)
-        #expect(CanvasOrganizerDrag(kind: .moveNote("gone"), delta: CanvasPoint(x: 1, y: 1)).apply(to: organized) == organized)
+    /// A hand edited or newer layout file with an unknown tint or missing fields still loads: each
+    /// missing or unknown value falls back to its default instead of failing the whole file.
+    @Test func areasNotesAndViewsWithOddFieldsStillLoad() throws {
+        let json = #"""
+        {
+          "areas": [{"id": "a", "title": "Coding", "x": 1, "y": 2, "tint": "magenta"}, {"x": 5}],
+          "notes": [{"id": "n", "x": 3, "y": 4}],
+          "views": [{"id": "v", "camera": {"x": 1, "y": 2}}, {"name": "Lost"}]
+        }
+        """#
+        let canvas = try JSONDecoder().decode(CanvasLayout.self, from: Data(json.utf8))
+        #expect(canvas.areas[0] == CanvasArea(id: "a", title: "Coding", x: 1, y: 2, width: 480, height: 320, tint: .indigo))
+        #expect(canvas.areas[1].x == 5 && canvas.areas[1].y == 0 && canvas.areas[1].title == "New area" && !canvas.areas[1].id.isEmpty)
+        #expect(canvas.notes == [CanvasNote(id: "n", text: "", x: 3, y: 4, width: CanvasNote.defaultWidth)])
+        #expect(canvas.views[0].name == "View" && canvas.views[0].camera == CanvasCamera(x: 1, y: 2, zoom: 1))
+        #expect(canvas.views[1].name == "Lost" && canvas.views[1].camera == CanvasCamera(x: 0, y: 0, zoom: 1))
+    }
+
+    /// While an area or note is dragged the canvas shows it where the pointer has it. A moved area
+    /// also carries the nodes inside it that were never placed, by the spots read when it started.
+    @Test func aDragShowsWhatItMovesWhereThePointerHasIt() {
+        let delta = CanvasPoint(x: 5, y: 5)
+        let unplaced = CanvasOrganizerDrag(kind: .moveArea("coding"), delta: delta, unsavedSpots: ["pool:spare": CanvasPoint(x: 10, y: 10)])
+        let carried = unplaced.apply(to: organized)
+        #expect(carried.positions["pool:spare"] == CanvasPoint(x: 15, y: 15))
+        #expect(carried.areas == organized.movingArea("coding", by: delta).areas)
+        #expect(CanvasOrganizerDrag(kind: .resizeArea("coding"), delta: delta).apply(to: organized) == organized.resizingArea("coding", by: delta))
+        #expect(CanvasOrganizerDrag(kind: .moveNote("inside"), delta: delta).apply(to: organized) == organized.movingNote("inside", by: delta))
     }
 
     /// A saved view's segment lights up when the canvas looks where it saved, give or take a
