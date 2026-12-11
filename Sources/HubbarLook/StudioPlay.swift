@@ -20,16 +20,22 @@ import SwiftUI
 final class StudioStage {
     var layout: HubbarCore.Layout
     var budgets: [Config.Budget]
+    /// How many times the studio saved budgets, so a script can tell one save from several.
+    var budgetSaves = 0
+    /// Outlooks added to the sample's, for pools a script's budgets play out as.
+    let outlooks: [String: PoolOutlook]
 
-    init(layout: HubbarCore.Layout, budgets: [Config.Budget]) {
+    init(layout: HubbarCore.Layout, budgets: [Config.Budget], outlooks: [String: PoolOutlook] = [:]) {
         self.layout = layout
         self.budgets = budgets
+        self.outlooks = outlooks
     }
 
     var content: MenuContent {
         var content = Sample.live
         content.layout = layout
         content.pools = Pool.resolve(budgets: budgets, accounts: content.accounts)
+        content.outlooks.merge(outlooks) { _, added in added }
         return content
     }
 }
@@ -44,6 +50,7 @@ private struct StudioStageView: View {
             configuredBudgets: stage.budgets,
             actions: StudioActions(replaceBudgets: { budgets in
                 stage.budgets = budgets
+                stage.budgetSaves += 1
                 return nil
             })
         )
@@ -152,6 +159,17 @@ final class StudioRig {
         try await Task.sleep(for: .milliseconds(600))
     }
 
+    /// Two clicks in quick succession, as a person selects a word.
+    func doubleClick(_ point: CGPoint) async throws {
+        for clicks in 1 ... 2 {
+            mouse(.leftMouseDown, point, clicks: clicks)
+            try await Task.sleep(for: .milliseconds(40))
+            mouse(.leftMouseUp, point, clicks: clicks)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
     func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags) async throws {
         post(characters, code: code, flags: flags)
         try await Task.sleep(for: .milliseconds(700))
@@ -232,7 +250,7 @@ final class StudioRig {
 func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }

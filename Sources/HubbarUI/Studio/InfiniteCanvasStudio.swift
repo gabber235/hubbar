@@ -28,7 +28,7 @@ public struct InfiniteCanvasStudio: View {
     @State private var wireDrag: WireDrag?
     /// Wire edits, undo and the notice of a refused edit.
     @State var editor = StudioEditor()
-    @State private var nodeSizes: [String: CGSize] = [:]
+    @State var nodeSizes: [String: CGSize] = [:]
     @State private var activeTarget: SurfaceTarget?
 
     // Live block drag-and-drop state (in `rootSpace` coordinates).
@@ -57,7 +57,7 @@ public struct InfiniteCanvasStudio: View {
     public var body: some View {
         let shownLayout = shownLayout
         let preview = content.with(shownLayout)
-        let wires = StudioLinks.links(in: StudioDocument(budgets: configuredBudgets, layout: shownLayout), world: world)
+        let wires = StudioCanvas.links(in: StudioDocument(budgets: configuredBudgets, layout: shownLayout), world: world)
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
         HStack(spacing: 0) {
@@ -117,12 +117,7 @@ public struct InfiniteCanvasStudio: View {
         .onPreferenceChange(StudioBlockFramesKey.self) { blockFrames = $0 }
         .onPreferenceChange(StudioTargetFramesKey.self) { targetFrames = $0 }
         .onDeleteCommand { handleDelete() }
-        .onExitCommand {
-            blockDrag = nil
-            wireDrag = nil
-            editor.notice = nil
-            selection = nil
-        }
+        .onExitCommand(perform: closeAll)
         .onChange(of: shownDocument) { old, new in
             editor.changed(from: old, to: new)
         }
@@ -143,24 +138,32 @@ public struct InfiniteCanvasStudio: View {
     }
 
     /// What the studio edits right now.
-    private var document: StudioDocument {
+    var document: StudioDocument {
         editor.document(shown: shownDocument)
     }
 
-    private var world: StudioWorld {
+    var world: StudioWorld {
         StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: content.pool(.inUse)?.id)
     }
 
-    private var write: StudioWrite {
+    var write: StudioWrite {
         StudioWrite(budgets: { actions.replaceBudgets?($0) }, layout: { layout = $0 })
     }
 
+    /// Escape: drops a drag in progress and the notice, and closes what is selected or open.
+    private func closeAll() {
+        blockDrag = nil
+        wireDrag = nil
+        editor.notice = nil
+        selection = nil
+    }
+
     private func undoStep() {
-        if editor.undo(from: document, write: write) { selection = nil }
+        if editor.undo(from: document, write: write) { selection = keptAfterHistoryStep }
     }
 
     private func redoStep() {
-        if editor.redo(from: document, write: write) { selection = nil }
+        if editor.redo(from: document, write: write) { selection = keptAfterHistoryStep }
     }
 
     @discardableResult
@@ -169,7 +172,7 @@ public struct InfiniteCanvasStudio: View {
     }
 
     private func unlink(_ link: StudioLink) {
-        if apply(StudioLinks.disconnect(link, in: document, world: world)) != nil { selection = nil }
+        if apply(StudioCanvas.disconnect(link, in: document, world: world)) != nil { selection = nil }
     }
 
     // MARK: Infinite Canvas Stage
@@ -213,21 +216,9 @@ public struct InfiniteCanvasStudio: View {
                         .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
                     }
 
-                    // 2. Pool Nodes
-                    ForEach(preview.pools) { pool in
-                        let nodeID = "pool:\(pool.id)"
-                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
-                        PoolCanvasCard(
-                            pool: pool,
-                            content: preview,
-                            selected: selection == .pool(pool.id),
-                            portY: Self.portY(for: nodeID),
-                            onSelect: { selection = .pool(pool.id) },
-                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
-                        )
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
-                        .offset(x: pos.x, y: pos.y)
-                        .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
+                    // 2. Budget cards, and pools of lone accounts
+                    ForEach(cardPools(in: preview)) { pool in
+                        poolNode(pool, shownLayout: shownLayout, preview: preview)
                     }
 
                     // 3. Menu Bar Item + Multi-Column / Swipeable Menu Nodes
@@ -290,7 +281,7 @@ public struct InfiniteCanvasStudio: View {
             .clipped()
             .coordinateSpace(name: Self.viewportSpace)
             .background {
-                StudioUndoKeys(undo: undoStep, redo: redoStep)
+                StudioUndoKeys(undo: undoStep, redo: redoStep, close: closeAll)
             }
             .background {
                 CanvasEventMonitor(
@@ -388,7 +379,7 @@ public struct InfiniteCanvasStudio: View {
 
     /// Fixed Y distance from the top edge of each card to the center of its input/output ports,
     /// shared verbatim by the card's `CanvasPort` overlays and the wire endpoints.
-    private static func portY(for nodeID: String) -> CGFloat {
+    static func portY(for nodeID: String) -> CGFloat {
         if nodeID.hasPrefix("item:") { return 58 }
         return 44
     }
@@ -548,7 +539,7 @@ public struct InfiniteCanvasStudio: View {
             Button {
                 let arranged = StudioGraph.arrangedPositions(
                     sources: preview.sources,
-                    pools: preview.pools,
+                    pools: cardPools(in: preview),
                     items: layout.items,
                     hoverPanels: layout.hoverPanels,
                     links: wires,
@@ -637,7 +628,7 @@ public struct InfiniteCanvasStudio: View {
             .onEnded { _ in magnifyStart = nil }
     }
 
-    private func nodeDragGesture(nodeID: String, startPos: CanvasPoint) -> some Gesture {
+    func nodeDragGesture(nodeID: String, startPos: CanvasPoint) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.viewportSpace))
             .onChanged { value in
                 guard blockDrag == nil else { return }
@@ -717,7 +708,7 @@ public struct InfiniteCanvasStudio: View {
             ?? StudioGraph.defaultPosition(
                 for: nodeID,
                 sources: preview.sources,
-                pools: preview.pools,
+                pools: cardPools(in: preview),
                 items: shownLayout.items,
                 hoverPanels: shownLayout.hoverPanels
             )
@@ -742,7 +733,7 @@ public struct InfiniteCanvasStudio: View {
     /// Every node's canvas id, in drawing order.
     func nodeIDs(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [String] {
         preview.sources.map { "source:\($0.id)" }
-            + preview.pools.map { "pool:\($0.id)" }
+            + cardPools(in: preview).map { "pool:\($0.id)" }
             + shownLayout.items.map { "item:\($0.id)" }
             + shownLayout.hoverPanels.map { "hover:\($0.id)" }
     }
@@ -770,7 +761,7 @@ public struct InfiniteCanvasStudio: View {
         }
     }
 
-    private func wirePort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> WirePort {
+    func wirePort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> WirePort {
         let node = StudioNode(id: nodeID)
         let verdict: Result<Void, StudioRefusal>? = if let drag = wireDrag, drag.target == node { drag.verdict } else { nil }
         return WirePort(
@@ -782,7 +773,7 @@ public struct InfiniteCanvasStudio: View {
                 let hit = StudioGraph.node(at: point, frames: nodeFrames(in: shownLayout, preview: preview))
                 let target = hit == node ? nil : hit
                 let verdict = target.map { target in
-                    StudioLinks.connect(node, to: target, in: document, world: world).map { _ in () }
+                    StudioCanvas.connect(node, to: target, in: document, world: world).map { _ in () }
                 }
                 editor.notice = nil
                 selection = nil
@@ -797,8 +788,8 @@ public struct InfiniteCanvasStudio: View {
             ended: { _ in
                 defer { wireDrag = nil }
                 guard let drag = wireDrag, let target = drag.target else { return }
-                if let next = apply(StudioLinks.connect(drag.from, to: target, in: document, world: world)),
-                   let made = StudioLinks.links(in: next, world: world).first(where: { $0.from == drag.from && $0.to == target }) {
+                if let next = apply(StudioCanvas.connect(drag.from, to: target, in: document, world: world)),
+                   let made = StudioCanvas.links(in: next, world: world).first(where: { $0.from == drag.from && $0.to == target }) {
                     selection = .link(made.id)
                 }
             },
@@ -818,9 +809,13 @@ public struct InfiniteCanvasStudio: View {
         case let .source(id):
             actions.deleteSource?(id)
         case let .pool(id):
-            actions.deleteBudget?(id)
+            if document.budgets.budget(id) != nil {
+                editBudgets(document.budgets.deletingBudget(id))
+            } else {
+                actions.deleteBudget?(id)
+            }
         case let .link(id):
-            if let link = StudioLinks.links(in: document, world: world).first(where: { $0.id == id }) {
+            if let link = StudioCanvas.links(in: document, world: world).first(where: { $0.id == id }) {
                 unlink(link)
             }
             return
@@ -924,7 +919,7 @@ private struct DotGridBackground: View {
 
 /// A dot on a card's edge. Output dots start a wire when dragged; input dots only show where wires
 /// arrive.
-private struct CanvasPort: View {
+struct CanvasPort: View {
     let color: Color
     var wire: WirePort?
     @State private var hovering = false
@@ -966,7 +961,7 @@ struct WirePort {
     let hoverVerdict: Result<Void, StudioRefusal>?
 }
 
-private extension View {
+extension View {
     func wireTarget(_ wire: WirePort) -> some View {
         overlay {
             if let verdict = wire.hoverVerdict {
@@ -1062,7 +1057,7 @@ private struct SourceCanvasCard: View {
     }
 }
 
-private struct PoolCanvasCard: View {
+struct PoolCanvasCard: View {
     let pool: Pool
     let content: MenuContent
     let selected: Bool
@@ -1475,23 +1470,27 @@ private extension View {
     }
 }
 
-/// Catches Command Z and Shift Command Z in the studio's window for the studio's own undo. A text
-/// field being edited keeps the keys for its own undo. A key monitor reads the Shift key the press
+/// Catches Command Z and Shift Command Z in the studio's window for the studio's own undo, and
+/// Escape to close what is open, which SwiftUI's exit command missed while no view held focus. A
+/// text field being edited keeps the keys for its own undo and cancel. A key monitor reads the Shift key the press
 /// really carries, which SwiftUI keyboard shortcuts on two buttons did not reliably do.
 private struct StudioUndoKeys: NSViewRepresentable {
     var undo: () -> Void
     var redo: () -> Void
+    var close: () -> Void
 
     func makeNSView(context: Context) -> KeyView {
         let view = KeyView()
         view.undo = undo
         view.redo = redo
+        view.close = close
         return view
     }
 
     func updateNSView(_ nsView: KeyView, context: Context) {
         nsView.undo = undo
         nsView.redo = redo
+        nsView.close = close
     }
 
     static func dismantleNSView(_ nsView: KeyView, coordinator: ()) {
@@ -1501,6 +1500,7 @@ private struct StudioUndoKeys: NSViewRepresentable {
     final class KeyView: NSView {
         var undo: (() -> Void)?
         var redo: (() -> Void)?
+        var close: (() -> Void)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -1531,6 +1531,7 @@ private struct StudioUndoKeys: NSViewRepresentable {
             switch key {
             case .undo: undo?()
             case .redo: redo?()
+            case .close: close?()
             }
             return nil
         }

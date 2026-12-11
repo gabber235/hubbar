@@ -94,7 +94,7 @@ private enum StudioToolbar {
 
 /// The share of pixels that differ clearly between two pictures of the same size.
 @MainActor
-private func difference(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Double {
+func difference(_ lhs: NSBitmapImageRep, _ rhs: NSBitmapImageRep) -> Double {
     guard lhs.pixelsWide == rhs.pixelsWide, lhs.pixelsHigh == rhs.pixelsHigh else { return 1 }
     var differing = 0
     for y in stride(from: 0, to: lhs.pixelsHigh, by: 2) {
