@@ -23,6 +23,8 @@ final class StudioEditor {
     private(set) var latest: StudioDocument?
     /// The document undo or redo is putting back, so that change is not recorded as a new step.
     private var putting: StudioDocument?
+    /// Whether the next change is a step of its own (`separateNextChange`).
+    private var nextIsSeparate = false
 
     init(history: StudioHistory = StudioHistory()) {
         self.history = history
@@ -33,14 +35,22 @@ final class StudioEditor {
         latest ?? shown
     }
 
+    /// Makes the next change its own undo step, for a finished edit or a single action. Call it
+    /// only right before a write that changes the document, so it never lingers onto a later change.
+    func separateNextChange() {
+        nextIsSeparate = true
+    }
+
     /// Records a change the view saw, unless undo or redo made it.
     func changed(from old: StudioDocument, to new: StudioDocument, at now: Date = Date()) {
         latest = new
+        let separate = nextIsSeparate
+        nextIsSeparate = false
         if new == putting {
             putting = nil
             return
         }
-        history.record(old, at: now)
+        history.record(old, at: now, separate: separate)
     }
 
     /// Applies a wire edit and returns the edited document, or notes why it did not happen.

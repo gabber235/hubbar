@@ -524,7 +524,9 @@ public struct InfiniteCanvasStudio: View {
             Divider().frame(height: 16)
 
             Button {
-                selection = .area(layout.canvas.addArea(centeredOn: visibleCenter))
+                var id = ""
+                editCanvas { id = $0.addArea(centeredOn: visibleCenter) }
+                selection = .area(id)
             } label: {
                 Label("Area", systemImage: "rectangle.dashed")
             }
@@ -532,7 +534,9 @@ public struct InfiniteCanvasStudio: View {
             .help("Add an area to group boxes")
 
             Button {
-                selection = .note(layout.canvas.addNote(centeredOn: visibleCenter))
+                var id = ""
+                editCanvas { id = $0.addNote(centeredOn: visibleCenter) }
+                selection = .note(id)
             } label: {
                 Label("Note", systemImage: "note.text")
             }
@@ -821,9 +825,9 @@ public struct InfiniteCanvasStudio: View {
             }
             return
         case let .area(id):
-            layout.canvas.removeArea(id)
+            editCanvas { $0.removeArea(id) }
         case let .note(id):
-            layout.canvas.removeNote(id)
+            editCanvas { $0.removeNote(id) }
         }
         self.selection = nil
     }

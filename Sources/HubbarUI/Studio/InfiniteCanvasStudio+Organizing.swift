@@ -11,10 +11,10 @@ extension InfiniteCanvasStudio {
                 selected: selection == .area(area.id),
                 handlers: organizerHandlers,
                 select: { select(.area(area.id)) },
-                commitTitle: { layout.canvas.setTitle($0, ofArea: area.id) },
-                retint: { layout.canvas.setTint($0, ofArea: area.id) },
+                commitTitle: { title in editCanvas { $0.setTitle(title, ofArea: area.id) } },
+                retint: { tint in editCanvas { $0.setTint(tint, ofArea: area.id) } },
                 remove: {
-                    layout.canvas.removeArea(area.id)
+                    editCanvas { $0.removeArea(area.id) }
                     if selection == .area(area.id) { selection = nil }
                 }
             )
@@ -29,10 +29,20 @@ extension InfiniteCanvasStudio {
                 selected: selection == .note(note.id),
                 handlers: organizerHandlers,
                 select: { select(.note(note.id)) },
-                commit: { layout.canvas.setText($0, ofNote: note.id) }
+                commit: { text in editCanvas { $0.setText(text, ofNote: note.id) } }
             )
             .offset(x: note.x, y: note.y)
         }
+    }
+
+    /// Applies a finished edit or a single action to the canvas as an undo step of its own, so it
+    /// never joins a change made a moment before or after it.
+    func editCanvas(_ change: (inout CanvasLayout) -> Void) {
+        var canvas = layout.canvas
+        change(&canvas)
+        guard canvas != layout.canvas else { return }
+        editor.separateNextChange()
+        layout.canvas = canvas
     }
 
     private func select(_ next: StudioSelection) {
@@ -75,9 +85,9 @@ extension InfiniteCanvasStudio {
                     viewport = CanvasViewport(camera: camera)
                 }
             },
-            save: { layout.canvas.saveView(viewport.camera) },
-            rename: { id, name in layout.canvas.renameView(id, to: name) },
-            remove: { id in layout.canvas.removeView(id) }
+            save: { editCanvas { $0.saveView(viewport.camera) } },
+            rename: { id, name in editCanvas { $0.renameView(id, to: name) } },
+            remove: { id in editCanvas { $0.removeView(id) } }
         )
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
