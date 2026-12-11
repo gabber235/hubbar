@@ -58,44 +58,27 @@ struct StudioLayoutTests {
         #expect(layout.block("menu-outlook")?.options["hoverPanel"] == "pool-default")
     }
 
-    @Test func wiresAndAutoArrangeConnectSourcesPoolsMenusAndHovers() {
+    @Test func removingAHoverPanelRepointsMenusThatOpenedIt() {
         var layout = Layout.standard
-        let now = date("2026-12-05T00:00:00Z")
-        let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "a@example.com", status: .active, requestsServed: 1, recentRequests: [], sourceID: "hub")
-        let b = Account(id: AccountID(rawValue: "b"), provider: .claude, label: "b@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub")
-        let pools = Pool.resolve([
-            Config.Pool(id: "main", name: "Main", accounts: ["a"], overflow: "spare"),
-            Config.Pool(id: "spare", name: "Spare", accounts: ["b"]),
-        ], accounts: [a, b])
-        let content = MenuContent(
-            connection: .live,
-            accounts: [a, b],
-            busy: a.id,
-            quotas: [:],
-            now: now,
-            pools: pools,
-            layout: layout,
-            sources: [.cliProxy(id: "hub", url: URL(string: "https://hub.example.net")!)]
-        )
+        let second = layout.addHoverPanel(name: "Second")
+        layout.items[0].defaultHoverID = second
+        layout.canvas.positions["hover:\(second)"] = CanvasPoint(x: 1, y: 1)
+        layout.removeHoverPanel(second)
+        #expect(layout.items[0].defaultHoverID == "pool-default")
+        #expect(layout.canvas.positions["hover:\(second)"] == nil)
+    }
 
-        let wire = layout.connectWire(fromNode: "source:hub", toNode: "item:main")
-        #expect(wire != nil)
-        #expect(layout.connectWire(fromNode: "source:hub", toNode: "source:hub") == nil)
+    @Test func theLastColumnOfAMenuCannotBeRemoved() {
+        var layout = Layout.standard
+        layout.removeColumn("col-1", from: "main")
+        #expect(layout.items[0].columns.map(\.id) == ["col-1"])
+    }
 
-        layout.autoArrange(sourceIDs: ["hub"], poolIDs: ["main", "spare"])
-        #expect(layout.canvas.positions["source:hub"] != nil)
-        #expect(layout.canvas.positions["pool:main"] != nil)
-        #expect(layout.canvas.positions["item:main"] != nil)
-        #expect(layout.canvas.positions["hover:pool-default"] != nil)
-
-        let derived = StudioGraph.wires(layout: layout, content: content)
-        #expect(derived.contains { $0.fromNode == "source:hub" && $0.toNode == "pool:main" && $0.style == .data })
-        #expect(derived.contains { $0.fromNode == "pool:main" && $0.toNode == "pool:spare" && $0.style == .overflow })
-        #expect(derived.contains { $0.fromNode == "pool:main" && $0.toNode == "item:main" && $0.style == .data })
-        #expect(derived.contains { $0.fromNode == "item:main" && $0.toNode == "hover:pool-default" && $0.style == .hover })
-        #expect(derived.contains { $0.style == .custom && $0.explicitWireID == wire?.id })
-
-        if let id = wire?.id { layout.removeWire(id) }
-        #expect(layout.canvas.wires.isEmpty)
+    @Test func layoutsThatSavedDrawnWiresStillLoad() throws {
+        let json = #"{"items":[{"id":"main","name":"Main"}],"canvas":{"positions":{"pool:a":{"x":1,"y":2}},"wires":[{"id":"w","fromNode":"pool:a","fromPort":"out","toNode":"item:main","toPort":"in"}]}}"#
+        let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
+        #expect(layout.canvas.positions["pool:a"] == CanvasPoint(x: 1, y: 2))
+        let saved = String(decoding: try JSONEncoder().encode(layout), as: UTF8.self)
+        #expect(!saved.contains("wires"))
     }
 }

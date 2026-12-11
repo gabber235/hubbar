@@ -11,39 +11,19 @@ public struct CanvasPoint: Codable, Hashable, Sendable {
     }
 }
 
-/// An explicit connection wire between two nodes on the infinite canvas.
-public struct CanvasWire: Codable, Hashable, Sendable, Identifiable {
-    public var id: String
-    /// Source node id (for example: "source:hub", "pool:claude", "item:main").
-    public var fromNode: String
-    public var fromPort: String
-    /// Target node id (for example: "pool:claude-spare", "item:main", "hover:pool-default").
-    public var toNode: String
-    public var toPort: String
-
-    public init(id: String = UUID().uuidString, fromNode: String, fromPort: String = "out", toNode: String, toPort: String = "in") {
-        self.id = id
-        self.fromNode = fromNode
-        self.fromPort = fromPort
-        self.toNode = toNode
-        self.toPort = toPort
-    }
-}
-
-/// Saved node positions and explicit wires for the unified infinite canvas studio.
+/// Saved node positions on the studio canvas. Wires are not saved: each one stands for a pool or
+/// layout setting and is derived from it (`StudioLinks`). Older files that saved drawn wires still
+/// load; those wires are dropped.
 public struct CanvasLayout: Codable, Equatable, Sendable {
     public var positions: [String: CanvasPoint]
-    public var wires: [CanvasWire]
 
-    public init(positions: [String: CanvasPoint] = [:], wires: [CanvasWire] = []) {
+    public init(positions: [String: CanvasPoint] = [:]) {
         self.positions = positions
-        self.wires = wires
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         positions = try container.decodeIfPresent([String: CanvasPoint].self, forKey: .positions) ?? [:]
-        wires = try container.decodeIfPresent([CanvasWire].self, forKey: .wires) ?? []
     }
 }
 

@@ -8,6 +8,8 @@ public enum StudioSelection: Hashable, Sendable {
     case menuItem(String)
     case hoverPanel(String)
     case block(String)
+    /// A wire, by `StudioLink.id`.
+    case link(String)
 }
 
 /// Actions the unified infinite canvas studio delegates to the host app (`AppModel`).
@@ -18,7 +20,8 @@ public struct StudioActions: Sendable {
     public var upsertPool: (@MainActor @Sendable (Config.Pool) -> String?)?
     public var deletePool: (@MainActor @Sendable (String) -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
-    public var setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)?
+    /// Replaces every configured pool at once; wires and undo use it. Returns an error message.
+    public var replacePools: (@MainActor @Sendable ([Config.Pool]) -> String?)?
     public var reorderPools: (@MainActor @Sendable ([String]) -> Void)?
     public var reorderAccounts: (@MainActor @Sendable ([String]) -> Void)?
     public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)?
@@ -30,7 +33,7 @@ public struct StudioActions: Sendable {
         upsertPool: (@MainActor @Sendable (Config.Pool) -> String?)? = nil,
         deletePool: (@MainActor @Sendable (String) -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
-        setPoolOverflow: (@MainActor @Sendable (String, String?) -> Void)? = nil,
+        replacePools: (@MainActor @Sendable ([Config.Pool]) -> String?)? = nil,
         reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,
         reorderAccounts: (@MainActor @Sendable ([String]) -> Void)? = nil,
         addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)? = nil,
@@ -41,7 +44,7 @@ public struct StudioActions: Sendable {
         self.upsertPool = upsertPool
         self.deletePool = deletePool
         self.renamePool = renamePool
-        self.setPoolOverflow = setPoolOverflow
+        self.replacePools = replacePools
         self.reorderPools = reorderPools
         self.reorderAccounts = reorderAccounts
         self.addCreditTopUp = addCreditTopUp
@@ -51,121 +54,12 @@ public struct StudioActions: Sendable {
     public static let preview = StudioActions()
 }
 
-/// A rendered wire on the infinite canvas, either derived automatically from live configuration
-/// (source → pool, pool → overflow, pool → menu item, menu item → hover panel) or drawn explicitly.
-public struct VisualWire: Identifiable, Hashable, Sendable {
-    public enum Style: Hashable, Sendable {
-        case data
-        case overflow
-        case hover
-        case custom
-    }
-
-    public let id: String
-    public let fromNode: String
-    public let toNode: String
-    public let style: Style
-    public let explicitWireID: String?
-
-    public init(id: String, fromNode: String, toNode: String, style: Style, explicitWireID: String? = nil) {
-        self.id = id
-        self.fromNode = fromNode
-        self.toNode = toNode
-        self.style = style
-        self.explicitWireID = explicitWireID
-    }
-}
-
-/// Derives every semantic and explicit wire connecting nodes on the unified infinite canvas.
+/// Canvas geometry: where nodes go and which node lies under a point.
 public enum StudioGraph {
-    public static func wires(layout: HubbarCore.Layout, content: MenuContent) -> [VisualWire] {
-        var result: [VisualWire] = []
-        var seen: Set<String> = []
-
-        func add(_ wire: VisualWire) {
-            let key = "\(wire.fromNode)->\(wire.toNode):\(wire.style)"
-            if seen.insert(key).inserted {
-                result.append(wire)
-            }
-        }
-
-        // 1. Sources → Pools (via accounts owned by each source)
-        let sourceIDs = Set(content.sources.map(\.id))
-        for pool in content.pools {
-            let poolAccounts = content.accounts.filter { pool.accounts.contains($0.id) }
-            let owners = Set(poolAccounts.compactMap(\.sourceID))
-            for owner in owners.sorted() where sourceIDs.contains(owner) {
-                add(VisualWire(id: "src:\(owner)->pool:\(pool.id)", fromNode: "source:\(owner)", toNode: "pool:\(pool.id)", style: .data))
-            }
-            if owners.isEmpty, let firstCLI = content.sources.first(where: { $0.kind == .cliProxy }) {
-                add(VisualWire(id: "src:\(firstCLI.id)->pool:\(pool.id)", fromNode: "source:\(firstCLI.id)", toNode: "pool:\(pool.id)", style: .data))
-            }
-        }
-
-        // 2. Pool → Overflow Pool
-        for pool in content.pools {
-            if let overflow = pool.overflow, content.pools.contains(where: { $0.id == overflow }) {
-                add(VisualWire(id: "ovf:\(pool.id)->\(overflow)", fromNode: "pool:\(pool.id)", toNode: "pool:\(overflow)", style: .overflow))
-            }
-        }
-
-        // 3. Pools, Machine Sources, and Credit Sources → Menu Bar Items
-        for item in layout.items {
-            let blocks = item.menuBar + item.columns.flatMap(\.blocks)
-            var referencedPools: Set<String> = []
-            var referencedSources: Set<String> = []
-            for block in blocks {
-                switch block.subject {
-                case .inUse:
-                    if let active = content.pool(.inUse) { referencedPools.insert(active.id) }
-                case let .pool(id):
-                    referencedPools.insert(id)
-                case let .machine(id):
-                    referencedSources.insert(id)
-                case let .creditAccount(id):
-                    referencedSources.insert(id)
-                }
-                switch block.kind {
-                case .pools, .accounts:
-                    for pool in content.pools { referencedPools.insert(pool.id) }
-                case .machines, .machineCPU, .machineMemory, .machineProcesses:
-                    if case .inUse = block.subject {
-                        for src in content.sources where src.kind == .machine { referencedSources.insert(src.id) }
-                    }
-                case .credits, .creditBalance, .creditBurn, .creditBreakdown:
-                    if case .inUse = block.subject {
-                        for src in content.sources where src.kind == .cloudCredits { referencedSources.insert(src.id) }
-                    }
-                default:
-                    break
-                }
-            }
-            for poolID in referencedPools.sorted() where content.pools.contains(where: { $0.id == poolID }) {
-                add(VisualWire(id: "pool:\(poolID)->item:\(item.id)", fromNode: "pool:\(poolID)", toNode: "item:\(item.id)", style: .data))
-            }
-            for srcID in referencedSources.sorted() where sourceIDs.contains(srcID) {
-                add(VisualWire(id: "src:\(srcID)->item:\(item.id)", fromNode: "source:\(srcID)", toNode: "item:\(item.id)", style: .data))
-            }
-
-            // 4. Menu Bar Item → Hover Panels
-            var hoverIDs: Set<String> = []
-            if let defaultHover = item.defaultHoverID { hoverIDs.insert(defaultHover) }
-            for block in blocks {
-                if let customHover = block.options["hoverPanel"], !customHover.isEmpty {
-                    hoverIDs.insert(customHover)
-                }
-            }
-            for hoverID in hoverIDs.sorted() where layout.hoverPanels.contains(where: { $0.id == hoverID }) {
-                add(VisualWire(id: "item:\(item.id)->hover:\(hoverID)", fromNode: "item:\(item.id)", toNode: "hover:\(hoverID)", style: .hover))
-            }
-        }
-
-        // 5. Explicit user-drawn wires
-        for wire in layout.canvas.wires {
-            add(VisualWire(id: "wire:\(wire.id)", fromNode: wire.fromNode, toNode: wire.toNode, style: .custom, explicitWireID: wire.id))
-        }
-
-        return result
+    /// The topmost node whose frame (in world coordinates) contains `point`; later frames in
+    /// `frames` are drawn above earlier ones.
+    public static func node(at point: CGPoint, frames: [(node: StudioNode, frame: CGRect)]) -> StudioNode? {
+        frames.last { $0.frame.contains(point) }?.node
     }
 
     /// Computes a stable default canvas position for any node that has not been placed yet.
@@ -208,7 +102,7 @@ public enum StudioGraph {
         pools: [Pool],
         items: [MenuBarEntry],
         hoverPanels: [HoverPanelLayout],
-        wires: [VisualWire],
+        links: [StudioLink],
         nodeSizes: [String: CGSize] = [:]
     ) -> (positions: [String: CanvasPoint], bounds: CGRect) {
         let sourceIDs = sources.map { "source:\($0.id)" }
@@ -244,9 +138,9 @@ public enum StudioGraph {
 
         // Build adjacency map (undirected across layers) for barycenter alignment.
         var neighbors: [String: [String]] = [:]
-        for wire in wires {
-            neighbors[wire.fromNode, default: []].append(wire.toNode)
-            neighbors[wire.toNode, default: []].append(wire.fromNode)
+        for link in links {
+            neighbors[link.from.id, default: []].append(link.to.id)
+            neighbors[link.to.id, default: []].append(link.from.id)
         }
 
         let verticalGap: Double = 28

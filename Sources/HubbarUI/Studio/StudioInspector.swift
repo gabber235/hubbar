@@ -10,6 +10,8 @@ struct StudioInspector: View {
     @Binding var activeTarget: SurfaceTarget?
     let content: MenuContent
     let actions: StudioActions
+    let links: [StudioLink]
+    let unlink: (StudioLink) -> Void
     let dragCallbacks: StudioDragCallbacks
     let draggingPaletteKind: Block.Kind?
     let rootSpace: String
@@ -140,8 +142,25 @@ struct StudioInspector: View {
                 paletteView
             }
 
+        case let .link(id):
+            if let link = links.first(where: { $0.id == id }) {
+                LinkInspectorView(link: link, name: name(of:), unlink: { unlink(link) })
+            } else {
+                paletteView
+            }
+
         case nil:
             paletteView
+        }
+    }
+
+    /// The name a person gave a node, for sentences about links.
+    private func name(of node: StudioNode) -> String {
+        switch node {
+        case let .source(id): content.sources.first { $0.id == id }?.displayName ?? id
+        case let .pool(id): content.pools.first { $0.id == id }?.name ?? id
+        case let .item(id): layout.items.first { $0.id == id }?.name ?? id
+        case let .hover(id): layout.hoverPanels.first { $0.id == id }?.name ?? id
         }
     }
 
@@ -229,31 +248,6 @@ struct StudioInspector: View {
                         .studioBlockDrag(.palette(kind: kind), space: rootSpace, callbacks: dragCallbacks)
                     }
                 }
-                if !layout.canvas.wires.isEmpty {
-                    Divider().padding(.vertical, 4)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Custom Wires").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        ForEach(layout.canvas.wires) { wire in
-                            HStack(spacing: 6) {
-                                Text("\(wire.fromNode) → \(wire.toNode)")
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Button {
-                                    layout.removeWire(wire.id)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help("Remove wire")
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-                        }
-                    }
-                }
             }
             .padding(16)
         }
@@ -273,6 +267,52 @@ struct StudioInspector: View {
         case let .hover(panelID):
             let name = layout.hoverPanels.first(where: { $0.id == panelID })?.name ?? panelID
             return "Hover · \(name)"
+        }
+    }
+}
+
+// MARK: Link Inspector
+
+/// Says what a selected wire means in plain words, and removes it.
+private struct LinkInspectorView: View {
+    let link: StudioLink
+    let name: (StudioNode) -> String
+    let unlink: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Link").font(.title3.weight(.semibold))
+            Text(meaning)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            if let locked = link.locked {
+                Label(locked, systemImage: "lock")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button(role: .destructive, action: unlink) {
+                    Label("Unlink", systemImage: "scissors")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.large)
+                Text("Or press Delete. Undo with Command Z.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(18)
+    }
+
+    private var meaning: String {
+        let from = name(link.from)
+        let to = name(link.to)
+        return switch link.kind {
+        case .members: "The accounts of \(from) count toward the pool \(to)."
+        case .overflow: "When \(from) runs out, \(to) takes over."
+        case .shows: "The menu bar item \(to) shows \(from)."
+        case .hover: "Hovering a row in \(from) opens the panel \(to)."
         }
     }
 }

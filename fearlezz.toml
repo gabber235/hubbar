@@ -84,6 +84,14 @@ run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
 films = "films/**/*.mp4"
 
+# A film of the studio canvas driven by real AppKit pointer and key events: wires dragged,
+# refused, undone, redone and unlinked. It fails when any of those does not work, so it is the
+# proof for the canvas's gestures, which unit tests cannot reach. Needs Screen Recording.
+[check.studio-play]
+run = "swift run -q HubbarLook studio \"$FEARLEZZ_OUT/studio\""
+stage = "look"
+films = "studio/*.mp4"
+
 # The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
 # once with the same sample data as HubbarLook, so the still holds no one's accounts. Fearlezz
 # records the window, which needs Screen Recording, so it runs on a developer's Mac, not in CI.

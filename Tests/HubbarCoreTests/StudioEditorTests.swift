@@ -1,0 +1,134 @@
+import AppKit
+import Foundation
+@testable import HubbarCore
+@testable import HubbarUI
+import Testing
+
+/// The studio's edits as the canvas makes them: writes go to the app and the layout, undo walks
+/// both back, and a refused save changes nothing.
+@MainActor
+struct StudioEditorTests {
+    /// A stand in for the app and the view's binding, recording what the editor writes.
+    final class Target {
+        var document: StudioDocument
+        /// When set, the app refuses to save pools with this reason.
+        var refusal: String?
+
+        init(_ document: StudioDocument) {
+            self.document = document
+        }
+
+        var write: StudioWrite {
+            StudioWrite(
+                pools: { [self] pools in
+                    if let refusal { return refusal }
+                    document.pools = pools
+                    return nil
+                },
+                layout: { [self] layout in document.layout = layout }
+            )
+        }
+    }
+
+    private let start = StudioDocument(
+        pools: [Config.Pool(id: "main", name: "Main", accounts: ["a"])],
+        layout: .standard
+    )
+
+    private var withPool: StudioDocument {
+        var next = start
+        next.pools.append(Config.Pool(id: "spare", name: "Spare", accounts: ["b"]))
+        return next
+    }
+
+    /// Applies `next` the way the canvas does, then reports the change as the view would see it.
+    private func edit(_ editor: StudioEditor, _ target: Target, to next: StudioDocument, at seconds: Double) {
+        let before = target.document
+        editor.apply(.success(next), over: before, write: target.write)
+        editor.changed(from: before, to: target.document, at: Date(timeIntervalSince1970: seconds))
+    }
+
+    @Test func anEditWritesThePoolsAndTheLayout() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        var next = withPool
+        next.layout.items[0].name = "Renamed"
+        #expect(editor.apply(.success(next), over: start, write: target.write) == next)
+        #expect(target.document == next)
+        #expect(editor.notice == nil)
+    }
+
+    @Test func aRefusedWireShowsWhyAndChangesNothing() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        #expect(editor.apply(.failure(StudioRefusal("That would make a circle.")), over: start, write: target.write) == nil)
+        #expect(editor.notice == "That would make a circle.")
+        #expect(target.document == start)
+    }
+
+    @Test func aPoolSaveTheAppRefusesLeavesTheLayoutAlone() {
+        let target = Target(start)
+        target.refusal = "The config file is read only."
+        let editor = StudioEditor()
+        var next = withPool
+        next.layout.items[0].name = "Renamed"
+        #expect(editor.apply(.success(next), over: start, write: target.write) == nil)
+        #expect(editor.notice == "The config file is read only.")
+        #expect(target.document == start)
+    }
+
+    @Test func undoAndRedoWalkThePoolsBackAndForth() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        edit(editor, target, to: withPool, at: 0)
+
+        #expect(editor.undo(from: editor.document(shown: target.document), write: target.write))
+        editor.changed(from: withPool, to: target.document)
+        #expect(target.document == start)
+        #expect(editor.history.canRedo)
+
+        #expect(editor.redo(from: editor.document(shown: target.document), write: target.write))
+        editor.changed(from: start, to: target.document)
+        #expect(target.document == withPool)
+        // Putting a step back is not itself a new step.
+        #expect(editor.history.undoStack == [start])
+        #expect(!editor.history.canRedo)
+    }
+
+    /// When the app refuses the pools an undo needs, the step stays, so a later undo can retry it.
+    @Test func anUndoTheAppRefusesKeepsTheStep() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        edit(editor, target, to: withPool, at: 0)
+        target.refusal = "The config file is read only."
+
+        #expect(!editor.undo(from: target.document, write: target.write))
+        #expect(target.document == withPool)
+        #expect(editor.history.canUndo)
+        #expect(!editor.history.canRedo)
+        #expect(editor.notice == "The config file is read only.")
+    }
+
+    @Test func nothingToUndoOrRedoDoesNothing() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        #expect(!editor.undo(from: start, write: target.write))
+        #expect(!editor.redo(from: start, write: target.write))
+        #expect(editor.document(shown: start) == start)
+    }
+
+    @Test func commandZUndoesAndShiftCommandZRedoes() throws {
+        func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                isARepeat: false, keyCode: 6
+            ))
+        }
+        #expect(StudioUndoKey(try key("z", .command)) == .undo)
+        #expect(StudioUndoKey(try key("Z", [.command, .shift])) == .redo)
+        #expect(StudioUndoKey(try key("z", [])) == nil)
+        #expect(StudioUndoKey(try key("z", [.command, .option])) == nil)
+        #expect(StudioUndoKey(try key("x", .command)) == nil)
+    }
+}

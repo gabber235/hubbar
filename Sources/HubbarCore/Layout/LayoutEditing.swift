@@ -220,7 +220,6 @@ public extension Layout {
         guard items.count > 1 else { return }
         items.removeAll { $0.id == id }
         canvas.positions.removeValue(forKey: "item:\(id)")
-        canvas.wires.removeAll { $0.fromNode == "item:\(id)" || $0.toNode == "item:\(id)" }
     }
 
     @discardableResult
@@ -249,45 +248,5 @@ public extension Layout {
             items[index].defaultHoverID = hoverPanels.first?.id
         }
         canvas.positions.removeValue(forKey: "hover:\(id)")
-        canvas.wires.removeAll { $0.fromNode == "hover:\(id)" || $0.toNode == "hover:\(id)" }
-    }
-
-    // MARK: Canvas Wiring & Auto-Layout
-
-    @discardableResult
-    mutating func connectWire(fromNode: String, fromPort: String = "out", toNode: String, toPort: String = "in") -> CanvasWire? {
-        guard fromNode != toNode else { return nil }
-        if let existing = canvas.wires.first(where: { $0.fromNode == fromNode && $0.fromPort == fromPort && $0.toNode == toNode && $0.toPort == toPort }) {
-            return existing
-        }
-        let wire = CanvasWire(fromNode: fromNode, fromPort: fromPort, toNode: toNode, toPort: toPort)
-        canvas.wires.append(wire)
-        return wire
-    }
-
-    mutating func removeWire(_ id: String) {
-        canvas.wires.removeAll { $0.id == id }
-    }
-
-    /// Computes clean left-to-right column positions for Sources → Pools → Menu Bar Items → Hover Panels.
-    mutating func autoArrange(sourceIDs: [String], poolIDs: [String]) {
-        var positions: [String: CanvasPoint] = [:]
-        for (i, id) in sourceIDs.enumerated() {
-            positions["source:\(id)"] = CanvasPoint(x: 40, y: 40 + Double(i) * 140)
-        }
-        for (i, id) in poolIDs.enumerated() {
-            positions["pool:\(id)"] = CanvasPoint(x: 344, y: 40 + Double(i) * 130)
-        }
-        var itemY = 40.0
-        for item in items {
-            positions["item:\(item.id)"] = CanvasPoint(x: 650, y: itemY)
-            itemY += 540
-        }
-        let maxItemColumns = items.map { $0.presentation == .columns ? $0.columns.count : 1 }.max() ?? 1
-        let hoverX = 650 + Double(maxItemColumns) * 355 + 75
-        for (i, panel) in hoverPanels.enumerated() {
-            positions["hover:\(panel.id)"] = CanvasPoint(x: hoverX, y: 40 + Double(i) * 440)
-        }
-        canvas.positions = positions
     }
 }
