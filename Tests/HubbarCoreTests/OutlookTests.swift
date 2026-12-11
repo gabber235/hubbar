@@ -44,9 +44,9 @@ struct OutlookTests {
             QuotaSample(account: a, observedAt: now, window: quotas[a]![0]),
             QuotaSample(account: b, observedAt: now, window: quotas[b]![0]),
         ])
-        let pools = Pool.resolve([
-            Config.Pool(id: "main", name: "Main", accounts: ["a"], overflow: "spare"),
-            Config.Pool(id: "spare", name: "Spare", accounts: ["b"]),
+        let pools = Pool.resolve(budgets: [
+            Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .budget("spare")]),
+            Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["b"])]),
         ], accounts: [account(a), account(b)])
         let outlook = Outlook(pools: pools, accounts: [account(a), account(b)], quotas: quotas, settings: ["b": .init(usedOutsideHub: true)], calendar: utc)
 
@@ -68,13 +68,13 @@ struct OutlookTests {
         try fillHistory()
         let window = weekly(60, resets: "2026-11-20T00:00:00Z")
         try store.record([QuotaSample(account: a, observedAt: now, window: window)])
-        let pools = Pool.resolve([], accounts: [account(a)])
+        let pools = Pool.resolve(budgets: [], accounts: [account(a)])
         let outlook = Outlook(pools: pools, accounts: [account(a)], quotas: [:], settings: [:], calendar: utc)
         #expect(try outlook.compute(store: store, now: now)["a"]?.runsOutAt == date("2026-11-17T14:00:00Z"))
     }
 
     @Test func nothingUntilUsageKeeperHasSynced() throws {
-        let pools = Pool.resolve([], accounts: [account(a)])
+        let pools = Pool.resolve(budgets: [], accounts: [account(a)])
         let outlook = Outlook(pools: pools, accounts: [account(a)], quotas: [a: [weekly(10, resets: "2026-11-20T00:00:00Z")]], settings: [:], calendar: utc)
         #expect(try outlook.compute(store: store, now: now).isEmpty)
     }
@@ -86,7 +86,7 @@ struct OutlookTests {
         // a's window began 13 Nov: 140 dollars since then read 70%, so a percent is 2 dollars.
         let window = weekly(70, resets: "2026-11-20T00:00:00Z")
         try store.record([QuotaSample(account: a, observedAt: noon, window: window)])
-        let outlook = Outlook(pools: Pool.resolve([], accounts: [account(a)]), accounts: [account(a)], quotas: [a: [window]], settings: [:], calendar: utc)
+        let outlook = Outlook(pools: Pool.resolve(budgets: [], accounts: [account(a)]), accounts: [account(a)], quotas: [a: [window]], settings: [:], calendar: utc)
 
         let stats = try #require(try outlook.stats(store: store, now: noon)["a"])
 
@@ -110,7 +110,7 @@ struct OutlookTests {
 
     @Test func statsWithoutAWindowCoverTheLastWeekInDollarsOnly() throws {
         try fillHistory()
-        let outlook = Outlook(pools: Pool.resolve([], accounts: [account(a)]), accounts: [account(a)], quotas: [:], settings: [:], calendar: utc)
+        let outlook = Outlook(pools: Pool.resolve(budgets: [], accounts: [account(a)]), accounts: [account(a)], quotas: [:], settings: [:], calendar: utc)
 
         let stats = try #require(try outlook.stats(store: store, now: now)["a"])
 
@@ -145,7 +145,7 @@ struct OutlookTests {
 
         // Current reading at 16 Nov 00:00: 60% used (from 13, 14, 15 Nov), resets 20 Nov 00:00.
         let current = weekly(60, resets: "2026-11-20T00:00:00Z")
-        let pools = Pool.resolve([], accounts: [agyAccount])
+        let pools = Pool.resolve(budgets: [], accounts: [agyAccount])
         let outlook = Outlook(pools: pools, accounts: [agyAccount], quotas: [agy: [current]], settings: [:], calendar: utc)
 
         let computed = try outlook.compute(store: store, now: now)

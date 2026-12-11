@@ -12,8 +12,8 @@ public struct InfiniteCanvasStudio: View {
 
     @Binding var layout: HubbarCore.Layout
     let content: MenuContent
-    /// The pools as the config holds them; wires between sources and pools edit these.
-    let configuredPools: [Config.Pool]
+    /// The budgets as the config holds them; wires between sources and pools edit these.
+    let configuredBudgets: [Config.Budget]
     let actions: StudioActions
     @State private var selection: StudioSelection?
     @State private var viewport = CanvasViewport()
@@ -40,13 +40,13 @@ public struct InfiniteCanvasStudio: View {
     public init(
         layout: Binding<HubbarCore.Layout>,
         content: MenuContent,
-        configuredPools: [Config.Pool] = [],
+        configuredBudgets: [Config.Budget] = [],
         actions: StudioActions = .preview,
         selection: StudioSelection? = nil
     ) {
         _layout = layout
         self.content = content
-        self.configuredPools = configuredPools
+        self.configuredBudgets = configuredBudgets
         self.actions = actions
         _selection = State(initialValue: selection)
     }
@@ -54,7 +54,7 @@ public struct InfiniteCanvasStudio: View {
     public var body: some View {
         let shownLayout = blockDrag.map { $0.apply(to: layout) } ?? layout
         let preview = content.with(shownLayout)
-        let wires = StudioLinks.links(in: StudioDocument(pools: configuredPools, layout: shownLayout), world: world)
+        let wires = StudioLinks.links(in: StudioDocument(budgets: configuredBudgets, layout: shownLayout), world: world)
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
         HStack(spacing: 0) {
@@ -84,6 +84,7 @@ public struct InfiniteCanvasStudio: View {
                 selection: $selection,
                 activeTarget: $activeTarget,
                 content: content.with(layout),
+                budgets: document.budgets,
                 actions: actions,
                 links: wires,
                 unlink: unlink,
@@ -125,7 +126,7 @@ public struct InfiniteCanvasStudio: View {
 
     /// The document as this render's inputs hold it.
     private var shownDocument: StudioDocument {
-        StudioDocument(pools: configuredPools, layout: layout)
+        StudioDocument(budgets: configuredBudgets, layout: layout)
     }
 
     /// What the studio edits right now.
@@ -138,7 +139,7 @@ public struct InfiniteCanvasStudio: View {
     }
 
     private var write: StudioWrite {
-        StudioWrite(pools: { actions.replacePools?($0) }, layout: { layout = $0 })
+        StudioWrite(budgets: { actions.replaceBudgets?($0) }, layout: { layout = $0 })
     }
 
     private func undoStep() {
@@ -466,8 +467,8 @@ public struct InfiniteCanvasStudio: View {
 
             Button {
                 let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
-                let newPool = Config.Pool(id: id, name: "New Pool", accounts: [])
-                _ = actions.upsertPool?(newPool)
+                let newBudget = Config.Budget(id: id, name: "New Pool", steps: [.accounts([])])
+                editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
                 selection = .pool(id)
             } label: {
                 Label("Pool", systemImage: "square.stack.3d.up")
@@ -770,7 +771,7 @@ public struct InfiniteCanvasStudio: View {
         case let .source(id):
             actions.deleteSource?(id)
         case let .pool(id):
-            actions.deletePool?(id)
+            actions.deleteBudget?(id)
         case let .link(id):
             if let link = StudioLinks.links(in: document, world: world).first(where: { $0.id == id }) {
                 unlink(link)

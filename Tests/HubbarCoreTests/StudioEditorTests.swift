@@ -11,7 +11,7 @@ struct StudioEditorTests {
     /// A stand in for the app and the view's binding, recording what the editor writes.
     final class Target {
         var document: StudioDocument
-        /// When set, the app refuses to save pools with this reason.
+        /// When set, the app refuses to save budgets with this reason.
         var refusal: String?
 
         init(_ document: StudioDocument) {
@@ -20,9 +20,9 @@ struct StudioEditorTests {
 
         var write: StudioWrite {
             StudioWrite(
-                pools: { [self] pools in
+                budgets: { [self] budgets in
                     if let refusal { return refusal }
-                    document.pools = pools
+                    document.budgets = budgets
                     return nil
                 },
                 layout: { [self] layout in document.layout = layout }
@@ -31,13 +31,13 @@ struct StudioEditorTests {
     }
 
     private let start = StudioDocument(
-        pools: [Config.Pool(id: "main", name: "Main", accounts: ["a"])],
+        budgets: [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"])])],
         layout: .standard
     )
 
     private var withPool: StudioDocument {
         var next = start
-        next.pools.append(Config.Pool(id: "spare", name: "Spare", accounts: ["b"]))
+        next.budgets.append(Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["b"])]))
         return next
     }
 
@@ -95,7 +95,7 @@ struct StudioEditorTests {
         #expect(!editor.history.canRedo)
     }
 
-    /// When the app refuses the pools an undo needs, the step stays, so a later undo can retry it.
+    /// When the app refuses the budgets an undo needs, the step stays, so a later undo can retry it.
     @Test func anUndoTheAppRefusesKeepsTheStep() {
         let target = Target(start)
         let editor = StudioEditor()

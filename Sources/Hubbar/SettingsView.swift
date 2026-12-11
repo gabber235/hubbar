@@ -15,14 +15,13 @@ struct SettingsView: View {
             InfiniteCanvasStudio(
                 layout: $model.layout,
                 content: model.content,
-                configuredPools: model.poolConfig,
+                configuredBudgets: model.budgets,
                 actions: StudioActions(
                     upsertSource: { source, secrets in model.upsertSource(source, secrets: secrets) },
                     deleteSource: { id in model.deleteSource(id) },
-                    upsertPool: { pool in model.upsertPool(pool) },
-                    deletePool: { id in model.deletePool(id) },
+                    deleteBudget: { id in model.deleteBudget(id) },
                     renamePool: { pool, name, short in model.rename(pool, name: name, short: short) },
-                    replacePools: { pools in model.replacePools(pools) },
+                    replaceBudgets: { budgets in model.replaceBudgets(budgets) },
                     reorderPools: { ids in model.reorderPools(ids) },
                     reorderAccounts: { ids in model.reorderAccounts(ids) },
                     addCreditTopUp: { sourceID, dollars, note in model.addCreditTopUp(sourceID: sourceID, dollars: dollars, note: note) },

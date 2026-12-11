@@ -123,10 +123,10 @@ struct StudioInteractionsAndLimitsTests {
         let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "a@example.com", status: .active, requestsServed: 1, recentRequests: [], sourceID: "hub")
         let b = Account(id: AccountID(rawValue: "b"), provider: .claude, label: "b@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub")
         let agy = Account(id: AccountID(rawValue: "antigravity:gemini"), provider: .antigravity, label: "Gemini", status: .active, requestsServed: 0, recentRequests: [], sourceID: "antigravity")
-        let pools = Pool.resolve([
-            Config.Pool(id: "p1", name: "Primary", accounts: ["a"]),
-            Config.Pool(id: "p2", name: "Overflow", accounts: ["b"]),
-            Config.Pool(id: "p3", name: "Gemini", accounts: ["antigravity:gemini"]),
+        let pools = Pool.resolve(budgets: [
+            Config.Budget(id: "p1", name: "Primary", steps: [.accounts(["a"])]),
+            Config.Budget(id: "p2", name: "Overflow", steps: [.accounts(["b"])]),
+            Config.Budget(id: "p3", name: "Gemini", steps: [.accounts(["antigravity:gemini"])]),
         ], accounts: [a, b, agy])
         let sources: [SourceConfig] = [
             .cliProxy(id: "hub", url: URL(string: "https://hub.example.net")!),
@@ -144,7 +144,7 @@ struct StudioInteractionsAndLimitsTests {
             layout: layout,
             sources: sources
         )
-        let wires = StudioLinks.links(in: StudioDocument(pools: [], layout: layout), world: StudioWorld(sources: sources, accounts: content.accounts))
+        let wires = StudioLinks.links(in: StudioDocument(budgets: [], layout: layout), world: StudioWorld(sources: sources, accounts: content.accounts))
         let nodeSizes: [String: CGSize] = [
             "source:hub": CGSize(width: 244, height: 100),
             "source:antigravity": CGSize(width: 244, height: 100),
@@ -238,8 +238,8 @@ struct StudioInteractionsAndLimitsTests {
         #expect(agg.orderedAccounts.map(\.id) == [a.id, b.id, c.id])
         #expect(agg.orderedAccounts(customOrder: ["c", "b"]).map(\.id) == [c.id, b.id, a.id])
 
-        let pools = Pool.resolve(
-            [Config.Pool(id: "main", name: "Main", accounts: ["a"])],
+        let pools = Pool.resolve(budgets:
+            [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"])])],
             accounts: [a, b, c],
             order: ["c", "main"]
         )
@@ -409,9 +409,9 @@ struct StudioInteractionsAndLimitsTests {
 
         let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "a@example.com", status: .active, requestsServed: 20, recentRequests: [2], sourceID: "hub")
         let b = Account(id: AccountID(rawValue: "b"), provider: .antigravity, label: "Gemini Models", status: .active, requestsServed: 0, recentRequests: [], sourceID: "antigravity")
-        let pools = Pool.resolve([
-            Config.Pool(id: "p1", name: "Primary", accounts: ["a"]),
-            Config.Pool(id: "p2", name: "Gemini", accounts: ["b"]),
+        let pools = Pool.resolve(budgets: [
+            Config.Budget(id: "p1", name: "Primary", steps: [.accounts(["a"])]),
+            Config.Budget(id: "p2", name: "Gemini", steps: [.accounts(["b"])]),
         ], accounts: [a, b])
         let content = MenuContent(
             connection: .live,

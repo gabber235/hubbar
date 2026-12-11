@@ -2,11 +2,11 @@ import AppKit
 import HubbarCore
 import Observation
 
-/// Where the studio's edits land: the pools go to the app (which may refuse them), the layout to
+/// Where the studio's edits land: the budgets go to the app (which may refuse them), the layout to
 /// the view's binding.
 struct StudioWrite {
-    /// Saves the pools; returns why it could not, or nil when it did.
-    var pools: ([Config.Pool]) -> String?
+    /// Saves the budgets; returns why it could not, or nil when it did.
+    var budgets: ([Config.Budget]) -> String?
     var layout: (HubbarCore.Layout) -> Void
 }
 
@@ -72,9 +72,9 @@ final class StudioEditor {
         return true
     }
 
-    /// Writes `next`: the pools first, since the app may refuse them, then the layout.
+    /// Writes `next`: the budgets first, since the app may refuse them, then the layout.
     private func put(_ next: StudioDocument, over current: StudioDocument, write: StudioWrite, restoring: Bool = false) -> Bool {
-        if next.pools != current.pools, let problem = write.pools(next.pools) {
+        if next.budgets != current.budgets, let problem = write.budgets(next.budgets) {
             notice = problem
             return false
         }

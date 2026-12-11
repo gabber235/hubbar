@@ -26,7 +26,7 @@ struct StudioLinksTests {
     /// The menu shows nothing about pools so no wire is locked.
     private var document: StudioDocument {
         StudioDocument(
-            pools: [Config.Pool(id: "main", name: "Main", accounts: ["a", "b"])],
+            budgets: [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a", "b"])])],
             layout: Layout(items: [MenuBarEntry(id: "bar", name: "Bar", columns: [MenuColumn(id: "c1")])],
                            hoverPanels: [HoverPanelLayout(id: "h", name: "Details")])
         )
@@ -41,16 +41,20 @@ struct StudioLinksTests {
         return nil
     }
 
+    private func steps(_ budget: String, in doc: StudioDocument) -> [Config.Budget.Step]? {
+        doc.budgets.first { $0.id == budget }?.steps
+    }
+
     private func link(_ from: StudioNode, _ to: StudioNode, in doc: StudioDocument) -> StudioLink? {
         StudioLinks.links(in: doc, world: world).first { $0.from == from && $0.to == to }
     }
 
     @Test func sourceToPoolMovesTheSourcesAccountsIntoThatPool() throws {
         let doc = try connect(.source("agy"), .pool("main"))
-        #expect(doc.pools.first { $0.id == "main" }?.accounts == ["a", "b", "g"])
+        #expect(steps("main", in: doc) == [.accounts(["a", "b", "g"])])
         #expect(link(.source("agy"), .pool("main"), in: doc) != nil)
         // The account's own pool is gone once a pool names it.
-        #expect(!Pool.resolve(doc.pools, accounts: world.accounts).contains { $0.id == "g" })
+        #expect(!Pool.resolve(budgets: doc.budgets, accounts: world.accounts).contains { $0.id == "g" })
     }
 
     @Test func accountsAlreadyInAnotherPoolStayThere() {
@@ -70,8 +74,8 @@ struct StudioLinksTests {
         // Linking the hub to codex account x's own pool gathers the other Codex account, not the
         // Claude ones.
         let doc = try StudioLinks.connect(.source("hub"), to: .pool("x"), in: document, world: mixed).get()
-        #expect(doc.pools.first { $0.id == "x" }?.accounts == ["x", "y"])
-        #expect(doc.pools.first { $0.id == "main" }?.accounts == ["a", "b"])
+        #expect(steps("x", in: doc) == [.accounts(["x", "y"])])
+        #expect(steps("main", in: doc) == [.accounts(["a", "b"])])
         // Drawing it again changes nothing.
         #expect(try StudioLinks.connect(.source("hub"), to: .pool("x"), in: doc, world: mixed).get() == doc)
     }
@@ -80,8 +84,8 @@ struct StudioLinksTests {
         var mixed = world
         mixed.accounts.append(account("x", source: "hub", provider: .codex))
         var doc = document
-        doc.pools.append(Config.Pool(id: "empty", name: "Empty", accounts: []))
-        doc.pools[0].accounts = []
+        doc.budgets.append(Config.Budget(id: "empty", name: "Empty", steps: [.accounts([])]))
+        doc.budgets[0].steps = [.accounts([])]
         guard case let .failure(refusal) = StudioLinks.connect(.source("hub"), to: .pool("empty"), in: doc, world: mixed) else {
             Issue.record("Claude and Codex accounts were put in one pool")
             return
@@ -101,7 +105,7 @@ struct StudioLinksTests {
         let joined = try connect(.source("agy"), .pool("main"))
         let wire = try #require(link(.source("agy"), .pool("main"), in: joined))
         let undone = try StudioLinks.disconnect(wire, in: joined, world: world).get()
-        #expect(undone.pools == document.pools)
+        #expect(undone.budgets == document.budgets)
     }
 
     @Test func anAccountsOwnPoolCannotLoseItsOnlySource() throws {
@@ -111,11 +115,44 @@ struct StudioLinksTests {
 
     @Test func poolToPoolSetsAndClearsOverflow() throws {
         let doc = try connect(.pool("main"), .pool("g"))
-        #expect(doc.pools.first { $0.id == "main" }?.overflow == "g")
+        // The overflow is the budget's last step; the account's own pool becomes a budget to name.
+        #expect(steps("main", in: doc) == [.accounts(["a", "b"]), .budget("g")])
+        #expect(steps("g", in: doc) == [.accounts(["g"])])
         let wire = try #require(link(.pool("main"), .pool("g"), in: doc))
         #expect(wire.kind == .overflow)
         let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
-        #expect(cleared.pools.first { $0.id == "main" }?.overflow == nil)
+        #expect(steps("main", in: cleared) == [.accounts(["a", "b"])])
+    }
+
+    /// An overflow wire from a budget's last pool replaces the budget it hands over to and keeps
+    /// the steps before; unlinking it takes that last step off again.
+    @Test func anOverflowWireWritesTheTrailingBudgetStep() throws {
+        var start = document
+        start.budgets = [
+            Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .accounts(["b"]), .budget("old")]),
+            Config.Budget(id: "old", name: "Old", steps: [.accounts([])]),
+            Config.Budget(id: "g", name: "Gemini", steps: [.accounts(["g"])]),
+        ]
+        let doc = try connect(.pool("main/2"), .pool("g"), in: start)
+        #expect(steps("main", in: doc) == [.accounts(["a"]), .accounts(["b"]), .budget("g")])
+        let wire = try #require(link(.pool("main/2"), .pool("g"), in: doc))
+        let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
+        #expect(steps("main", in: cleared) == [.accounts(["a"]), .accounts(["b"])])
+        // The wire between a budget's own steps is the budget itself, not an overflow to remove.
+        let inner = try #require(link(.pool("main"), .pool("main/2"), in: doc))
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(inner, in: doc, world: world).get() }
+    }
+
+    @Test func aBudgetEndingInCreditsRefusesAnOverflowWire() throws {
+        var start = document
+        start.budgets = [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a", "b"]), .credits("or")])]
+        for from in ["main", "main/2"] {
+            guard case let .failure(refusal) = StudioLinks.connect(.pool(from), to: .pool("g"), in: start, world: world) else {
+                Issue.record("a budget ending in credits took an overflow")
+                continue
+            }
+            #expect(refusal.message.contains("credits"))
+        }
     }
 
     @Test func overflowThatWouldLoopIsRefused() throws {
@@ -258,7 +295,7 @@ struct StudioLinksTests {
 
 struct StudioHistoryTests {
     private func doc(_ name: String) -> StudioDocument {
-        StudioDocument(pools: [Config.Pool(id: "p", name: name, accounts: [])], layout: .standard)
+        StudioDocument(budgets: [Config.Budget(id: "p", name: name, steps: [.accounts([])])], layout: .standard)
     }
 
     @Test func undoAndRedoWalkBackAndForth() {

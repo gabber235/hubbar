@@ -29,8 +29,8 @@ final class AppModel {
     private var savedLayout = Layout.standard
     private(set) var layoutProblem: String?
     private(set) var poolProblem: String?
-    /// The pools as the config holds them, before hubbar adds a pool for each account in none.
-    private(set) var poolConfig: [Config.Pool] = []
+    /// The budgets as the config holds them, before hubbar adds a pool for each account in none.
+    private(set) var budgets: [Config.Budget] = []
     private var poolOrder: [String] = []
     private var accountOrder: [String] = []
     private var accountSettings: [String: Config.AccountSettings] = [:]
@@ -51,12 +51,12 @@ final class AppModel {
     /// Nothing is read from or written to the config, the Keychain or the history then.
     private let sample: MenuContent?
 
-    init(sample: MenuContent? = nil, samplePools: [Config.Pool] = []) {
+    init(sample: MenuContent? = nil, sampleBudgets: [Config.Budget] = []) {
         self.sample = sample
         if let sample {
             layout = sample.layout
             savedLayout = sample.layout
-            poolConfig = samplePools
+            budgets = sampleBudgets
         }
     }
 
@@ -73,7 +73,7 @@ final class AppModel {
 
     var accounts: [Account] { aggregator.orderedAccounts(customOrder: accountOrder) }
     var pools: [Pool] {
-        Pool.resolve(poolConfig, accounts: sample?.accounts ?? accounts, order: sample == nil ? poolOrder : nil)
+        Pool.resolve(budgets: budgets, accounts: sample?.accounts ?? accounts, order: sample == nil ? poolOrder : nil)
     }
     var machines: [MachineState] { machinesBySource.keys.sorted().compactMap { machinesBySource[$0] } }
     var credits: [CreditSnapshot] { creditsBySource.keys.sorted().compactMap { creditsBySource[$0] } }
@@ -130,7 +130,7 @@ final class AppModel {
             let config = try configStore.load()
             savedLayout = try LayoutStore().load()
             layout = savedLayout
-            poolConfig = config.pools ?? []
+            budgets = config.resolvedBudgets
             poolOrder = config.poolOrder ?? []
             accountOrder = config.accountOrder ?? []
             accountSettings = config.accounts ?? [:]
@@ -542,26 +542,12 @@ final class AppModel {
         }
     }
 
-    /// Gives a pool a new name and short name. A pool hubbar made for a lone account is written
-    /// to the config as a pool of that one account, so it keeps its name.
+    /// Gives a pool's budget a new name and short name. A pool hubbar made for a lone account is
+    /// written to the config as a budget of that one account, so it keeps its name.
     func rename(_ pool: Pool, name: String, short: String) {
         guard sample == nil else { return }
-        do {
-            var config = try configStore.load()
-            var pools = config.pools ?? []
-            if let index = pools.firstIndex(where: { $0.id == pool.id }) {
-                pools[index].name = name
-                pools[index].short = short.isEmpty ? nil : short
-            } else {
-                pools.append(Config.Pool(id: pool.id, name: name, short: short.isEmpty ? nil : short, accounts: pool.accounts.map(\.rawValue)))
-            }
-            config.pools = pools
-            try configStore.save(config)
-            poolConfig = pools
-            poolProblem = nil
-        } catch {
-            poolProblem = "Could not save the pool's name: \(error.localizedDescription)"
-        }
+        let renamed = Config.Budget.saving(pool, name: name, short: short.isEmpty ? nil : short, in: budgets)
+        poolProblem = saveBudgets(renamed, failure: "Could not save the pool's name")
     }
 
     /// Saves or creates one source directly from the unified Infinite Canvas Studio, storing any
@@ -624,61 +610,37 @@ final class AppModel {
         }
     }
 
-    func upsertPool(_ pool: Config.Pool) -> String? {
-        guard sample == nil else { return nil }
-        do {
-            var config = try configStore.load()
-            var list = config.pools ?? []
-            if let index = list.firstIndex(where: { $0.id == pool.id }) {
-                list[index] = pool
-            } else {
-                list.append(pool)
-            }
-            config.pools = list
-            try configStore.save(config)
-            poolConfig = list
-            outlookAt = nil
-            refreshOutlook(now: Date())
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
-    }
-
-    func deletePool(_ id: String) {
+    /// Removes a budget, and the steps of other budgets that handed over to it.
+    func deleteBudget(_ id: String) {
         guard sample == nil else { return }
-        do {
-            var config = try configStore.load()
-            var list = config.pools ?? []
-            list.removeAll { $0.id == id }
-            for i in list.indices where list[i].overflow == id { list[i].overflow = nil }
-            config.pools = list
-            try configStore.save(config)
-            poolConfig = list
-            outlookAt = nil
-            refreshOutlook(now: Date())
-        } catch {
-            poolProblem = "Could not remove pool: \(error.localizedDescription)"
-        }
+        poolProblem = saveBudgets(Config.Budget.removing(id, from: budgets), failure: "Could not remove pool")
     }
 
-    /// Replaces every configured pool at once, as studio wires and undo do. In `--look` the change
-    /// stays in memory. Returns an error message on failure.
-    func replacePools(_ pools: [Config.Pool]) -> String? {
+    /// Replaces every configured budget at once, as studio wires, panels and undo do. Budgets that
+    /// cannot work are refused with the reason. In `--look` the change stays in memory. Returns an
+    /// error message on failure.
+    func replaceBudgets(_ budgets: [Config.Budget]) -> String? {
+        if let problem = Config.Budget.problem(in: budgets) { return problem }
         guard sample == nil else {
-            poolConfig = pools
+            self.budgets = budgets
             return nil
         }
+        return saveBudgets(budgets, failure: "Could not save the budgets")
+    }
+
+    /// Writes `budgets` to the config, which turns a file that still has pools into budgets, and
+    /// replays the forecast. Returns the error message on failure.
+    private func saveBudgets(_ budgets: [Config.Budget], failure: String) -> String? {
         do {
             var config = try configStore.load()
-            config.pools = pools
+            config.budgets = budgets
             try configStore.save(config)
-            poolConfig = pools
+            self.budgets = budgets
             outlookAt = nil
             refreshOutlook(now: Date())
             return nil
         } catch {
-            return "Could not save the pools: \(error.localizedDescription)"
+            return "\(failure): \(error.localizedDescription)"
         }
     }
 
@@ -740,7 +702,8 @@ final class AppModel {
         if let outlookAt, now.timeIntervalSince(outlookAt) < Self.outlookInterval { return }
         computingOutlook = true
         let gen = generation
-        let outlook = Outlook(pools: pools, accounts: accounts, quotas: aggregator.quotas, settings: accountSettings, calendar: .current)
+        var outlook = Outlook(pools: pools, accounts: accounts, quotas: aggregator.quotas, settings: accountSettings, calendar: .current)
+        outlook.credits = creditsBySource.compactMapValues(\.remainingDollars)
         outlookTask = Task.detached(priority: .utility) {
             let result = Result { (try outlook.compute(store: store, now: now), try outlook.stats(store: store, now: now)) }
             await MainActor.run {
