@@ -445,8 +445,9 @@ public enum StudioLinks {
     }
 }
 
-/// Undo and redo over whole studio documents. Changes that land close together (typing a name)
-/// collapse into one step.
+/// Undo and redo over whole studio documents. Changes that land close together (a drag, typing a
+/// name) collapse into one step, unless a change is marked separate: a finished edit or a single
+/// action such as saving a view always stands alone, so Command Z never takes back two at once.
 public struct StudioHistory: Sendable {
     public private(set) var undoStack: [StudioDocument] = []
     public private(set) var redoStack: [StudioDocument] = []
@@ -462,11 +463,12 @@ public struct StudioHistory: Sendable {
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
 
-    /// Notes that the document changed away from `before` at `now`.
-    public mutating func record(_ before: StudioDocument, at now: Date) {
-        defer { lastRecord = now }
+    /// Notes that the document changed away from `before` at `now`. A `separate` change neither
+    /// joins the step before it nor lets the next change join it.
+    public mutating func record(_ before: StudioDocument, at now: Date, separate: Bool = false) {
+        defer { lastRecord = separate ? nil : now }
         redoStack.removeAll()
-        if let lastRecord, now.timeIntervalSince(lastRecord) < coalesce, !undoStack.isEmpty { return }
+        if !separate, let lastRecord, now.timeIntervalSince(lastRecord) < coalesce, !undoStack.isEmpty { return }
         undoStack.append(before)
         if undoStack.count > limit { undoStack.removeFirst() }
     }

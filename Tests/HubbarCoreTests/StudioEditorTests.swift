@@ -109,6 +109,47 @@ struct StudioEditorTests {
         #expect(editor.notice == "The config file is read only.")
     }
 
+    /// A finished note and a saved view are steps of their own even a moment apart, so one Command Z
+    /// takes back only the view; quick changes of the same kind still group.
+    @Test func separateChangesUndoOneAtATime() {
+        var noted = start
+        noted.layout.canvas.notes = [CanvasNote(id: "n", text: "Plan", x: 0, y: 0)]
+        var saved = noted
+        saved.layout.canvas.saveView(CanvasCamera(x: 0, y: 0, zoom: 1))
+        var dragged = saved
+        dragged.layout.canvas.positions["source:hub"] = CanvasPoint(x: 5, y: 5)
+        var draggedMore = dragged
+        draggedMore.layout.canvas.positions["source:hub"] = CanvasPoint(x: 9, y: 9)
+
+        let target = Target(start)
+        let editor = StudioEditor()
+        editor.separateNextChange()
+        edit(editor, target, to: noted, at: 0)
+        editor.separateNextChange()
+        edit(editor, target, to: saved, at: 0.1)
+        edit(editor, target, to: dragged, at: 0.2)
+        edit(editor, target, to: draggedMore, at: 0.3)
+
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == saved)
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == noted)
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == start)
+    }
+
+    /// A separate step does not take in the change right after it, and that change still groups
+    /// with the quick ones that follow.
+    @Test func theChangeAfterASeparateStepStartsItsOwn() {
+        var history = StudioHistory()
+        var first = start
+        first.layout.items[0].name = "A"
+        history.record(start, at: Date(timeIntervalSince1970: 0), separate: true)
+        history.record(first, at: Date(timeIntervalSince1970: 0.1))
+        history.record(first, at: Date(timeIntervalSince1970: 0.2))
+        #expect(history.undoStack == [start, first])
+    }
+
     @Test func nothingToUndoOrRedoDoesNothing() {
         let target = Target(start)
         let editor = StudioEditor()

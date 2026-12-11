@@ -81,7 +81,7 @@ slices:
     status: done
   - id: canvas-areas-notes
     tests: [areas and notes save and load, moving an area moves what is inside, links show for the selection only, saved views restore camera]
-    status: todo
+    status: done
   - id: open-in-place
     tests: [selecting a box opens its editor in place, sidebar inspector removed, film edits a budget stack]
     status: todo
@@ -98,4 +98,4 @@ slices:
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: open the budgets pull request, then build canvas-areas-notes
+next: open the canvas areas pull request, then build open-in-place

@@ -19,6 +19,16 @@ public struct CanvasViewport: Equatable, Sendable {
         self.zoom = Self.clampZoom(zoom)
     }
 
+    /// Looks where a saved camera looked.
+    public init(camera: CanvasCamera) {
+        self.init(pan: CGSize(width: camera.x, height: camera.y), zoom: CGFloat(camera.zoom))
+    }
+
+    /// Where this viewport looks, to save as a view.
+    public var camera: CanvasCamera {
+        CanvasCamera(x: Double(pan.width), y: Double(pan.height), zoom: Double(zoom))
+    }
+
     public static func clampZoom(_ value: CGFloat) -> CGFloat {
         min(maxZoom, max(minZoom, value))
     }

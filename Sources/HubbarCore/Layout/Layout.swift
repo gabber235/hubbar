@@ -11,19 +11,34 @@ public struct CanvasPoint: Codable, Hashable, Sendable {
     }
 }
 
-/// Saved node positions on the studio canvas. Wires are not saved: each one stands for a pool or
-/// layout setting and is derived from it (`StudioLinks`). Older files that saved drawn wires still
-/// load; those wires are dropped.
+/// Saved node positions on the studio canvas, and what organizes it: areas, notes and saved views
+/// (`CanvasOrganizing.swift`). Wires are not saved: each one stands for a pool or layout setting
+/// and is derived from it (`StudioLinks`). Older files that saved drawn wires still load; those
+/// wires are dropped. Files from before areas, notes and views load with none.
 public struct CanvasLayout: Codable, Equatable, Sendable {
     public var positions: [String: CanvasPoint]
+    public var areas: [CanvasArea]
+    public var notes: [CanvasNote]
+    public var views: [CanvasView]
 
-    public init(positions: [String: CanvasPoint] = [:]) {
+    public init(
+        positions: [String: CanvasPoint] = [:],
+        areas: [CanvasArea] = [],
+        notes: [CanvasNote] = [],
+        views: [CanvasView] = []
+    ) {
         self.positions = positions
+        self.areas = areas
+        self.notes = notes
+        self.views = views
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         positions = try container.decodeIfPresent([String: CanvasPoint].self, forKey: .positions) ?? [:]
+        areas = try container.decodeIfPresent([CanvasArea].self, forKey: .areas) ?? []
+        notes = try container.decodeIfPresent([CanvasNote].self, forKey: .notes) ?? []
+        views = try container.decodeIfPresent([CanvasView].self, forKey: .views) ?? []
     }
 }
 
