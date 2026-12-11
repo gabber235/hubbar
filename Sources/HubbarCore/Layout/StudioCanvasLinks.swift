@@ -44,6 +44,7 @@ public enum StudioCanvas {
     }
 
     /// The document with a card's wire removed: every setting behind it, one after the other.
+    /// Members wires that empty an accounts step take the step with them.
     public static func disconnect(_ link: StudioLink, in document: StudioDocument, world: StudioWorld) -> Result<StudioDocument, StudioRefusal> {
         if let locked = link.locked { return .failure(StudioRefusal(locked)) }
         let behind = StudioLinks.links(in: document, world: world).filter { card($0, in: document.budgets)?.id == link.id }
@@ -55,7 +56,9 @@ public enum StudioCanvas {
             case let .failure(refusal): return .failure(refusal)
             }
         }
-        return .success(result)
+        // Accounts steps the wire emptied go, and blocks about steps that moved follow them.
+        let cleaned = result.budgets.droppingStepsEmptied(since: document.budgets)
+        return .success(StudioDocument(budgets: result.budgets, layout: result.layout).with(budgets: cleaned))
     }
 
     /// `link` between cards, or nil when it joins two steps of one budget.

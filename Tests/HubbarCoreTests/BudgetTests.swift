@@ -170,6 +170,19 @@ struct BudgetCreditsOutlookTests {
         #expect(credits.days.count == 4)
     }
 
+    /// The card's credits step reads the real forecast: the 20 left of a 100 balance is 20% of it
+    /// unused, so the credits are likely to cost 80; a balance that runs dry costs all of it.
+    @Test func theCreditsStepSaysWhatTheForecastWillCost() throws {
+        let budget = Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .credits("openrouter")])
+        func cost(balance: Double) throws -> Double? {
+            BudgetForecast(outlooks: try outlook(balance: balance), credits: ["openrouter": balance], names: [:], now: now, calendar: utc).cost(ofStep: 1, in: budget)
+        }
+        let full = try #require(try cost(balance: 100))
+        #expect(abs(full - 80) < 0.5)
+        let dry = try #require(try cost(balance: 50))
+        #expect(abs(dry - 50) < 0.5)
+    }
+
     @Test func creditsThatAreTooLowRunOutToo() throws {
         let result = try outlook(balance: 50)
         // 40 on 18 Nov, then the first payment on 19 Nov empties the last 10.

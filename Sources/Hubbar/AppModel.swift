@@ -610,12 +610,6 @@ final class AppModel {
         }
     }
 
-    /// Removes a budget, and the steps of other budgets that handed over to it.
-    func deleteBudget(_ id: String) {
-        guard sample == nil else { return }
-        poolProblem = saveBudgets(Config.Budget.removing(id, from: budgets), failure: "Could not remove pool")
-    }
-
     /// Replaces every configured budget at once, as studio wires, panels and undo do. Budgets that
     /// cannot work are refused with the reason. In `--look` the change stays in memory. Returns an
     /// error message on failure.
@@ -629,13 +623,17 @@ final class AppModel {
     }
 
     /// Writes `budgets` to the config, which turns a file that still has pools into budgets, and
-    /// replays the forecast. Returns the error message on failure.
+    /// replays the forecast. The pool order follows steps the change renumbers, in the same save.
+    /// Returns the error message on failure.
     private func saveBudgets(_ budgets: [Config.Budget], failure: String) -> String? {
         do {
             var config = try configStore.load()
             config.budgets = budgets
+            let order = poolOrder.remappingPools(StepRenumbering.map(from: self.budgets, to: budgets))
+            if order != poolOrder { config.poolOrder = order.isEmpty ? nil : order }
             try configStore.save(config)
             self.budgets = budgets
+            poolOrder = order
             outlookAt = nil
             refreshOutlook(now: Date())
             return nil

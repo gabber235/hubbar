@@ -809,11 +809,8 @@ public struct InfiniteCanvasStudio: View {
         case let .source(id):
             actions.deleteSource?(id)
         case let .pool(id):
-            if document.budgets.budget(id) != nil {
-                editBudgets(document.budgets.deletingBudget(id))
-            } else {
-                actions.deleteBudget?(id)
-            }
+            // A lone account's pool cannot go: every account has a pool.
+            editBudgets { $0.deletingBudget(id) }
         case let .link(id):
             if let link = StudioCanvas.links(in: document, world: world).first(where: { $0.id == id }) {
                 unlink(link)

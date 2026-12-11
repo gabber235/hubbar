@@ -53,6 +53,20 @@ struct BudgetStackTests {
         #expect(budgets.addingAccounts([], to: "claude") == budgets)
     }
 
+    /// An account moved out of another budget takes a step it leaves empty with it, and a budget
+    /// left with nothing of its own goes, with the hand overs to it. A step that was empty
+    /// already stays, so an old config with an empty pool can still be edited.
+    @Test func movingAnAccountDropsWhatItEmpties() {
+        let lone = Config.Budget(id: "lone", name: "Lone", steps: [.accounts(["e"])])
+        let old = Config.Budget(id: "old", name: "Old", steps: [.accounts([]), .accounts(["f"]), .budget("lone")])
+        let list = [claude, lone, old].addingAccounts(["a", "e"], to: "old")
+        #expect(steps("claude", list) == [.accounts(["b"])])
+        #expect(list.budget("lone") == nil)
+        #expect(steps("old", list) == [.accounts([]), .accounts(["f"]), .accounts(["a", "e"])])
+        #expect(budgets.owner(ofAccount: "d")?.id == "codex")
+        #expect(budgets.owner(ofAccount: "z") == nil)
+    }
+
     @Test func creditsAndAnotherBudgetOnlyEndABudgetThatHasNoEndYet() {
         let credits = budgets.addingCredits("or", to: "claude")
         #expect(steps("claude", credits)?.last == .credits("or"))
@@ -100,11 +114,13 @@ struct BudgetStackTests {
         #expect(list == [claude])
     }
 
-    /// Renaming trims the words; an empty name keeps the old one and an empty short name means none.
+    /// Renaming trims the words; an empty name keeps the old one, an empty short name means none,
+    /// and a short name keeps three letters.
     @Test func renamingSetsTheNameAndShortName() {
         let renamed = budgets.renaming("claude", name: " Anthropic ", short: "AN")
         #expect(renamed.budget("claude")?.name == "Anthropic")
         #expect(renamed.budget("claude")?.short == "AN")
+        #expect(budgets.renaming("claude", name: "Claude", short: "ANTH").budget("claude")?.short == "ANT")
         let cleared = renamed.renaming("claude", name: "", short: " ")
         #expect(cleared.budget("claude")?.name == "Anthropic")
         #expect(cleared.budget("claude")?.short == nil)
@@ -114,64 +130,117 @@ struct BudgetStackTests {
 
 /// The foot of an open budget card: its forecast as a sentence a person reads at a glance.
 struct BudgetForecastTests {
-    private let now = date("2026-11-16T00:00:00Z")
+    /// Monday 16 November 2026, early morning.
+    private let now = date("2026-11-16T06:00:00Z")
     private let names = ["b": "Main", "a": "Spare", "or": "OpenRouter", "codex": "Codex"]
 
     private func forecast(_ outlooks: [String: PoolOutlook], credits: [String: Double] = [:]) -> BudgetForecast {
-        BudgetForecast(outlooks: outlooks, credits: credits, names: names, day: { date in
-            date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB"), timeZone: TimeZone(identifier: "UTC")!).weekday(.wide))
-        })
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_GB")
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return BudgetForecast(outlooks: outlooks, credits: credits, names: names, now: now, calendar: calendar)
     }
 
     private func outlook(_ pool: String, out: Date? = nil, spare: [AccountID: Double] = [:]) -> PoolOutlook {
         PoolOutlook(pool: pool, runOutChance: out == nil ? 0 : 0.9, runsOutAt: out, spareAtReset: spare)
     }
 
-    /// Accounts that last to the reset say so, with what is left.
+    private let inOrder = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"])])
+
+    /// Accounts that last to the reset say so, with the spare of the step in use then.
     @Test func quotaOnly() {
-        let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"])])
-        let sentence = forecast(["claude/2": outlook("claude/2", spare: [AccountID(rawValue: "a"): 38])]).sentence(for: budget)
+        let sentence = forecast([
+            "claude": outlook("claude", out: date("2026-11-18T09:00:00Z")),
+            "claude/2": outlook("claude/2", spare: [AccountID(rawValue: "a"): 38]),
+        ]).sentence(for: inOrder)
         #expect(sentence == "Main and Spare cover you until the reset, with 38% to spare.")
-        #expect(forecast([:]).sentence(for: budget) == "Still learning how fast you use Main and Spare.")
+        #expect(forecast([:]).sentence(for: inOrder) == "Still learning how fast you use Main and Spare.")
+    }
+
+    /// When the first step never runs out, the steps after it do not matter, even unknown ones.
+    @Test func anEarlierStepThatLastsDecides() {
+        let sentence = forecast(["claude": outlook("claude", spare: [AccountID(rawValue: "b"): 12])]).sentence(for: inOrder)
+        #expect(sentence == "Main covers you until the reset, with 12% to spare.")
     }
 
     /// When the accounts run out, the credits after them say what they are likely to cost.
     @Test func quotaThenCredits() {
         let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"]), .credits("or")])
+        let tuesday = date("2026-11-17T09:00:00Z")
         let wednesday = date("2026-11-18T09:00:00Z")
-        let creditsLeft = [Pool.creditsAccount("or"): 30.5]
+        let creditsLeft = [Pool.creditsAccount("or"): 70.0]
         let result = forecast(
-            ["claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", spare: creditsLeft)],
-            credits: ["or": 42.5]
+            ["claude": outlook("claude", out: tuesday), "claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", spare: creditsLeft)],
+            credits: ["or": 40]
         )
-        #expect(result.sentence(for: budget) == "Main and Spare cover you to Wednesday. After that about $12 of OpenRouter credits.")
-        #expect(result.cost(ofStep: 2, in: budget) == 12)
+        #expect(result.sentence(for: budget) == "Main and Spare cover you until Wednesday. After that about $12 of OpenRouter credits.")
+        #expect(abs((result.cost(ofStep: 2, in: budget) ?? 0) - 12) < 0.001)
         #expect(result.cost(ofStep: 0, in: budget) == nil)
 
         let emptied = forecast(
-            ["claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", out: date("2026-11-20T09:00:00Z"))],
+            ["claude": outlook("claude", out: tuesday), "claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", out: date("2026-11-20T09:00:00Z"))],
             credits: ["or": 5]
         )
-        #expect(emptied.sentence(for: budget) == "Main and Spare cover you to Wednesday. After that OpenRouter credits run out Friday, before the reset.")
-        let unknown = forecast(["claude/2": outlook("claude/2", out: wednesday)])
-        #expect(unknown.sentence(for: budget) == "Main and Spare cover you to Wednesday. After that OpenRouter credits pay.")
+        #expect(emptied.sentence(for: budget) == "Main and Spare cover you until Wednesday. After that OpenRouter credits run out Friday, before the reset.")
+        let unknown = forecast(["claude": outlook("claude", out: tuesday), "claude/2": outlook("claude/2", out: wednesday)])
+        #expect(unknown.sentence(for: budget) == "Main and Spare cover you until Wednesday. After that OpenRouter credits pay.")
     }
 
     /// Accounts that run out with nothing after them say so plainly; another budget after them
-    /// takes over.
+    /// takes over. Today reads "later today", and further than six days out a date.
     @Test func outBeforeReset() {
         let alone = Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["a"])])
-        let tuesday = date("2026-11-17T14:00:00Z")
-        let result = forecast(["spare": outlook("spare", out: tuesday)])
+        let result = forecast(["spare": outlook("spare", out: date("2026-11-17T14:00:00Z"))])
         #expect(result.sentence(for: alone) == "Spare runs out Tuesday, before the reset.")
         let handing = Config.Budget(id: "spare", name: "Spare", steps: [.accounts(["a"]), .budget("codex")])
-        #expect(result.sentence(for: handing) == "Spare covers you to Tuesday. After that Codex takes over.")
+        #expect(result.sentence(for: handing) == "Spare covers you until Tuesday. After that Codex takes over.")
+        #expect(forecast(["spare": outlook("spare", out: date("2026-11-16T20:00:00Z"))]).sentence(for: alone) == "Spare runs out later today, before the reset.")
+        #expect(forecast(["spare": outlook("spare", out: date("2026-11-25T08:00:00Z"))]).sentence(for: alone) == "Spare runs out 25 November, before the reset.")
+    }
+
+    /// A budget of credits alone talks about its balance.
+    @Test func creditsOnly() {
+        let budget = Config.Budget(id: "or", name: "OpenRouter", steps: [.credits("or")])
+        #expect(forecast([:]).sentence(for: budget) == "Waiting for the OpenRouter balance.")
+        #expect(forecast([:], credits: ["or": 42.5]).sentence(for: budget) == "$43 of OpenRouter credits left.")
+        let running = forecast(["or": outlook("or", out: date("2026-11-19T10:00:00Z"))], credits: ["or": 42.5])
+        #expect(running.sentence(for: budget) == "$43 of OpenRouter credits left. At your usual pace they run out Thursday.")
+        #expect(forecast([:]).sentence(for: Config.Budget(id: "x", name: "X", steps: [])) == "Nothing pays for X yet.")
     }
 
     @Test func namesReadAsAList() {
         #expect(BudgetForecast.list(["A", "B", "C"]) == "A, B and C")
         #expect(BudgetForecast.list([]) == "")
         #expect(BudgetForecast.dollars(0.2) == "$1")
+    }
+}
+
+/// Edits that renumber a budget's steps carry what pointed at a step along with it.
+struct StepRenumberingTests {
+    private let claude = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"]), .credits("or")])
+
+    /// A moved step keeps its blocks and its place in the pool order; a removed one falls back to
+    /// the budget's first step.
+    @Test func blocksAndPoolOrderFollowTheStep() {
+        let moved = [claude].movingStep(1, by: -1, in: "claude")
+        #expect(StepRenumbering.map(from: [claude], to: moved) == ["claude": "claude/2", "claude/2": "claude"])
+        let removed = [claude].removingStep(1, from: "claude")
+        #expect(StepRenumbering.map(from: [claude], to: removed) == ["claude/2": "claude", "claude/3": "claude/2"])
+        let together = [claude].usingTogether("claude")
+        #expect(StepRenumbering.map(from: [claude], to: together) == ["claude/2": "claude", "claude/3": "claude/2"])
+        #expect(StepRenumbering.map(from: [claude], to: []) == [:])
+
+        let layout = Layout(
+            items: [MenuBarEntry(id: "bar", name: "Bar", menuBar: [Block(kind: .outlook, subject: .pool("claude/2"))], columns: [MenuColumn(id: "c", blocks: [Block(kind: .outlook, subject: .pool("claude/3")), Block(kind: .outlook)])])],
+            hoverPanels: [HoverPanelLayout(id: "h", name: "H", blocks: [Block(kind: .outlook, subject: .pool("claude"))])]
+        )
+        let document = StudioDocument(budgets: [claude], layout: layout).with(budgets: moved)
+        #expect(document.budgets == moved)
+        #expect(document.layout.items[0].menuBar[0].subject == .pool("claude"))
+        #expect(document.layout.items[0].columns[0].blocks.map(\.subject) == [.pool("claude/3"), .inUse])
+        #expect(document.layout.hoverPanels[0].blocks[0].subject == .pool("claude/2"))
+        #expect(["claude/2", "claude", "x"].remappingPools(["claude/2": "claude", "claude": "claude/2"]) == ["claude", "claude/2", "x"])
+        #expect(["claude/2", "claude"].remappingPools(["claude/2": "claude"]) == ["claude"])
     }
 }
 
@@ -212,11 +281,20 @@ struct StudioCanvasLinksTests {
         ])
     }
 
-    /// Removing a card's members wire takes the source's accounts out of every step of the budget.
+    /// Removing a card's members wire takes the source's accounts out of every step of the budget,
+    /// and the steps it empties with them.
     @Test func removingAMembersWireEmptiesEveryStepOfThatSource() throws {
         let link = try #require(StudioCanvas.links(in: document, world: world).first { $0.id == "source:hub->pool:claude" })
         let next = try StudioCanvas.disconnect(link, in: document, world: world).get()
-        #expect(next.budgets.budget("claude")?.steps == [.accounts([]), .accounts([]), .budget("gemini")])
+        // Both steps emptied, so the budget goes, with nothing of its own left.
+        #expect(next.budgets.budget("claude") == nil)
+        // With h in the second step too, only the first step empties: it goes, and the block
+        // about the second step follows it to its new place first.
+        var shared = document
+        shared.budgets[0].steps[1] = .accounts(["a", "h"])
+        let kept = try StudioCanvas.disconnect(link, in: shared, world: world).get()
+        #expect(kept.budgets.budget("claude")?.steps == [.accounts(["h"]), .budget("gemini")])
+        #expect(kept.layout.items[0].columns[0].blocks[0].subject == .pool("claude"))
         let overflow = try #require(StudioCanvas.links(in: document, world: world).first { $0.kind == .overflow })
         #expect(try StudioCanvas.disconnect(overflow, in: document, world: world).get().budgets.budget("claude")?.steps.last == .accounts(["a"]))
         let gone = StudioLink(from: .source("hub"), to: .pool("gemini"), kind: .members)

@@ -14,8 +14,9 @@ struct BudgetCanvasCard: View {
     let open: Bool
     let portY: CGFloat
     let onSelect: () -> Void
-    /// Saves an edit of the budgets as one undo step.
-    let edit: ([Config.Budget]) -> Void
+    /// Saves an edit as one undo step. The edit is applied to the budgets as the studio holds them
+    /// when it lands, so a late edit never writes back a budget that went meanwhile.
+    let edit: (@escaping ([Config.Budget]) -> [Config.Budget]) -> Void
     let wire: WirePort
 
     @State private var name = ""
@@ -169,7 +170,7 @@ struct BudgetCanvasCard: View {
                 if budget.accountIDs.count > 1 {
                     Picker("Use", selection: Binding(
                         get: { budget.usedTogether },
-                        set: { together in edit(together ? budgets.usingTogether(budget.id) : budgets.usingInOrder(budget.id)) }
+                        set: { together in edit { together ? $0.usingTogether(budget.id) : $0.usingInOrder(budget.id) } }
                     )) {
                         Text("In order").tag(false)
                         Text("Together").tag(true)
@@ -196,14 +197,17 @@ struct BudgetCanvasCard: View {
             HStack {
                 Toggle("Local logs", isOn: Binding(
                     get: { budget.localLogs ?? false },
-                    set: { edit(budgets.settingLocalLogs($0, in: budget.id)) }
+                    set: { on in edit { $0.settingLocalLogs(on, in: budget.id) } }
                 ))
                 .toggleStyle(.checkbox)
                 .font(.caption)
                 .help("This Mac's Claude Code and Codex logs are this budget's history")
                 Spacer()
                 Button(role: .destructive) {
-                    edit(budgets.deletingBudget(budget.id))
+                    // Drafts are dropped first, so nothing writes the budget back once it went.
+                    editing = false
+                    focus = nil
+                    edit { $0.deletingBudget(budget.id) }
                 } label: {
                     Label("Delete budget", systemImage: "trash")
                 }
@@ -242,14 +246,14 @@ struct BudgetCanvasCard: View {
                 }
                 if step.isAccounts {
                     iconButton("chevron.up", help: "Use earlier", enabled: canMove(index, by: -1)) {
-                        edit(budgets.movingStep(index, by: -1, in: budget.id))
+                        edit { $0.movingStep(index, by: -1, in: budget.id) }
                     }
                     iconButton("chevron.down", help: "Use later", enabled: canMove(index, by: 1)) {
-                        edit(budgets.movingStep(index, by: 1, in: budget.id))
+                        edit { $0.movingStep(index, by: 1, in: budget.id) }
                     }
                 }
                 iconButton("xmark", help: "Remove this step", enabled: true) {
-                    edit(budgets.removingStep(index, from: budget.id))
+                    edit { $0.removingStep(index, from: budget.id) }
                 }
             }
             if case let .accounts(ids) = step, ids.count > 1 || budget.usedTogether {
@@ -270,7 +274,7 @@ struct BudgetCanvasCard: View {
         HStack(spacing: 4) {
             Text(accountName(account)).font(.caption)
             Button {
-                edit(budgets.removingAccount(account, fromStep: step, in: budget.id))
+                edit { $0.removingAccount(account, fromStep: step, in: budget.id) }
             } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
             }
@@ -310,15 +314,15 @@ struct BudgetCanvasCard: View {
             creditSources: content.sources.filter { $0.kind == .cloudCredits }.map(\.id)
         )
         return VStack(alignment: .leading, spacing: 2) {
-            addSection("Accounts", additions.accounts.map { id in (id, accountName(id), "person") }) { id in
-                budgets.addingAccounts([id], to: budget.id)
+            addSection("Accounts", additions.accounts.map { id in
+                AddRow(id: id, name: accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
+            }) { id in { $0.addingAccounts([id], to: budget.id) } }
+            addSection("Credits", additions.credits.map { id in AddRow(id: id, name: sourceName(id), symbol: "creditcard") }) { id in
+                { $0.addingCredits(id, to: budget.id) }
             }
-            addSection("Credits", additions.credits.map { id in (id, sourceName(id), "creditcard") }) { id in
-                budgets.addingCredits(id, to: budget.id)
-            }
-            addSection("Another budget", additions.budgets.map { id in (id, budgets.budget(id)?.name ?? id, "arrow.turn.down.right") }) { id in
-                budgets.addingBudget(id, to: budget.id)
-            }
+            addSection("Another budget", additions.budgets.map { id in
+                AddRow(id: id, name: budgets.budget(id)?.name ?? id, symbol: "arrow.turn.down.right")
+            }) { id in { $0.addingBudget(id, to: budget.id) } }
             if additions == StackAdditions() {
                 Text("Nothing more can join this budget.").font(.caption).foregroundStyle(.secondary)
             }
@@ -328,7 +332,7 @@ struct BudgetCanvasCard: View {
     }
 
     @ViewBuilder
-    private func addSection(_ title: String, _ rows: [(id: String, name: String, symbol: String)], change: @escaping (String) -> [Config.Budget]) -> some View {
+    private func addSection(_ title: String, _ rows: [AddRow], change: @escaping (String) -> ([Config.Budget]) -> [Config.Budget]) -> some View {
         if !rows.isEmpty {
             Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
             ForEach(rows, id: \.id) { row in
@@ -336,17 +340,29 @@ struct BudgetCanvasCard: View {
                     adding = false
                     edit(change(row.id))
                 } label: {
-                    Label(row.name, systemImage: row.symbol)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .contentShape(Rectangle())
+                    HStack(spacing: 6) {
+                        Label(row.name, systemImage: row.symbol)
+                        if let detail = row.detail {
+                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .font(.callout)
             }
         }
+    }
+
+    private struct AddRow {
+        var id: String
+        var name: String
+        var detail: String?
+        var symbol: String
     }
 
     // MARK: Words
@@ -406,8 +422,11 @@ struct BudgetCanvasCard: View {
     /// Saves the name and short name once, when editing them ends, so typing is one undo step.
     private func commitNames() {
         guard editing else { return }
-        let renamed = budgets.renaming(budget.id, name: name, short: short)
-        if renamed != budgets { edit(renamed) }
+        // A cleared name goes back to the saved one rather than leaving the field empty.
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { name = budget.name }
+        let (id, name, short) = (budget.id, name, short)
+        guard name != budget.name || short != (budget.short ?? "") else { return }
+        edit { $0.renaming(id, name: name, short: short) }
     }
 }
 
@@ -418,12 +437,15 @@ extension MenuContent {
         for account in accounts { names[account.id.rawValue] = account.shortName }
         for source in sources { names[source.id] = source.displayName }
         for budget in budgets { names[budget.id] = budget.name }
-        let style = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        calendar.timeZone = timeZone
         return BudgetForecast(
             outlooks: outlooks,
             credits: Dictionary(credits.compactMap { snapshot in snapshot.remainingDollars.map { (snapshot.sourceID, $0) } }, uniquingKeysWith: { first, _ in first }),
             names: names,
-            day: { $0.formatted(style) }
+            now: now,
+            calendar: calendar
         )
     }
 }
