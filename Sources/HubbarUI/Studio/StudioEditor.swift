@@ -109,10 +109,10 @@ final class StudioEditor {
 
 /// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, and Escape
 /// closes what is open.
-enum StudioUndoKey: Equatable {
+public enum StudioUndoKey: Equatable, Sendable {
     case undo, redo, close
 
-    init?(_ event: NSEvent) {
+    public init?(_ event: NSEvent) {
         guard event.type == .keyDown else { return nil }
         if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
             self = .close

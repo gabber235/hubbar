@@ -58,7 +58,10 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             if let screen = NSScreen.main?.visibleFrame {
                 window.setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))
             }
-            window.orderFrontRegardless()
+            // Behind every other window, so the person's own work stays on top; capturing a single
+            // window records it even when it is covered.
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
             try await Task.sleep(for: .milliseconds(400))
 
             let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)

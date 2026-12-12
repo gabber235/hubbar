@@ -63,9 +63,46 @@ private final class PlayHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A window that can take key events while borderless, without making the app active.
+/// Delivers the script's key presses to the film's window. AppKit hands a key press to the real
+/// key window, and the film's window never is one (so the person's keyboard stays with their own
+/// app), so a key would otherwise end with nobody and a beep. The studio takes its own shortcuts
+/// (undo, redo, Escape) in a key monitor of its own, and the order AppKit runs monitors in changes
+/// as the studio's view is rebuilt. So this one leaves exactly those keys alone, by the studio's
+/// own rule, and hands every other key to the window as a person's key press would arrive.
+@MainActor
+enum PlayKeys {
+    fileprivate static weak var window: PlayWindow?
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            guard let window, event.windowNumber == window.windowNumber else { return event }
+            let studioTakesIt = StudioUndoKey(event) != nil && !(window.firstResponder is NSText)
+            guard !studioTakesIt else { return event }
+            window.sendEvent(event)
+            return nil
+        }
+    }
+}
+
+/// The film's window. It never becomes the real key window, so the person's keyboard stays with
+/// their own app, yet it tells SwiftUI it is key so focus, text fields and key handling behave as
+/// they would for someone using the studio. The script's events reach it through `sendEvent`.
 private final class PlayWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override var isKeyWindow: Bool { true }
+
+    /// Keys that reached the end of the responder chain with nothing to handle them. AppKit would
+    /// beep for each; the film counts them instead and fails, so it never makes a sound.
+    private(set) var unhandledKeys: [String] = []
+
+    override func noResponder(for eventSelector: Selector) {
+        if let event = NSApp.currentEvent, event.type == .keyDown {
+            unhandledKeys.append("key code \(event.keyCode)")
+        }
+    }
 }
 
 /// Nodes at fixed spots, so the scripts know where every port and card is.
@@ -90,7 +127,7 @@ final class StudioRig {
     /// The camera the studio opens with, which the scripts' world points assume.
     let viewport = CanvasViewport()
     private let folder: URL
-    private let window: NSWindow
+    private let window: PlayWindow
     private let host: NSView
     private var stream: SCStream?
     private(set) var failures: [String] = []
@@ -110,13 +147,20 @@ final class StudioRig {
         window.appearance = host.appearance
         window.isReleasedWhenClosed = false
         window.hasShadow = false
+        // The window sits on the person's screen while it films. Their own pointer must never
+        // reach it: one real click whose release lands elsewhere leaves SwiftUI holding a canvas
+        // pan, and every scripted drag after it pans instead of linking. The script's events go
+        // straight to `sendEvent`, which this does not affect.
+        window.ignoresMouseEvents = true
         if let screen = NSScreen.main?.visibleFrame {
             window.setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))
         }
-        window.orderFrontRegardless()
-        window.makeKey()
+        // Behind every other window: the person keeps working on top while it films. Screen
+        // capture of a single window records it even when it is covered.
+        window.orderBack(nil)
         self.window = window
         self.host = host
+        PlayKeys.window = window
         try await Task.sleep(for: .milliseconds(600))
     }
 
@@ -242,6 +286,8 @@ final class StudioRig {
     func finish() async throws {
         try await Task.sleep(for: .seconds(1))
         try await stream?.stopCapture()
+        check(window.unhandledKeys.isEmpty, "every key pressed reached something that handles it (unhandled: \(window.unhandledKeys.joined(separator: " ")))")
+        PlayKeys.window = nil
         window.orderOut(nil)
     }
 }
@@ -249,6 +295,7 @@ final class StudioRig {
 @MainActor
 func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
     let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder)
     if !failures.isEmpty {
