@@ -1,7 +1,8 @@
 import HubbarCore
 import SwiftUI
 
-/// Every pool on one line: its name, a small bar or ring of where it stands and is headed, and
+/// Every budget on one line (its first step speaks for the whole budget), and every account no
+/// budget names: its name, a small bar or ring of where it stands and is headed, and
 /// the answer it is set to: the outlook, or how much is used or left now. Each row opens the
 /// pool's pop-up on hover.
 struct PoolsBlock: View {
@@ -14,7 +15,7 @@ struct PoolsBlock: View {
         let windowSelection = block.windowSelection(on: .menu)
         VStack(alignment: .leading, spacing: 0) {
             ListTitle(text: "Pools")
-            ForEach(content.pools) { pool in
+            ForEach(content.pools.filter(\.leadsItsBudget)) { pool in
                 PoolRow(
                     pool: pool,
                     content: content,
@@ -34,7 +35,7 @@ extension PoolsBlock {
     static func answer(_ pool: Pool, _ content: MenuContent, _ answer: String, window selection: WindowSelection = .primary) -> String {
         let windows = content.windows(for: pool, selection: selection)
         if answer == "outlook", selection == .primary || selection == .weekly {
-            return OutlookBlock.answer(pool, content)
+            return budgetAnswer(pool, content)
         }
         if selection == .all, windows.count > 1, answer == "used" || answer == "left" {
             let down = answer == "left"
@@ -51,8 +52,21 @@ extension PoolsBlock {
             if selection == .short || selection == .tightest, let win = windows.first {
                 "\(win.length.shortLabel) \(win.usedPercent.percent) used"
             } else {
-                OutlookBlock.answer(pool, content)
+                budgetAnswer(pool, content)
             }
+        }
+    }
+
+    /// The budget's outlook along all its steps: "38% spare", "$12 left", "Runs out Tue".
+    @MainActor
+    static func budgetAnswer(_ pool: Pool, _ content: MenuContent) -> String {
+        let credits = Dictionary(content.credits.compactMap { snapshot in snapshot.remainingDollars.map { (snapshot.sourceID, $0) } }, uniquingKeysWith: { first, _ in first })
+        return switch BudgetStanding.of(pool, pools: content.pools, outlooks: content.outlooks, credits: credits) {
+        case .learning: "learning"
+        case let .spare(percent): "\(percent.percent) spare"
+        case let .creditsLeft(dollars): "\(BudgetForecast.dollars(dollars)) left"
+        case .creditsPay: "credits pay"
+        case let .runsOut(out): "Runs out \(out.timeIntervalSince(content.now) < 86_400 ? content.moment(out) : content.weekday(out))"
         }
     }
 }

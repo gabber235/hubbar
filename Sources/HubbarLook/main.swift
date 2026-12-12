@@ -224,6 +224,16 @@ MainActor.assumeIsolated {
             var runningOut = live
             runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]
             try still(MenuView(content: runningOut), appearance: appearance, to: folder.appending(path: "menu-running-out.png"))
+            // A budget of three steps is one row: Main and Spare run out, and OpenRouter credits
+            // pay until the reset, said in dollars.
+            var stepped = live
+            let steppedBudgets = [Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"]), .credits("openrouter")])]
+            stepped.pools = Pool.resolve(budgets: steppedBudgets, accounts: Sample.accounts)
+            stepped.outlooks["claude"] = PoolOutlook(pool: "claude", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(86_400), spareAtReset: [AccountID(rawValue: "b"): 0])
+            stepped.outlooks["claude/2"] = PoolOutlook(pool: "claude/2", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(2 * 86_400), spareAtReset: [AccountID(rawValue: "a"): 0])
+            stepped.outlooks["claude/3"] = PoolOutlook(pool: "claude/3", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 60])
+            stepped.layout.menu = [Block(kind: .pools)]
+            try still(MenuView(content: stepped), appearance: appearance, to: folder.appending(path: "menu-budget-steps.png"))
 
             // Multi-column dashboard pane combining AI Quotas, Machines (with T3 threads), and Cloud Credits.
             let wideEntry = MenuBarEntry(
