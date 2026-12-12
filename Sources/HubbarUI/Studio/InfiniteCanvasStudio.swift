@@ -767,7 +767,7 @@ public struct InfiniteCanvasStudio: View {
         return ghostFrames.first { $0.value.contains(drag.location) }?.key
     }
 
-    private func menuCardEdits(for itemID: String) -> MenuCardEdits {
+    func menuCardEdits(for itemID: String) -> MenuCardEdits {
         MenuCardEdits(
             addColumn: {
                 if let columnID = layout.addColumn(to: itemID) {

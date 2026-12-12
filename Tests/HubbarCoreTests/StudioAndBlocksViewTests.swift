@@ -180,6 +180,93 @@ struct StudioAndBlocksViewTests {
         }
     }
 
+    /// The menu card draws each column's title and topic, an open column menu, an empty column's
+    /// hint, an empty menu bar, and the page tabs with their add button.
+    @Test func theMenuCardDrawsColumnsTheirMenusAndPages() {
+        let content = richContent()
+        var entry = MenuBarEntry(id: "main", name: "Main", menuBar: [], columns: [
+            MenuColumn(id: "budget", title: "Claude", blocks: [Block(kind: .pace, subject: .pool("claude"))]),
+            MenuColumn(id: "machine", blocks: [Block(kind: .machineCPU, subject: .machine("mac-studio"))]),
+            MenuColumn(id: "credit", blocks: [Block(kind: .creditBalance, subject: .creditAccount("openrouter"))]),
+            MenuColumn(id: "mixed", blocks: [Block(kind: .pace, subject: .pool("claude")), Block(kind: .machineCPU, subject: .machine("mac-studio"))]),
+            MenuColumn(id: "empty"),
+        ])
+        let edits = MenuCardEdits(addColumn: {}, removeColumn: { _ in }, moveColumn: { _, _ in }, togglePresentation: {}, openLibrary: { _, _ in })
+        let wire = WirePort(space: "root", changed: { _ in }, ended: { _ in }, hoverVerdict: nil)
+        let callbacks = StudioDragCallbacks(changed: { _, _, _ in }, ended: { _, _, _ in })
+        for presentation in MenuBarEntry.Presentation.allCases {
+            entry.presentation = presentation
+            for (menu, active) in [("budget", "empty"), ("empty", "budget")] {
+                let card = MenuItemCanvasCard(
+                    entry: entry,
+                    content: content,
+                    selection: .constant(nil),
+                    activeTarget: .constant(.column(itemID: "main", columnID: active)),
+                    drag: nil,
+                    highlightedTarget: nil,
+                    ghostHot: presentation == .columns,
+                    dragCallbacks: callbacks,
+                    rootSpace: "root",
+                    portY: 40,
+                    edit: edits,
+                    wire: wire,
+                    columnMenu: menu
+                )
+                let size = render(card.coordinateSpace(name: "root"), size: CGSize(width: 2000, height: 800))
+                #expect(size.width > 0 && size.height > 0)
+            }
+        }
+    }
+
+    /// The menu card's edits change the layout the studio edits: add, move and remove a column,
+    /// and switch between columns and pages.
+    @Test func theMenuCardsEditsChangeTheLayout() {
+        let content = richContent()
+        var layout = content.layout
+        let studio = InfiniteCanvasStudio(layout: Binding(get: { layout }, set: { layout = $0 }), content: content)
+        let edits = studio.menuCardEdits(for: "main")
+        let before = layout.items[0].columns.map(\.id)
+
+        edits.addColumn()
+        let added = layout.items[0].columns.map(\.id)
+        #expect(added.count == before.count + 1 && Array(added.prefix(before.count)) == before)
+        let newColumn = added[added.count - 1]
+
+        edits.moveColumn(newColumn, -1)
+        #expect(layout.items[0].columns.map(\.id).firstIndex(of: newColumn) == added.count - 2)
+
+        edits.removeColumn(newColumn)
+        #expect(layout.items[0].columns.map(\.id) == before)
+
+        let shown = layout.items[0].presentation
+        edits.togglePresentation()
+        #expect(layout.items[0].presentation != shown)
+
+        // Opening the library changes the studio's own state only, not the layout.
+        let unchanged = layout
+        edits.openLibrary(StudioBlockDrag.DropTarget(target: .column(itemID: "main", columnID: before[0]), index: 0), .zero)
+        #expect(layout == unchanged)
+    }
+
+    /// Before the studio has measured a menu card, the hover panel still leaves room for the menu's
+    /// ghost column.
+    @Test func arrangingLeavesRoomForTheGhostColumn() throws {
+        let content = richContent()
+        let arranged = StudioGraph.arrangedPositions(
+            sources: content.sources,
+            pools: content.pools,
+            items: content.layout.items,
+            hoverPanels: content.layout.hoverPanels,
+            links: []
+        )
+        let item = content.layout.items[0]
+        let columns = item.columns.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, item.columns.count - 1)) * 12
+        let panel = try #require(content.layout.hoverPanels.first)
+        let menu = try #require(arranged.positions["item:main"])
+        let hover = try #require(arranged.positions["hover:\(panel.id)"])
+        #expect(hover.x >= menu.x + columns + Double(MenuItemCanvasCard.ghostSpace) + 28)
+    }
+
     @Test func menusLinkTheMachinesAndCreditProvidersTheyShow() {
         let content = richContent()
         let colsEntry = MenuBarEntry(

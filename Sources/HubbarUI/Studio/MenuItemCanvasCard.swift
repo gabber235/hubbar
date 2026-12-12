@@ -40,7 +40,7 @@ struct MenuItemCanvasCard: View {
 
     @State private var activePage = 0
     /// The column whose menu is open.
-    @State private var columnMenu: String?
+    @State var columnMenu: String?
 
     static let ghostWidth: CGFloat = 180
     /// The width the ghost column adds to a card in columns mode, with its gap.
