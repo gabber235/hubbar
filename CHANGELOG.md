@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/gabber235/hubbar/compare/v0.2.1...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* add areas, notes, quiet wires and saved views to the studio canvas ([#27](https://github.com/gabber235/hubbar/issues/27)) ([f43378f](https://github.com/gabber235/hubbar/commit/f43378fbe3f9d8cac8076ea69ef93f79360f88b0))
+* add budget stack edits, forecast sentence and card wires to core ([9503222](https://github.com/gabber235/hubbar/commit/9503222c3c78ce4cf6c9cdd979426d8ff9cb37a0))
+* make studio wires edit real settings, with drag to connect and undo ([#24](https://github.com/gabber235/hubbar/issues/24)) ([904d144](https://github.com/gabber235/hubbar/commit/904d1445cb9591861f436bcd0a4288b28df20beb))
+* open budget cards in place on the studio canvas ([db4df99](https://github.com/gabber235/hubbar/commit/db4df99d6db0c365d453ed57804848a442ec24ef))
+* replace pools and overflow with budgets ([#26](https://github.com/gabber235/hubbar/issues/26)) ([5097922](https://github.com/gabber235/hubbar/commit/5097922cd0630b10fa9b464d6d69bf19f9068f6b))
+
+
+### Bug fixes
+
+* keep budget card edits honest about steps, drafts and the forecast ([54e08df](https://github.com/gabber235/hubbar/commit/54e08df3cdd7b761ff9cbf31d99f57d6c7b43713))
+* **look:** film behind the person's windows without taking focus or beeping ([f97af11](https://github.com/gabber235/hubbar/commit/f97af11e88598547dd299aa25f740474656cf316))
+* **look:** print each studio film check as it happens ([3b1acdd](https://github.com/gabber235/hubbar/commit/3b1acdd735ea325d6f31998a515382afb511734a))
+* **look:** queue studio film clicks and stop a stuck film within a minute ([21570a1](https://github.com/gabber235/hubbar/commit/21570a148f49da61714e53473f84c486a2c7ec98))
+* show one menu row per budget, with credits in dollars ([6df8ae2](https://github.com/gabber235/hubbar/commit/6df8ae23d35c3086dc099ba6eff74988e5110ef1))
+
 ## [0.2.1](https://github.com/gabber235/hubbar/compare/v0.2.0...v0.2.1) (2026-12-06)
 
 
