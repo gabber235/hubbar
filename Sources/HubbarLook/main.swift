@@ -323,6 +323,8 @@ MainActor.assumeIsolated {
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .block("menu-accounts")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-block-accounts.png"))
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .link("source:hub->pool:claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link.png"))
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .link("pool:claude-spare->item:main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link-locked.png"))
+            // The Block panel the toolbar opens, with the blocks to add.
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, paletteOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-add-block.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))
