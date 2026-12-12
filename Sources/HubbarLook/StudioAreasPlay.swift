@@ -87,9 +87,9 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
 /// The toolbar is centered under the canvas, so these hold while its contents stay the same.
 @MainActor
 private enum StudioToolbar {
-    static func note(in rig: StudioRig) -> CGPoint { rig.window(596, 764) }
-    static func saveView(in rig: StudioRig) -> CGPoint { rig.window(476, 721) }
-    static func firstView(in rig: StudioRig) -> CGPoint { rig.window(420, 721) }
+    static func note(in rig: StudioRig) -> CGPoint { rig.window(809, 764) }
+    static func saveView(in rig: StudioRig) -> CGPoint { rig.window(642, 721) }
+    static func firstView(in rig: StudioRig) -> CGPoint { rig.window(591, 721) }
 }
 
 /// The share of pixels that differ clearly between two pictures of the same size.

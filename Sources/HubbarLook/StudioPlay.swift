@@ -392,7 +392,8 @@ private func playStudioWires(to folder: URL) async throws -> [String] {
     try rig.snapshot("6-redone")
     rig.check(machineBlocks() == 1, "Shift Command Z brings the Mac Studio block back")
 
-    // 6. Click the Mac Studio wire to select it, then Unlink in the inspector: the block goes.
+    // 6. Click the Mac Studio wire to select it, then Unlink in the editor that opens on the wire:
+    // the block goes.
     // The wire is a curve from the card's output dot to the menu's input dot, drawn the way the
     // canvas draws it; a point early on it lies in the gap between the sources and the pools.
     let p0 = CGPoint(x: 40 + 244, y: 320 + 44), p3 = CGPoint(x: 700, y: 40 + 58)
@@ -405,7 +406,7 @@ private func playStudioWires(to folder: URL) async throws -> [String] {
     )
     try await rig.click(rig.at(onWire))
     try rig.snapshot("7-link-selected")
-    try await rig.click(rig.window(1030, 94)) // the Unlink button
+    try await rig.click(rig.window(334, 233)) // the Unlink button, under the wire's middle
     try rig.snapshot("8-unlinked")
     rig.check(machineBlocks() == 0, "selecting the wire and pressing Unlink removes the Mac Studio block")
 
