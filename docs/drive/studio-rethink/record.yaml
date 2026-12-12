@@ -84,7 +84,8 @@ slices:
     status: done
   - id: open-in-place
     tests: [selecting a box opens its editor in place, sidebar inspector removed, film edits a budget stack]
-    status: todo
+    status: done
+    note: budget cards edit their stack on the card; every other box opens its editor beside it, a wire at its middle; the sidebar is gone and its block palette is the toolbar's Block panel until add-and-command replaces it
   - id: menu-editor
     tests: [ghost column adds a column, column menu removes one, block library inserts at the plus line, film]
     status: todo
@@ -98,4 +99,4 @@ slices:
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: open the canvas areas pull request, then build open-in-place
+next: build the menu editor

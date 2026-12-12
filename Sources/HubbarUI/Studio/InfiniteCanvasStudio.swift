@@ -1,11 +1,10 @@
 import HubbarCore
 import SwiftUI
 
-/// The unified infinite canvas studio: Sources, Pools (with overflow chains), Menu Bar Items
-/// (with multi-column or swipeable menus), and Named Hover Panels all sit together on one pan/zoom
-/// canvas connected by live Bezier wires. Clicking any node opens its inline configuration in the
-/// right inspector, and blocks can be dragged directly within or between columns, menu bars, hover
-/// panels, and the right-hand palette.
+/// The unified infinite canvas studio: sources, budgets, menu bar items (with multi-column or
+/// swipeable menus) and hover panels sit together on one pan and zoom canvas, connected by live
+/// wires. Clicking a box opens its editor in place beside it, and blocks are dragged within or
+/// between columns, menu bars and hover panels, or added from the Add block panel.
 public struct InfiniteCanvasStudio: View {
     private nonisolated static let rootSpace = "studio-root"
     nonisolated static let viewportSpace = "studio-viewport"
@@ -29,13 +28,18 @@ public struct InfiniteCanvasStudio: View {
     /// Wire edits, undo and the notice of a refused edit.
     @State var editor = StudioEditor()
     @State var nodeSizes: [String: CGSize] = [:]
-    @State private var activeTarget: SurfaceTarget?
+    @State var activeTarget: SurfaceTarget?
 
     // Live block drag-and-drop state (in `rootSpace` coordinates).
     @State private var blockDrag: StudioBlockDrag?
     @State private var blockFrames: [String: CGRect] = [:]
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
-    @State private var canvasRectInRoot: CGRect = .zero
+    /// Whether the Add block panel is open over the canvas.
+    @State private var paletteOpen = false
+    /// The open editor's size in world units, so the camera can bring all of it into view.
+    @State var openEditorSize: CGSize = .zero
+    /// Where the remove zone sits while a block is dragged, in the root space.
+    @State private var removeZone: CGRect = .zero
 
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -45,13 +49,15 @@ public struct InfiniteCanvasStudio: View {
         content: MenuContent,
         configuredBudgets: [Config.Budget] = [],
         actions: StudioActions = .preview,
-        selection: StudioSelection? = nil
+        selection: StudioSelection? = nil,
+        paletteOpen: Bool = false
     ) {
         _layout = layout
         self.content = content
         self.configuredBudgets = configuredBudgets
         self.actions = actions
         _selection = State(initialValue: selection)
+        _paletteOpen = State(initialValue: paletteOpen)
     }
 
     public var body: some View {
@@ -74,32 +80,26 @@ public struct InfiniteCanvasStudio: View {
                             .transition(.opacity)
                             .onTapGesture { editor.notice = nil }
                     }
+                    if paletteOpen {
+                        StudioBlockPalette(
+                            layout: $layout,
+                            selection: $selection,
+                            activeTarget: activeTarget,
+                            dragCallbacks: dragCallbacks,
+                            draggingPaletteKind: blockDrag?.paletteKind,
+                            rootSpace: Self.rootSpace,
+                            close: { paletteOpen = false }
+                        )
+                        .transition(.opacity)
+                    }
+                    if let drag = blockDrag, !drag.isNew {
+                        removeZoneView(hot: drag.dropTarget == nil && removeZone.contains(drag.location))
+                    }
                     viewsStrip(shownLayout: shownLayout, preview: preview)
                     floatingToolbar(preview: preview, wires: wires)
                 }
                 .padding(.bottom, 18)
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { canvasRectInRoot = $0 }
-
-            Divider()
-
-            StudioInspector(
-                layout: $layout,
-                selection: $selection,
-                activeTarget: $activeTarget,
-                content: content.with(layout),
-                budgets: document.budgets,
-                actions: actions,
-                links: wires,
-                unlink: unlink,
-                dragCallbacks: dragCallbacks,
-                draggingPaletteKind: blockDrag?.paletteKind,
-                rootSpace: Self.rootSpace
-            )
-            .frame(width: 340)
-            .clipped()
-            .background(Color(nsColor: .windowBackgroundColor))
-            .environment(\.colorScheme, colorScheme)
         }
         .coordinateSpace(name: Self.rootSpace)
         .foregroundStyle(.primary)
@@ -156,6 +156,7 @@ public struct InfiniteCanvasStudio: View {
         wireDrag = nil
         editor.notice = nil
         selection = nil
+        paletteOpen = false
     }
 
     private func undoStep() {
@@ -171,7 +172,7 @@ public struct InfiniteCanvasStudio: View {
         editor.apply(result, over: document, write: write)
     }
 
-    private func unlink(_ link: StudioLink) {
+    func unlink(_ link: StudioLink) {
         if apply(StudioCanvas.disconnect(link, in: document, world: world)) != nil { selection = nil }
     }
 
@@ -273,6 +274,7 @@ public struct InfiniteCanvasStudio: View {
                     }
 
                     notesLayer(shownLayout.canvas.notes)
+                    openEditor(shownLayout: shownLayout, preview: preview, wires: wires)
                 }
                 .scaleEffect(viewport.zoom, anchor: .topLeading)
                 .offset(x: viewport.pan.width, y: viewport.pan.height)
@@ -384,18 +386,18 @@ public struct InfiniteCanvasStudio: View {
         return 44
     }
 
-    private func outputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+    func outputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
         let pos = position(for: nodeID, in: shownLayout, preview: preview)
         let width = nodeSizes[nodeID]?.width ?? estimatedWidth(for: nodeID, in: shownLayout)
         return CGPoint(x: pos.x + width, y: pos.y + Self.portY(for: nodeID))
     }
 
-    private func inputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+    func inputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
         let pos = position(for: nodeID, in: shownLayout, preview: preview)
         return CGPoint(x: pos.x, y: pos.y + Self.portY(for: nodeID))
     }
 
-    private func estimatedWidth(for nodeID: String, in shownLayout: HubbarCore.Layout) -> CGFloat {
+    func estimatedWidth(for nodeID: String, in shownLayout: HubbarCore.Layout) -> CGFloat {
         if nodeID.hasPrefix("source:") || nodeID.hasPrefix("pool:") { return 244 }
         if nodeID.hasPrefix("item:") {
             let id = String(nodeID.dropFirst(5))
@@ -478,13 +480,14 @@ public struct InfiniteCanvasStudio: View {
 
             Button {
                 let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
-                let newBudget = Config.Budget(id: id, name: "New Pool", steps: [.accounts([])])
+                let newBudget = Config.Budget(id: id, name: "New budget", steps: [.accounts([])])
                 editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
                 selection = .pool(id)
             } label: {
-                Label("Pool", systemImage: "square.stack.3d.up")
+                Label("Budget", systemImage: "square.stack.3d.up")
             }
             .buttonStyle(.plain)
+            .help("Add a budget: accounts and credits used together or in order")
 
             Button {
                 let count = layout.items.count + 1
@@ -511,6 +514,15 @@ public struct InfiniteCanvasStudio: View {
                 Label("Hover Panel", systemImage: "rectangle.on.rectangle")
             }
             .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { paletteOpen.toggle() }
+            } label: {
+                Label("Block", systemImage: "square.grid.2x2")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(paletteOpen ? Color.accentColor : Color.primary)
+            .help("Add a block to a menu bar, column or hover panel")
 
             Divider().frame(height: 16)
 
@@ -598,6 +610,19 @@ public struct InfiniteCanvasStudio: View {
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10)))
         .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+    }
+
+    /// Where a dragged block can be dropped to remove it.
+    private func removeZoneView(hot: Bool) -> some View {
+        Label("Drop here to remove the block", systemImage: "trash")
+            .font(.callout.weight(.medium))
+            .foregroundStyle(hot ? Color.white : Palette.out)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(hot ? Palette.out : Color(nsColor: .windowBackgroundColor), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.out.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: hot ? [] : [5, 4])))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { removeZone = $0 }
+            .transition(.opacity)
     }
 
     // MARK: Gestures & Live Block Dragging
@@ -689,9 +714,10 @@ public struct InfiniteCanvasStudio: View {
             if let drop = current.dropTarget {
                 layout = current.apply(to: layout)
                 activeTarget = drop.target
-                selection = .block(current.block.id)
-            } else if !current.isNew, !canvasRectInRoot.contains(value.location) {
-                // Dragged out onto the right inspector palette: remove block.
+                // Placing a block is done once it lands; a click on it opens its editor.
+                selection = nil
+            } else if !current.isNew, removeZone.contains(value.location) {
+                // Dropped on the remove zone under the canvas: the block goes.
                 layout.remove(current.block.id)
                 selection = nil
             }
@@ -1251,7 +1277,7 @@ private struct MenuItemCanvasCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             }
                             if column.blocks.isEmpty {
-                                Text("Drop blocks here or click in the palette")
+                                Text("Drop blocks here, or add one with Block")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, minHeight: 72)

@@ -121,6 +121,9 @@ struct StudioAndBlocksViewTests {
             .menuItem(layout.items[0].id), .hoverPanel(layout.hoverPanels[0].id),
             unlocked.map { .link($0.id) }, locked.map { .link($0.id) },
             .area("coding"), .note("plan"), .note("blank"),
+            // A block opens its editor beside the box that holds it: a menu bar item or a hover panel.
+            layout.items[0].menuBar.first.map { .block($0.id) },
+            layout.hoverPanels[0].blocks.first.map { .block($0.id) },
         ]
         for selection in selections {
             let size = render(
@@ -129,6 +132,13 @@ struct StudioAndBlocksViewTests {
             )
             #expect(size.width > 0 && size.height > 0)
         }
+
+        // The Block panel the toolbar opens, over the canvas.
+        let palette = render(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredBudgets: budgets, paletteOpen: true),
+            size: CGSize(width: 1100, height: 760)
+        )
+        #expect(palette.width > 0 && palette.height > 0)
 
         // A budget card closed and opened in place, with accounts used together, credits that
         // run out, and a hand over to another budget.
