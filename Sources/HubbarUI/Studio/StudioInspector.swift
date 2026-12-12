@@ -1,9 +1,9 @@
 import HubbarCore
 import SwiftUI
 
-/// The contextual right-side inspector for `InfiniteCanvasStudio`.
-/// Shows inline settings for whichever Source, Pool, Menu Bar Item, Hover Panel, or Block is
-/// selected, or the draggable Block Palette when nothing is selected.
+/// The editor of whatever is selected on the studio canvas: a source, a lone account's pool, a
+/// menu bar item, a hover panel, a block or a wire. It opens in place, beside what it edits;
+/// budgets, areas and notes edit on their own cards, so they open nothing here.
 struct StudioInspector: View {
     @Binding var layout: HubbarCore.Layout
     @Binding var selection: StudioSelection?
@@ -14,9 +14,6 @@ struct StudioInspector: View {
     let actions: StudioActions
     let links: [StudioLink]
     let unlink: (StudioLink) -> Void
-    let dragCallbacks: StudioDragCallbacks
-    let draggingPaletteKind: Block.Kind?
-    let rootSpace: String
 
     var body: some View {
         switch selection {
@@ -93,7 +90,7 @@ struct StudioInspector: View {
                     )
                 }
             } else {
-                paletteView
+                EmptyView()
             }
 
         case let .source(id):
@@ -103,7 +100,7 @@ struct StudioInspector: View {
                 }
                 .id(id)
             } else {
-                paletteView
+                EmptyView()
             }
 
         case let .pool(id):
@@ -112,7 +109,7 @@ struct StudioInspector: View {
                 PoolInspectorView(pool: pool, content: content, budgets: budgets, actions: actions)
                 .id(id)
             } else {
-                paletteView
+                EmptyView()
             }
 
         case let .menuItem(id):
@@ -127,7 +124,7 @@ struct StudioInspector: View {
                     }
                 )
             } else {
-                paletteView
+                EmptyView()
             }
 
         case let .hoverPanel(id):
@@ -140,19 +137,18 @@ struct StudioInspector: View {
                     }
                 )
             } else {
-                paletteView
+                EmptyView()
             }
 
         case let .link(id):
             if let link = links.first(where: { $0.id == id }) {
                 LinkInspectorView(link: link, name: name(of:), unlink: { unlink(link) })
             } else {
-                paletteView
+                EmptyView()
             }
 
         case .area, .note, nil:
-            // Areas and notes edit on the canvas itself, so the palette stays at hand.
-            paletteView
+            EmptyView()
         }
     }
 
@@ -164,14 +160,6 @@ struct StudioInspector: View {
         case let .item(id): layout.items.first { $0.id == id }?.name ?? id
         case let .hover(id): layout.hoverPanels.first { $0.id == id }?.name ?? id
         }
-    }
-
-    private var defaultInsertTarget: SurfaceTarget {
-        if let activeTarget, layout.targetExists(activeTarget) { return activeTarget }
-        if let firstItem = layout.items.first, let firstCol = firstItem.columns.first {
-            return .column(itemID: firstItem.id, columnID: firstCol.id)
-        }
-        return .menuBar(itemID: layout.items.first?.id ?? "main")
     }
 
     private func compatibleTargets(for kind: Block.Kind) -> [SurfaceTarget] {
@@ -192,69 +180,6 @@ struct StudioInspector: View {
             }
         }
         return targets
-    }
-
-    private var paletteView: some View {
-        let target = defaultInsertTarget
-        let kinds = target.surface.studioKinds
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Studio Palette").font(.headline)
-                    Text("Drag any block onto a column, menu bar, or hover panel, or click to insert into the selected surface. Drag a block back here to remove it.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                HStack {
-                    Image(systemName: "target").foregroundStyle(Color.accentColor)
-                    Text("Click inserts into: \(targetLabel(target))")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(kinds, id: \.self) { kind in
-                        let info = BlockInfo.of(kind)
-                        let lifted = draggingPaletteKind == kind
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: info.symbol).foregroundStyle(Palette.used)
-                                Text(info.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            }
-                            Text(info.summary)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-                        .opacity(lifted ? 0.45 : 1)
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .onTapGesture {
-                            if let newID = layout.insert(kind, into: target, at: layout[target].count) {
-                                selection = .block(newID)
-                            }
-                        }
-                        .studioBlockDrag(.palette(kind: kind), space: rootSpace, callbacks: dragCallbacks)
-                    }
-                }
-            }
-            .padding(16)
-        }
-        .scrollIndicators(.never)
-        .scrollDisabled(draggingPaletteKind != nil)
     }
 
     private func targetLabel(_ target: SurfaceTarget) -> String {
@@ -302,7 +227,6 @@ private struct LinkInspectorView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
         }
         .padding(18)
     }
@@ -311,7 +235,7 @@ private struct LinkInspectorView: View {
         let from = name(link.from)
         let to = name(link.to)
         return switch link.kind {
-        case .members: "The accounts of \(from) count toward the pool \(to)."
+        case .members: "The accounts of \(from) count toward the budget \(to)."
         case .overflow: "When \(from) runs out, \(to) takes over."
         case .shows: "The menu bar item \(to) shows \(from)."
         case .hover: "Hovering a row in \(from) opens the panel \(to)."
