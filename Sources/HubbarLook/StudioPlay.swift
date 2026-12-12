@@ -294,6 +294,8 @@ final class StudioRig {
 
 @MainActor
 func playStudio(to folder: URL) async throws {
+    // Each check line reaches the log as it happens, so a film that stops part way shows where.
+    setlinebuf(stdout)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
