@@ -82,6 +82,45 @@ public struct StudioBlockDrag: Equatable, Sendable {
         return result
     }
 
+    /// The id the drop spot's copy of the block is drawn under.
+    public var previewID: String { isNew ? block.id : block.id + "#drop" }
+
+    /// The dragged block's own id: its view stays where it was, hidden and folded, until the drop.
+    public var heldID: String? { isNew ? nil : block.id }
+
+    /// Returns `layout` as drawn during the drag: a copy of the block at the drop spot, while the
+    /// block itself stays where it was. SwiftUI ends a gesture whose view goes away without telling
+    /// it the pointer was released, so the view that started the drag must stay until the drop.
+    public func preview(of layout: HubbarCore.Layout) -> HubbarCore.Layout {
+        guard !isNew else { return apply(to: layout) }
+        guard let dropTarget,
+              layout.targetExists(dropTarget.target),
+              dropTarget.target.surface.studioKinds.contains(block.kind) else { return layout }
+        var result = layout
+        var copy = layout.block(block.id) ?? block
+        copy.id = previewID
+        var list = result[dropTarget.target]
+        // The drop index counts the other blocks; place the copy before the one it lands before.
+        let others = list.filter { $0.id != block.id }
+        let at = dropTarget.index < others.count
+            ? list.firstIndex { $0.id == others[dropTarget.index].id } ?? list.count
+            : list.count
+        list.insert(copy, at: at)
+        result[dropTarget.target] = list
+        return result
+    }
+
+    /// Returns `layout` with the dragged block in a new last column of `itemID`: what dropping it on
+    /// that menu's ghost column does. Nil when the block does not fit a menu or the item is gone.
+    public func applyAsNewColumn(in itemID: String, to layout: HubbarCore.Layout) -> (layout: HubbarCore.Layout, columnID: String)? {
+        guard Surface.menu.studioKinds.contains(block.kind) else { return nil }
+        var result = layout
+        var placed = isNew ? block : (layout.block(block.id) ?? block)
+        if isNew { placed.width = .regular } else { result.remove(block.id) }
+        guard let columnID = result.addColumn(to: itemID, blocks: [placed]) else { return nil }
+        return (result, columnID)
+    }
+
     /// Resolves which `SurfaceTarget` and insertion index lie under `point` in shared viewport/root
     /// coordinates (works identically at any canvas pan or zoom level because SwiftUI reports frames
     /// after transforms).

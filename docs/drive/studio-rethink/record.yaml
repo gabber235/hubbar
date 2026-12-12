@@ -88,7 +88,8 @@ slices:
     note: budget cards edit their stack on the card; every other box opens its editor beside it, a wire at its middle; the sidebar is gone and its block palette is the toolbar's Block panel until add-and-command replaces it
   - id: menu-editor
     tests: [ghost column adds a column, column menu removes one, block library inserts at the plus line, film]
-    status: todo
+    status: done
+    note: the menu card edits in place; a ghost column adds a column or takes a dropped block, each column's menu moves or removes it, the column last clicked shows plus lines that open the block library at that spot. Dragging a block out of its column froze the drag, because its view went away with the gesture; the drawn layout now keeps it, hidden, until the drop
   - id: add-and-command
     tests: [one Add menu creates each kind, command palette finds and runs actions, live menu bar opens an item]
     status: todo
@@ -99,4 +100,4 @@ slices:
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: build the menu editor
+next: build the Add menu and command palette

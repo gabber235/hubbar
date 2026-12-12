@@ -140,6 +140,25 @@ struct StudioAndBlocksViewTests {
         )
         #expect(palette.width > 0 && palette.height > 0)
 
+        // A column being edited shows its plus lines; one of them opens the Block panel for its spot.
+        let column = SurfaceTarget.column(itemID: layout.items[0].id, columnID: layout.items[0].columns[0].id)
+        var mixed = layout
+        _ = mixed.addColumn(to: layout.items[0].id, title: "Claude", blocks: [Block(kind: .pace, subject: .pool("claude"))])
+        for spot: StudioBlockDrag.DropTarget? in [nil, StudioBlockDrag.DropTarget(target: column, index: 1)] {
+            let size = render(
+                InfiniteCanvasStudio(layout: .constant(mixed), content: content.with(mixed), configuredBudgets: budgets, activeTarget: column, paletteOpen: spot != nil, paletteInsert: spot),
+                size: CGSize(width: 1100, height: 760)
+            )
+            #expect(size.width > 0 && size.height > 0)
+        }
+        var paged = layout
+        paged.items[0].presentation = .pages
+        let pages = render(
+            InfiniteCanvasStudio(layout: .constant(paged), content: content.with(paged), configuredBudgets: budgets, activeTarget: column),
+            size: CGSize(width: 1100, height: 760)
+        )
+        #expect(pages.width > 0 && pages.height > 0)
+
         // A budget card closed and opened in place, with accounts used together, credits that
         // run out, and a hand over to another budget.
         let stacks = [

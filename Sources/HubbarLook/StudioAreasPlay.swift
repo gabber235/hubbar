@@ -52,13 +52,13 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
 
     // 3. Click the empty canvas to finish the note, then save the view, pan away, then return to it.
     // The text is saved once, when editing ends.
-    try await rig.click(rig.window(820, 330))
+    try await rig.click(rig.window(930, 600))
     rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the toolbar saves the text typed into it")
     try await rig.click(StudioToolbar.saveView(in: rig))
     let viewRect = CGRect(x: 0, y: 150, width: 850, height: 500)
     let saved = rig.pixels(viewRect)
     rig.check(stage.layout.canvas.views.map(\.name) == ["View 1"], "Save view saves the camera as View 1")
-    try await rig.drag(from: rig.window(820, 330), to: rig.window(560, 160), hold: .milliseconds(200))
+    try await rig.drag(from: rig.window(930, 600), to: rig.window(670, 430), hold: .milliseconds(200))
     try rig.snapshot("areas-4-panned")
     let panned = rig.pixels(viewRect)
     try await rig.click(StudioToolbar.firstView(in: rig))

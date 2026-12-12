@@ -235,6 +235,16 @@ public extension Layout {
         items[index].columns.removeAll { $0.id == columnID }
     }
 
+    /// Moves a column `offset` places left (negative) or right (positive), stopping at either end.
+    mutating func moveColumn(_ columnID: String, in itemID: String, by offset: Int) {
+        guard let item = items.firstIndex(where: { $0.id == itemID }),
+              let from = items[item].columns.firstIndex(where: { $0.id == columnID }) else { return }
+        let to = min(max(from + offset, 0), items[item].columns.count - 1)
+        guard to != from else { return }
+        let column = items[item].columns.remove(at: from)
+        items[item].columns.insert(column, at: to)
+    }
+
     @discardableResult
     mutating func addHoverPanel(name: String, trigger: HoverPanelLayout.Trigger = .pool, blocks: [Block] = []) -> String {
         let id = "hover-\(UUID().uuidString.prefix(8).lowercased())"

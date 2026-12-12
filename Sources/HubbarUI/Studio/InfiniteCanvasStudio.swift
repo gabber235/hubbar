@@ -36,6 +36,11 @@ public struct InfiniteCanvasStudio: View {
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
     /// Whether the Add block panel is open over the canvas.
     @State private var paletteOpen = false
+    /// The spot a column's plus line opened the panel for, and where in the root space it sits.
+    @State private var paletteInsert: StudioBlockDrag.DropTarget?
+    @State private var paletteAnchor: CGPoint?
+    /// Each menu's ghost column in the root space, by menu bar item id.
+    @State private var ghostFrames: [String: CGRect] = [:]
     /// The open editor's size in world units, so the camera can bring all of it into view.
     @State var openEditorSize: CGSize = .zero
     /// Where the remove zone sits while a block is dragged, in the root space.
@@ -50,14 +55,18 @@ public struct InfiniteCanvasStudio: View {
         configuredBudgets: [Config.Budget] = [],
         actions: StudioActions = .preview,
         selection: StudioSelection? = nil,
-        paletteOpen: Bool = false
+        activeTarget: SurfaceTarget? = nil,
+        paletteOpen: Bool = false,
+        paletteInsert: StudioBlockDrag.DropTarget? = nil
     ) {
         _layout = layout
         self.content = content
         self.configuredBudgets = configuredBudgets
         self.actions = actions
         _selection = State(initialValue: selection)
+        _activeTarget = State(initialValue: activeTarget)
         _paletteOpen = State(initialValue: paletteOpen)
+        _paletteInsert = State(initialValue: paletteInsert)
     }
 
     public var body: some View {
@@ -80,17 +89,8 @@ public struct InfiniteCanvasStudio: View {
                             .transition(.opacity)
                             .onTapGesture { editor.notice = nil }
                     }
-                    if paletteOpen {
-                        StudioBlockPalette(
-                            layout: $layout,
-                            selection: $selection,
-                            activeTarget: activeTarget,
-                            dragCallbacks: dragCallbacks,
-                            draggingPaletteKind: blockDrag?.paletteKind,
-                            rootSpace: Self.rootSpace,
-                            close: { paletteOpen = false }
-                        )
-                        .transition(.opacity)
+                    if paletteOpen, paletteAnchor == nil {
+                        palette(dragCallbacks: dragCallbacks)
                     }
                     if let drag = blockDrag, !drag.isNew {
                         removeZoneView(hot: drag.dropTarget == nil && removeZone.contains(drag.location))
@@ -104,6 +104,16 @@ public struct InfiniteCanvasStudio: View {
         .coordinateSpace(name: Self.rootSpace)
         .foregroundStyle(.primary)
         .overlay(alignment: .topLeading) {
+            if paletteOpen, let paletteAnchor {
+                // Under the plus line, kept inside the window.
+                palette(dragCallbacks: dragCallbacks)
+                    .offset(
+                        x: max(16, min(paletteAnchor.x, viewportSize.width - StudioBlockPalette.width - 16)),
+                        y: max(16, min(paletteAnchor.y + 4, viewportSize.height - StudioBlockPalette.maxHeight - 16))
+                    )
+            }
+        }
+        .overlay(alignment: .topLeading) {
             if let drag = blockDrag {
                 LiftedStudioBlock(drag: drag, content: preview)
                     .offset(
@@ -116,6 +126,7 @@ public struct InfiniteCanvasStudio: View {
         }
         .onPreferenceChange(StudioBlockFramesKey.self) { blockFrames = $0 }
         .onPreferenceChange(StudioTargetFramesKey.self) { targetFrames = $0 }
+        .onPreferenceChange(StudioGhostFramesKey.self) { ghostFrames = $0 }
         .onDeleteCommand { handleDelete() }
         .onExitCommand(perform: closeAll)
         .onChange(of: shownDocument) { old, new in
@@ -125,7 +136,7 @@ public struct InfiniteCanvasStudio: View {
 
     /// The layout as drawn: with the block, area or note being dragged where the pointer has it.
     private var shownLayout: HubbarCore.Layout {
-        var shown = blockDrag.map { $0.apply(to: layout) } ?? layout
+        var shown = blockDrag.map { $0.preview(of: layout) } ?? layout
         if let organizerDrag {
             shown.canvas = organizerDrag.apply(to: shown.canvas)
         }
@@ -156,7 +167,28 @@ public struct InfiniteCanvasStudio: View {
         wireDrag = nil
         editor.notice = nil
         selection = nil
+        closePalette()
+    }
+
+    private func closePalette() {
         paletteOpen = false
+        paletteInsert = nil
+        paletteAnchor = nil
+    }
+
+    /// The Add a block panel: for the spot a plus line chose, else for the toolbar's Block button.
+    private func palette(dragCallbacks: StudioDragCallbacks) -> some View {
+        StudioBlockPalette(
+            layout: $layout,
+            selection: $selection,
+            activeTarget: activeTarget,
+            insertAt: paletteInsert,
+            dragCallbacks: dragCallbacks,
+            draggingPaletteKind: blockDrag?.paletteKind,
+            rootSpace: Self.rootSpace,
+            close: closePalette
+        )
+        .transition(.opacity)
     }
 
     private func undoStep() {
@@ -191,6 +223,7 @@ public struct InfiniteCanvasStudio: View {
                     .onTapGesture {
                         selection = nil
                         editor.notice = nil
+                        if paletteAnchor != nil { closePalette() }
                     }
                     .gesture(panGesture)
 
@@ -231,20 +264,13 @@ public struct InfiniteCanvasStudio: View {
                             content: preview,
                             selection: $selection,
                             activeTarget: $activeTarget,
-                            draggingBlockID: blockDrag?.block.id,
+                            drag: blockDrag,
                             highlightedTarget: blockDrag?.dropTarget?.target,
+                            ghostHot: ghostTarget(of: blockDrag) == entry.id,
                             dragCallbacks: dragCallbacks,
                             rootSpace: Self.rootSpace,
                             portY: Self.portY(for: nodeID),
-                            onAddColumn: {
-                                let num = entry.columns.count + 1
-                                _ = layout.addColumn(to: entry.id, title: "Column \(num)")
-                            },
-                            onTogglePresentation: {
-                                if let idx = layout.items.firstIndex(where: { $0.id == entry.id }) {
-                                    layout.items[idx].presentation = layout.items[idx].presentation == .columns ? .pages : .columns
-                                }
-                            },
+                            edit: menuCardEdits(for: entry.id),
                             wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
@@ -261,7 +287,7 @@ public struct InfiniteCanvasStudio: View {
                             content: preview,
                             selection: $selection,
                             activeTarget: $activeTarget,
-                            draggingBlockID: blockDrag?.block.id,
+                            drag: blockDrag,
                             highlightedTarget: blockDrag?.dropTarget?.target,
                             dragCallbacks: dragCallbacks,
                             rootSpace: Self.rootSpace,
@@ -404,7 +430,8 @@ public struct InfiniteCanvasStudio: View {
             if let entry = shownLayout.items.first(where: { $0.id == id }) {
                 let cols = entry.presentation == .columns ? max(1, entry.columns.count) : 1
                 let colWidths = entry.columns.prefix(cols).reduce(0.0) { $0 + max(240, $1.width) }
-                return CGFloat(colWidths) + CGFloat(max(0, cols - 1)) * 12 + 28
+                let ghost = entry.presentation == .columns ? MenuItemCanvasCard.ghostSpace : 0
+                return CGFloat(colWidths) + CGFloat(max(0, cols - 1)) * 12 + ghost + 28
             }
             return 348
         }
@@ -516,12 +543,16 @@ public struct InfiniteCanvasStudio: View {
             .buttonStyle(.plain)
 
             Button {
-                withAnimation(.snappy(duration: 0.2)) { paletteOpen.toggle() }
+                withAnimation(.snappy(duration: 0.2)) {
+                    let open = !paletteOpen || paletteInsert != nil
+                    closePalette()
+                    paletteOpen = open
+                }
             } label: {
                 Label("Block", systemImage: "square.grid.2x2")
             }
             .buttonStyle(.plain)
-            .foregroundStyle(paletteOpen ? Color.accentColor : Color.primary)
+            .foregroundStyle(paletteOpen && paletteInsert == nil ? Color.accentColor : Color.primary)
             .help("Add a block to a menu bar, column or hover panel")
 
             Divider().frame(height: 16)
@@ -711,7 +742,12 @@ public struct InfiniteCanvasStudio: View {
     private func blockDragEnded(_ source: StudioBlockDrag.Source, _ value: DragGesture.Value, _ frame: CGRect) {
         guard let current = blockDrag else { return }
         withAnimation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1)) {
-            if let drop = current.dropTarget {
+            if let itemID = ghostTarget(of: current), let placed = current.applyAsNewColumn(in: itemID, to: layout) {
+                // Dropped on a menu's ghost column: the block lands in a new column of its own.
+                layout = placed.layout
+                activeTarget = .column(itemID: itemID, columnID: placed.columnID)
+                selection = nil
+            } else if let drop = current.dropTarget {
                 layout = current.apply(to: layout)
                 activeTarget = drop.target
                 // Placing a block is done once it lands; a click on it opens its editor.
@@ -723,6 +759,40 @@ public struct InfiniteCanvasStudio: View {
             }
             blockDrag = nil
         }
+    }
+
+    /// The menu whose ghost column a dragged block is over, when it is over no other spot.
+    private func ghostTarget(of drag: StudioBlockDrag?) -> String? {
+        guard let drag, drag.dropTarget == nil, Surface.menu.studioKinds.contains(drag.block.kind) else { return nil }
+        return ghostFrames.first { $0.value.contains(drag.location) }?.key
+    }
+
+    private func menuCardEdits(for itemID: String) -> MenuCardEdits {
+        MenuCardEdits(
+            addColumn: {
+                if let columnID = layout.addColumn(to: itemID) {
+                    activeTarget = .column(itemID: itemID, columnID: columnID)
+                }
+            },
+            removeColumn: { columnID in
+                layout.removeColumn(columnID, from: itemID)
+                if activeTarget == .column(itemID: itemID, columnID: columnID) { activeTarget = nil }
+                if paletteInsert?.target == .column(itemID: itemID, columnID: columnID) { closePalette() }
+            },
+            moveColumn: { columnID, offset in layout.moveColumn(columnID, in: itemID, by: offset) },
+            togglePresentation: {
+                if let index = layout.items.firstIndex(where: { $0.id == itemID }) {
+                    layout.items[index].presentation = layout.items[index].presentation == .columns ? .pages : .columns
+                }
+            },
+            openLibrary: { spot, point in
+                withAnimation(.snappy(duration: 0.2)) {
+                    paletteInsert = spot
+                    paletteAnchor = point
+                    paletteOpen = true
+                }
+            }
+        )
     }
 
     func position(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CanvasPoint {
@@ -1136,200 +1206,12 @@ struct PoolCanvasCard: View {
     }
 }
 
-private struct MenuItemCanvasCard: View {
-    let entry: MenuBarEntry
-    let content: MenuContent
-    @Binding var selection: StudioSelection?
-    @Binding var activeTarget: SurfaceTarget?
-    let draggingBlockID: String?
-    let highlightedTarget: SurfaceTarget?
-    let dragCallbacks: StudioDragCallbacks
-    let rootSpace: String
-    let portY: CGFloat
-    let onAddColumn: () -> Void
-    let onTogglePresentation: () -> Void
-    let wire: WirePort
-
-    @State private var activePage = 0
-
-    var body: some View {
-        let selected = selection == .menuItem(entry.id)
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let clampedPage = min(max(activePage, 0), max(0, entry.columns.count - 1))
-        let displayedCols: [(offset: Int, element: MenuColumn)] = if entry.presentation == .pages, !entry.columns.isEmpty {
-            [(clampedPage, entry.columns[clampedPage])]
-        } else {
-            Array(entry.columns.enumerated())
-        }
-        let innerWidth = displayedCols.reduce(0.0) { $0 + max(240, $1.element.width) } + Double(max(0, displayedCols.count - 1)) * 12
-        let menuBarTarget = SurfaceTarget.menuBar(itemID: entry.id)
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "menubar.rectangle").foregroundStyle(.secondary)
-                Text(entry.name).font(.subheadline.weight(.semibold))
-                Spacer()
-                Button(action: onTogglePresentation) {
-                    Label(entry.presentation == .columns ? "Columns" : "Swipe Pages", systemImage: entry.presentation == .columns ? "rectangle.split.2x1" : "rectangle.stack")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button(action: onAddColumn) {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .help("Add a column or page")
-            }
-
-            HStack(spacing: 4) {
-                ForEach(entry.menuBar) { block in
-                    StudioBlockChip(
-                        block: block,
-                        target: menuBarTarget,
-                        content: content,
-                        selected: selection == .block(block.id),
-                        lifted: draggingBlockID == block.id,
-                        rootSpace: rootSpace,
-                        dragCallbacks: dragCallbacks
-                    ) {
-                        selection = .block(block.id)
-                        activeTarget = menuBarTarget
-                    }
-                }
-                if entry.menuBar.isEmpty {
-                    Text("Drag or click blocks to add to menu bar")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .frame(minWidth: 200, alignment: .leading)
-            .background(
-                (highlightedTarget == menuBarTarget ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.05)),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        (highlightedTarget == menuBarTarget || activeTarget == menuBarTarget) ? Color.accentColor : Color.clear,
-                        lineWidth: 1.5
-                    )
-            )
-            .reportTargetFrame(menuBarTarget, in: rootSpace)
-            .onTapGesture {
-                activeTarget = menuBarTarget
-                selection = .menuItem(entry.id)
-            }
-
-            if entry.presentation == .pages, entry.columns.count > 1 {
-                HStack(spacing: 4) {
-                    ForEach(Array(entry.columns.enumerated()), id: \.element.id) { index, column in
-                        Button {
-                            activePage = index
-                            activeTarget = .column(itemID: entry.id, columnID: column.id)
-                        } label: {
-                            Text(column.title?.isEmpty == false ? column.title! : "Page \(index + 1)")
-                                .font(.caption2.weight(index == clampedPage ? .semibold : .regular))
-                                .foregroundStyle(index == clampedPage ? .primary : .secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(index == clampedPage ? Color.primary.opacity(0.12) : Color.clear))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(displayedCols, id: \.element.id) { index, column in
-                    let colTarget = SurfaceTarget.column(itemID: entry.id, columnID: column.id)
-                    let isDropHover = highlightedTarget == colTarget
-                    VStack(alignment: .leading, spacing: 6) {
-                        if entry.presentation == .columns, entry.columns.count > 1 {
-                            Text(column.title?.isEmpty == false ? column.title! : "Column \(index + 1)")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        let rows = BlockStack.rows(column.blocks)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.first?.id) { rowIndex, row in
-                                if rowIndex > 0 { Divider().padding(.vertical, 6) }
-                                HStack(alignment: .top, spacing: 4) {
-                                    ForEach(row) { block in
-                                        StudioBlockChip(
-                                            block: block,
-                                            target: colTarget,
-                                            content: content,
-                                            selected: selection == .block(block.id),
-                                            lifted: draggingBlockID == block.id,
-                                            rootSpace: rootSpace,
-                                            dragCallbacks: dragCallbacks
-                                        ) {
-                                            selection = .block(block.id)
-                                            activeTarget = colTarget
-                                        }
-                                    }
-                                }
-                                .fixedSize(horizontal: false, vertical: true)
-                            }
-                            if column.blocks.isEmpty {
-                                Text("Drop blocks here, or add one with Block")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                    .frame(maxWidth: .infinity, minHeight: 72)
-                            }
-                        }
-                        .padding(10)
-                        .frame(width: CGFloat(max(240, column.width)))
-                        .background(
-                            (isDropHover ? Color.accentColor.opacity(0.07) : Color.primary.opacity(0.03)),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(
-                                    (isDropHover || activeTarget == colTarget) ? Color.accentColor : Color.primary.opacity(0.07),
-                                    lineWidth: (isDropHover || activeTarget == colTarget) ? 1.5 : 1
-                                )
-                        )
-                        .reportTargetFrame(colTarget, in: rootSpace)
-                        .onTapGesture {
-                            activeTarget = colTarget
-                            selection = .menuItem(entry.id)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: CGFloat(innerWidth) + 28, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: shape)
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
-        .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
-        .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
-        }
-        .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.series(1), wire: wire).offset(x: 5, y: portY - 5)
-        }
-        .wireTarget(wire)
-        .contentShape(shape)
-        .onTapGesture {
-            selection = .menuItem(entry.id)
-        }
-    }
-}
-
 private struct HoverPanelCanvasCard: View {
     let panel: HoverPanelLayout
     let content: MenuContent
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
-    let draggingBlockID: String?
+    let drag: StudioBlockDrag?
     let highlightedTarget: SurfaceTarget?
     let dragCallbacks: StudioDragCallbacks
     let rootSpace: String
@@ -1365,7 +1247,8 @@ private struct HoverPanelCanvasCard: View {
                                 target: target,
                                 content: content,
                                 selected: selection == .block(block.id),
-                                lifted: draggingBlockID == block.id,
+                                lifted: drag?.previewID == block.id,
+                                held: drag?.heldID == block.id,
                                 rootSpace: rootSpace,
                                 dragCallbacks: dragCallbacks
                             ) {
@@ -1415,12 +1298,14 @@ private struct HoverPanelCanvasCard: View {
     }
 }
 
-private struct StudioBlockChip: View {
+struct StudioBlockChip: View {
     let block: Block
     let target: SurfaceTarget
     let content: MenuContent
     let selected: Bool
     let lifted: Bool
+    /// The block being dragged, kept hidden and folded where it was so its drag gesture lives on.
+    var held = false
     let rootSpace: String
     let dragCallbacks: StudioDragCallbacks
     let onTap: () -> Void
@@ -1475,6 +1360,9 @@ private struct StudioBlockChip: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
         .studioBlockDrag(.existing(id: block.id, origin: target), space: rootSpace, callbacks: dragCallbacks)
+        .frame(width: held ? 0 : nil, height: held ? 0 : nil)
+        .clipped()
+        .opacity(held ? 0 : 1)
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(key: StudioBlockFramesKey.self, value: [block.id: geometry.frame(in: .named(rootSpace))])
@@ -1483,7 +1371,7 @@ private struct StudioBlockChip: View {
     }
 }
 
-private extension View {
+extension View {
     func reportTargetFrame(_ target: SurfaceTarget, in space: String) -> some View {
         background {
             GeometryReader { geometry in
