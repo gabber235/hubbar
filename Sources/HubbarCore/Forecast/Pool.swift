@@ -15,8 +15,16 @@ public struct Pool: Hashable, Sendable, Identifiable {
     public var localLogs: Bool
     /// The credits source this pool pays from, for the credits step of a budget.
     public var credits: String?
+    /// The budget this pool is a step of; nil for an account's own pool.
+    public var budget: String?
 
-    public init(id: String, name: String, short: String? = nil, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false, credits: String? = nil) {
+    /// Whether a list shows this pool as a row of its own: a budget's first step speaks for the
+    /// whole budget, so its later steps do not repeat its name.
+    public var leadsItsBudget: Bool {
+        budget == nil || budget == id
+    }
+
+    public init(id: String, name: String, short: String? = nil, accounts: [AccountID], overflow: String? = nil, localLogs: Bool = false, credits: String? = nil, budget: String? = nil) {
         self.id = id
         self.name = name
         self.short = short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) } ?? Pool.initials(name)
@@ -24,6 +32,7 @@ public struct Pool: Hashable, Sendable, Identifiable {
         self.overflow = overflow
         self.localLogs = localLogs
         self.credits = credits
+        self.budget = budget
     }
 
     /// The id a credits balance goes by in the simulation, next to the accounts.
@@ -46,7 +55,7 @@ public struct Pool: Hashable, Sendable, Identifiable {
             var produced: [Int] = []
             for (index, step) in budget.steps.enumerated() {
                 let id = stepID(budget: budget.id, index: index)
-                let pool = Pool(id: id, name: budget.name, short: budget.short, accounts: [], localLogs: budget.localLogs ?? false)
+                let pool = Pool(id: id, name: budget.name, short: budget.short, accounts: [], localLogs: budget.localLogs ?? false, budget: budget.id)
                 switch step {
                 case let .accounts(members):
                     steps.append(pool.with(accounts: members.map(AccountID.init(rawValue:))))

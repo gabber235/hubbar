@@ -29,8 +29,8 @@ struct BudgetTests {
         let accounts = [account("a"), account("b"), account("c", provider: .codex)]
         let after = Pool.resolve(budgets: Config.Budget.migrate(oldPools), accounts: accounts)
         #expect(after == [
-            Pool(id: "claude", name: "Claude", accounts: [AccountID(rawValue: "b")], overflow: "claude-spare"),
-            Pool(id: "claude-spare", name: "Claude spare", accounts: [AccountID(rawValue: "a")]),
+            Pool(id: "claude", name: "Claude", accounts: [AccountID(rawValue: "b")], overflow: "claude-spare", budget: "claude"),
+            Pool(id: "claude-spare", name: "Claude spare", accounts: [AccountID(rawValue: "a")], budget: "claude-spare"),
             Pool(id: "c", name: "c", accounts: [AccountID(rawValue: "c")]),
         ])
     }
