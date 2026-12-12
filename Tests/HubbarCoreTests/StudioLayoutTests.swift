@@ -74,6 +74,86 @@ struct StudioLayoutTests {
         #expect(layout.items[0].columns.map(\.id) == ["col-1"])
     }
 
+    @Test func aColumnMovesLeftAndRightAndStopsAtTheEnds() throws {
+        var layout = Layout.standard
+        let secondAdded = layout.addColumn(to: "main")
+        let thirdAdded = layout.addColumn(to: "main")
+        let second = try #require(secondAdded)
+        let third = try #require(thirdAdded)
+        layout.moveColumn(third, in: "main", by: -1)
+        #expect(layout.items[0].columns.map(\.id) == ["col-1", third, second])
+        layout.moveColumn("col-1", in: "main", by: -1)
+        #expect(layout.items[0].columns.map(\.id) == ["col-1", third, second])
+        layout.moveColumn("col-1", in: "main", by: 5)
+        #expect(layout.items[0].columns.map(\.id) == [third, second, "col-1"])
+    }
+
+    @Test func aColumnSaysWhatItsBlocksAreAboutAndHasATitle() {
+        var column = MenuColumn(id: "c")
+        #expect(column.topic == nil)
+        #expect(column.shownTitle(at: 1) == "Column 2")
+        column.blocks = [Block(kind: .outlook, subject: .pool("claude")), Block(kind: .pace, subject: .pool("claude"))]
+        #expect(column.topic == .one(.pool("claude")))
+        column.blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
+        #expect(column.topic == .mixed)
+        column.title = "Claude"
+        #expect(column.shownTitle(at: 1) == "Claude")
+    }
+
+    @Test func aBlockDroppedOnTheGhostColumnLandsInANewColumn() throws {
+        let layout = Layout.standard
+        let moved = try #require(layout.items[0].columns[0].blocks.first)
+        let drag = try #require(StudioBlockDrag(existingBlockID: moved.id, in: layout, start: .zero, frame: CGRect(x: 0, y: 0, width: 200, height: 60)))
+        let placed = try #require(drag.applyAsNewColumn(in: "main", to: layout))
+        #expect(placed.layout.items[0].columns.count == 2)
+        #expect(placed.layout.items[0].columns.last?.id == placed.columnID)
+        #expect(placed.layout.items[0].columns.last?.blocks == [moved])
+        #expect(!placed.layout.items[0].columns[0].blocks.contains { $0.id == moved.id })
+
+        let fresh = StudioBlockDrag(paletteKind: .pace, start: .zero, frame: .zero)
+        let added = try #require(fresh.applyAsNewColumn(in: "main", to: layout))
+        #expect(added.layout.items[0].columns.last?.blocks.map(\.kind) == [.pace])
+        #expect(added.layout.items[0].columns[0] == layout.items[0].columns[0])
+
+        // A kind that does not fit a menu makes no column.
+        let unknown = StudioBlockDrag(paletteKind: Block.Kind(rawValue: "nope"), start: .zero, frame: .zero)
+        #expect(unknown.applyAsNewColumn(in: "main", to: layout) == nil)
+        #expect(fresh.applyAsNewColumn(in: "gone", to: layout) == nil)
+    }
+
+    /// SwiftUI ends a drag without a release when the dragged view goes away, so while a block is
+    /// dragged the drawn layout keeps it where it was and shows a copy at the drop spot.
+    @Test func aDraggedBlockStaysWhereItWasWhileACopyShowsTheDropSpot() throws {
+        var layout = Layout.standard
+        let added = layout.addColumn(to: "main")
+        let second = try #require(added)
+        let blocks = layout.items[0].columns[0].blocks
+        let moved = try #require(blocks.first)
+        var drag = try #require(StudioBlockDrag(existingBlockID: moved.id, in: layout, start: .zero, frame: CGRect(x: 0, y: 0, width: 200, height: 60)))
+        let other = SurfaceTarget.column(itemID: "main", columnID: second)
+
+        drag.dropTarget = StudioBlockDrag.DropTarget(target: other, index: 0)
+        let across = drag.preview(of: layout)
+        #expect(across.items[0].columns[0].blocks == blocks)
+        #expect(across.items[0].columns[1].blocks.map(\.id) == [drag.previewID])
+        #expect(drag.previewID != moved.id && drag.heldID == moved.id)
+
+        // Within its own column, the copy goes before the block it lands before.
+        drag.dropTarget = StudioBlockDrag.DropTarget(target: .column(itemID: "main", columnID: "col-1"), index: 1)
+        let within = drag.preview(of: layout).items[0].columns[0].blocks.map(\.id)
+        #expect(within == [moved.id, blocks[1].id, drag.previewID] + blocks.dropFirst(2).map(\.id))
+
+        // Over nothing, nothing moves; the drop still takes the block out.
+        drag.dropTarget = nil
+        #expect(drag.preview(of: layout) == layout)
+        #expect(drag.apply(to: layout).block(moved.id) == nil)
+
+        // A new block from the Block panel has no view to keep, so it is drawn where it lands.
+        var fresh = StudioBlockDrag(paletteKind: .pace, start: .zero, frame: .zero)
+        fresh.dropTarget = StudioBlockDrag.DropTarget(target: other, index: 0)
+        #expect(fresh.heldID == nil && fresh.preview(of: layout) == fresh.apply(to: layout))
+    }
+
     @Test func layoutsThatSavedDrawnWiresStillLoad() throws {
         let json = #"{"items":[{"id":"main","name":"Main"}],"canvas":{"positions":{"pool:a":{"x":1,"y":2}},"wires":[{"id":"w","fromNode":"pool:a","fromPort":"out","toNode":"item:main","toPort":"in"}]}}"#
         let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))

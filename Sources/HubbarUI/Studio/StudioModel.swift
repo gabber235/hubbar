@@ -108,7 +108,8 @@ public enum StudioGraph {
             let id = String(nodeID.dropFirst(6))
             let index = hoverPanels.firstIndex { $0.id == id } ?? 0
             let maxCols = items.map { $0.presentation == .columns ? $0.columns.count : 1 }.max() ?? 1
-            return CanvasPoint(x: 650 + Double(maxCols) * 355 + 75, y: 40 + Double(index) * 430)
+            let ghost = items.contains { $0.presentation == .columns } ? Double(MenuItemCanvasCard.ghostSpace) : 0
+            return CanvasPoint(x: 650 + Double(maxCols) * 355 + ghost + 75, y: 40 + Double(index) * 430)
         }
         return CanvasPoint(x: 100, y: 100)
     }
@@ -141,7 +142,8 @@ public enum StudioGraph {
                     let visibleCols = entry.presentation == .columns ? entry.columns : Array(entry.columns.prefix(1))
                     let colWidth = visibleCols.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, visibleCols.count - 1)) * 12
                     let maxBlocks = visibleCols.map(\.blocks.count).max() ?? 1
-                    return CGSize(width: colWidth + 28, height: max(220, Double(maxBlocks) * 76 + 110))
+                    let ghost = entry.presentation == .columns ? Double(MenuItemCanvasCard.ghostSpace) : 0
+                    return CGSize(width: colWidth + ghost + 28, height: max(220, Double(maxBlocks) * 76 + 110))
                 }
                 return CGSize(width: 348, height: 480)
             }

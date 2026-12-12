@@ -56,6 +56,25 @@ public struct MenuColumn: Codable, Equatable, Sendable, Identifiable {
         self.blocks = blocks
     }
 
+    /// What the column's blocks are about: one subject they all share, or a mix of several.
+    public enum Topic: Equatable, Sendable {
+        case one(Block.Subject)
+        case mixed
+    }
+
+    /// The subject every block shares, `.mixed` when they differ, nil for an empty column.
+    public var topic: Topic? {
+        let subjects = Set(blocks.map(\.subject))
+        guard let first = subjects.first else { return nil }
+        return subjects.count == 1 ? .one(first) : .mixed
+    }
+
+    /// The title a person gave the column, or "Column 2" style for the one at `index`.
+    public func shownTitle(at index: Int) -> String {
+        if let title, !title.isEmpty { return title }
+        return "Column \(index + 1)"
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
