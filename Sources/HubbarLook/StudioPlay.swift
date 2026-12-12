@@ -3,8 +3,8 @@
 // and so the run fails when they do not work.
 // Usage: HubbarLook studio <output folder>
 //
-// The studio sits in a window of its own that receives synthesized AppKit events through
-// `NSWindow.sendEvent`, the same path a real mouse takes, so SwiftUI's gestures run for real. The
+// The studio sits in a window of its own that receives synthesized AppKit events through the
+// app's event queue, the same path a real mouse takes, so SwiftUI's gestures run for real. The
 // person's own mouse and keyboard are never touched. Recording needs the Screen Recording
 // permission for the process that runs it.
 
@@ -14,6 +14,7 @@ import HubbarSample
 import HubbarUI
 import ScreenCaptureKit
 import SwiftUI
+import Synchronization
 
 /// The studio's editable state, as the app keeps it.
 @MainActor @Observable
@@ -88,7 +89,7 @@ enum PlayKeys {
 
 /// The film's window. It never becomes the real key window, so the person's keyboard stays with
 /// their own app, yet it tells SwiftUI it is key so focus, text fields and key handling behave as
-/// they would for someone using the studio. The script's events reach it through `sendEvent`.
+/// they would for someone using the studio. The script's events reach it through the app's queue.
 private final class PlayWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -101,6 +102,31 @@ private final class PlayWindow: NSWindow {
     override func noResponder(for eventSelector: Selector) {
         if let event = NSApp.currentEvent, event.type == .keyDown {
             unhandledKeys.append("key code \(event.keyCode)")
+        }
+    }
+}
+
+/// Ends the film when a step stops making progress, so a stuck gesture fails within a minute and
+/// names the last step, instead of holding CI until its job limit. It watches from its own thread,
+/// since a stuck step usually holds the main thread.
+enum PlayWatchdog {
+    private static let last = Mutex((step: "start", at: Date()))
+    private static let limit: TimeInterval = 60
+
+    static func mark(_ step: String) {
+        last.withLock { $0 = (step, Date()) }
+    }
+
+    static func start() {
+        Thread.detachNewThread {
+            while true {
+                Thread.sleep(forTimeInterval: 5)
+                let (step, at) = last.withLock { $0 }
+                if Date().timeIntervalSince(at) > limit {
+                    print("FAIL the film stopped for \(Int(limit)) s after: \(step)")
+                    exit(1)
+                }
+            }
         }
     }
 }
@@ -149,8 +175,8 @@ final class StudioRig {
         window.hasShadow = false
         // The window sits on the person's screen while it films. Their own pointer must never
         // reach it: one real click whose release lands elsewhere leaves SwiftUI holding a canvas
-        // pan, and every scripted drag after it pans instead of linking. The script's events go
-        // straight to `sendEvent`, which this does not affect.
+        // pan, and every scripted drag after it pans instead of linking. The script's events come
+        // through the app's own queue, which this does not affect.
         window.ignoresMouseEvents = true
         if let screen = NSScreen.main?.visibleFrame {
             window.setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))
@@ -180,7 +206,11 @@ final class StudioRig {
             with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1
         )!
-        window.sendEvent(event)
+        PlayWatchdog.mark("\(type) at \(Int(point.x)), \(Int(point.y))")
+        // Queued like a real click rather than handed to the window: a text field that takes a
+        // press waits in its own loop for the release to come through the app's queue, and a
+        // release handed straight to the window never reaches that loop.
+        NSApplication.shared.postEvent(event, atStart: false)
     }
 
     func drag(from start: CGPoint, to end: CGPoint, hold: Duration = .milliseconds(700)) async throws {
@@ -235,6 +265,7 @@ final class StudioRig {
                 windowNumber: window.windowNumber, context: nil, characters: characters,
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             )!
+            PlayWatchdog.mark("key \(code)")
             // Queued like a real key press, so the app reads it as its current event.
             NSApplication.shared.postEvent(event, atStart: false)
         }
@@ -254,6 +285,7 @@ final class StudioRig {
 
     func check(_ ok: Bool, _ what: String) {
         print("\(ok ? "PASS" : "FAIL") \(what)")
+        PlayWatchdog.mark(what)
         if !ok { failures.append(what) }
     }
 
@@ -296,6 +328,7 @@ final class StudioRig {
 func playStudio(to folder: URL) async throws {
     // Each check line reaches the log as it happens, so a film that stops part way shows where.
     setlinebuf(stdout)
+    PlayWatchdog.start()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
