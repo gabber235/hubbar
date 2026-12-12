@@ -49,13 +49,15 @@ public struct InfiniteCanvasStudio: View {
         content: MenuContent,
         configuredBudgets: [Config.Budget] = [],
         actions: StudioActions = .preview,
-        selection: StudioSelection? = nil
+        selection: StudioSelection? = nil,
+        paletteOpen: Bool = false
     ) {
         _layout = layout
         self.content = content
         self.configuredBudgets = configuredBudgets
         self.actions = actions
         _selection = State(initialValue: selection)
+        _paletteOpen = State(initialValue: paletteOpen)
     }
 
     public var body: some View {
