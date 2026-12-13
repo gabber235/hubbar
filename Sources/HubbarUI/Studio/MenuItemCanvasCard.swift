@@ -42,9 +42,9 @@ struct MenuItemCanvasCard: View {
     /// The column whose menu is open.
     @State var columnMenu: String?
 
-    static let ghostWidth: CGFloat = 180
+    nonisolated static let ghostWidth: CGFloat = 180
     /// The width the ghost column adds to a card in columns mode, with its gap.
-    static let ghostSpace: CGFloat = ghostWidth + 12
+    nonisolated static let ghostSpace: CGFloat = ghostWidth + 12
 
     var body: some View {
         let selected = selection == .menuItem(entry.id)

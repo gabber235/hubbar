@@ -197,5 +197,9 @@ struct StudioEditorTests {
         #expect(StudioUndoKey(try key("x", .command)) == nil)
         #expect(StudioUndoKey(try key("\u{1b}", [], code: 53)) == .close)
         #expect(StudioUndoKey(try key("\u{1b}", .command, code: 53)) == nil)
+        #expect(StudioUndoKey(try key("k", .command)) == .find)
+        #expect(StudioUndoKey(try key("n", .command)) == .add)
+        #expect(StudioUndoKey(try key("k", [])) == nil)
+        #expect(StudioUndoKey(try key("n", [.command, .shift])) == nil)
     }
 }

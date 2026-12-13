@@ -35,7 +35,10 @@ public struct InfiniteCanvasStudio: View {
     @State private var blockFrames: [String: CGRect] = [:]
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
     /// Whether the Add block panel is open over the canvas.
-    @State private var paletteOpen = false
+    @State var paletteOpen = false
+    /// Whether the Add menu or the Find or do anything palette is open.
+    @State var addMenuOpen = false
+    @State var commandsOpen = false
     /// The spot a column's plus line opened the panel for, and where in the root space it sits.
     @State private var paletteInsert: StudioBlockDrag.DropTarget?
     @State private var paletteAnchor: CGPoint?
@@ -57,7 +60,9 @@ public struct InfiniteCanvasStudio: View {
         selection: StudioSelection? = nil,
         activeTarget: SurfaceTarget? = nil,
         paletteOpen: Bool = false,
-        paletteInsert: StudioBlockDrag.DropTarget? = nil
+        paletteInsert: StudioBlockDrag.DropTarget? = nil,
+        addMenuOpen: Bool = false,
+        commandsOpen: Bool = false
     ) {
         _layout = layout
         self.content = content
@@ -67,7 +72,12 @@ public struct InfiniteCanvasStudio: View {
         _activeTarget = State(initialValue: activeTarget)
         _paletteOpen = State(initialValue: paletteOpen)
         _paletteInsert = State(initialValue: paletteInsert)
+        _addMenuOpen = State(initialValue: addMenuOpen)
+        _commandsOpen = State(initialValue: commandsOpen)
     }
+
+    /// The height of the live menu bar strip across the top, above the canvas.
+    public static let liveBarHeight: CGFloat = 48
 
     public var body: some View {
         let shownLayout = shownLayout
@@ -75,7 +85,10 @@ public struct InfiniteCanvasStudio: View {
         let wires = StudioCanvas.links(in: StudioDocument(budgets: configuredBudgets, layout: shownLayout), world: world)
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
-        HStack(spacing: 0) {
+        VStack(spacing: 0) {
+            StudioLiveMenuBar(items: shownLayout.items, content: preview, selectedItemID: selectedItemID) { id in
+                goTo(.menuItem(id), preview: preview)
+            }
             ZStack(alignment: .bottom) {
                 canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
                 VStack(spacing: 10) {
@@ -92,6 +105,17 @@ public struct InfiniteCanvasStudio: View {
                     if paletteOpen, paletteAnchor == nil {
                         palette(dragCallbacks: dragCallbacks)
                     }
+                    if addMenuOpen {
+                        StudioAddMenu(
+                            add: { add($0) },
+                            addSource: { choice in
+                                addMenuOpen = false
+                                addSource(choice.kind)
+                            },
+                            close: { addMenuOpen = false }
+                        )
+                        .transition(.opacity)
+                    }
                     if let drag = blockDrag, !drag.isNew {
                         removeZoneView(hot: drag.dropTarget == nil && removeZone.contains(drag.location))
                     }
@@ -99,6 +123,13 @@ public struct InfiniteCanvasStudio: View {
                     floatingToolbar(preview: preview, wires: wires)
                 }
                 .padding(.bottom, 18)
+            }
+            .overlay(alignment: .top) {
+                if commandsOpen {
+                    StudioCommandPalette(commands: commands(preview: preview, wires: wires)) { commandsOpen = false }
+                        .padding(.top, 40)
+                        .transition(.opacity)
+                }
             }
         }
         .coordinateSpace(name: Self.rootSpace)
@@ -109,7 +140,7 @@ public struct InfiniteCanvasStudio: View {
                 palette(dragCallbacks: dragCallbacks)
                     .offset(
                         x: max(16, min(paletteAnchor.x, viewportSize.width - StudioBlockPalette.width - 16)),
-                        y: max(16, min(paletteAnchor.y + 4, viewportSize.height - StudioBlockPalette.maxHeight - 16))
+                        y: max(16, min(paletteAnchor.y + 4, viewportSize.height + Self.liveBarHeight - StudioBlockPalette.maxHeight - 16))
                     )
             }
         }
@@ -168,15 +199,17 @@ public struct InfiniteCanvasStudio: View {
         editor.notice = nil
         selection = nil
         closePalette()
+        addMenuOpen = false
+        commandsOpen = false
     }
 
-    private func closePalette() {
+    func closePalette() {
         paletteOpen = false
         paletteInsert = nil
         paletteAnchor = nil
     }
 
-    /// The Add a block panel: for the spot a plus line chose, else for the toolbar's Block button.
+    /// The Add a block panel: for the spot a plus line chose, else for Block in the Add menu.
     private func palette(dragCallbacks: StudioDragCallbacks) -> some View {
         StudioBlockPalette(
             layout: $layout,
@@ -191,11 +224,11 @@ public struct InfiniteCanvasStudio: View {
         .transition(.opacity)
     }
 
-    private func undoStep() {
+    func undoStep() {
         if editor.undo(from: document, write: write) { selection = keptAfterHistoryStep }
     }
 
-    private func redoStep() {
+    func redoStep() {
         if editor.redo(from: document, write: write) { selection = keptAfterHistoryStep }
     }
 
@@ -309,7 +342,7 @@ public struct InfiniteCanvasStudio: View {
             .clipped()
             .coordinateSpace(name: Self.viewportSpace)
             .background {
-                StudioUndoKeys(undo: undoStep, redo: redoStep, close: closeAll)
+                StudioUndoKeys(undo: undoStep, redo: redoStep, close: closeAll, find: toggleCommands, add: toggleAddMenu)
             }
             .background {
                 CanvasEventMonitor(
@@ -474,8 +507,7 @@ public struct InfiniteCanvasStudio: View {
     // MARK: Floating Creation & Zoom Dock
 
     private func floatingToolbar(preview: MenuContent, wires: [StudioLink]) -> some View {
-        let centerAnchor = CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Button { undoStep() } label: {
                 Image(systemName: "arrow.uturn.backward")
             }
@@ -492,107 +524,24 @@ public struct InfiniteCanvasStudio: View {
 
             Divider().frame(height: 16)
 
-            Menu {
-                Button("CLIProxy Hub", systemImage: "server.rack") { addSource(.cliProxy) }
-                Button("Antigravity CLI (agy)", systemImage: "terminal") { addSource(.antigravity) }
-                Button("Machine Agent (hubbar-node)", systemImage: "desktopcomputer") { addSource(.machine) }
-                Button("Cloud Credits Provider", systemImage: "creditcard") { addSource(.cloudCredits) }
-            } label: {
-                Label("Source", systemImage: "plus.circle")
+            Button { toggleAddMenu() } label: {
+                // The whole label takes the click, the gap between icon and word too.
+                Label("Add", systemImage: "plus").contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .buttonStyle(.plain)
+            .foregroundStyle(addMenuOpen ? Color.accentColor : Color.primary)
+            .help("Add a source, budget, menu, hover panel, block, area or note (Command N)")
+
+            Button { toggleCommands() } label: {
+                Label("Find", systemImage: "magnifyingglass").contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(commandsOpen ? Color.accentColor : Color.primary)
+            .help("Find a box or do anything (Command K)")
 
             Divider().frame(height: 16)
 
-            Button {
-                let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
-                let newBudget = Config.Budget(id: id, name: "New budget", steps: [.accounts([])])
-                editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
-                selection = .pool(id)
-            } label: {
-                Label("Budget", systemImage: "square.stack.3d.up")
-            }
-            .buttonStyle(.plain)
-            .help("Add a budget: accounts and credits used together or in order")
-
-            Button {
-                let count = layout.items.count + 1
-                let id = layout.addMenuBarItem(
-                    name: "Item \(count)",
-                    menuBar: [Block(kind: .name, width: .compact), Block(kind: .outlook, width: .regular)],
-                    blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]
-                )
-                selection = .menuItem(id)
-            } label: {
-                Label("Menu Bar Item", systemImage: "menubar.rectangle")
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                let count = layout.hoverPanels.count + 1
-                let id = layout.addHoverPanel(
-                    name: "Hover \(count)",
-                    trigger: .pool,
-                    blocks: [Block(kind: .name, width: .wide), Block(kind: .today, width: .wide)]
-                )
-                selection = .hoverPanel(id)
-            } label: {
-                Label("Hover Panel", systemImage: "rectangle.on.rectangle")
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.snappy(duration: 0.2)) {
-                    let open = !paletteOpen || paletteInsert != nil
-                    closePalette()
-                    paletteOpen = open
-                }
-            } label: {
-                Label("Block", systemImage: "square.grid.2x2")
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(paletteOpen && paletteInsert == nil ? Color.accentColor : Color.primary)
-            .help("Add a block to a menu bar, column or hover panel")
-
-            Divider().frame(height: 16)
-
-            Button {
-                var id = ""
-                editCanvas { id = $0.addArea(centeredOn: visibleCenter) }
-                selection = .area(id)
-            } label: {
-                Label("Area", systemImage: "rectangle.dashed")
-            }
-            .buttonStyle(.plain)
-            .help("Add an area to group boxes")
-
-            Button {
-                var id = ""
-                editCanvas { id = $0.addNote(centeredOn: visibleCenter) }
-                selection = .note(id)
-            } label: {
-                Label("Note", systemImage: "note.text")
-            }
-            .buttonStyle(.plain)
-            .help("Add a sticky note")
-
-            Divider().frame(height: 16)
-
-            Button {
-                let arranged = StudioGraph.arrangedPositions(
-                    sources: preview.sources,
-                    pools: cardPools(in: preview),
-                    items: layout.items,
-                    hoverPanels: layout.hoverPanels,
-                    links: wires,
-                    nodeSizes: nodeSizes
-                )
-                withAnimation(.snappy(duration: 0.3)) {
-                    layout.canvas.positions = arranged.positions
-                    viewport = CanvasViewport.fit(bounds: arranged.bounds, in: viewportSize)
-                }
-            } label: {
+            Button { arrange(preview: preview, wires: wires) } label: {
                 Label("Arrange", systemImage: "sparkles.rectangle.stack")
             }
             .buttonStyle(.plain)
@@ -601,11 +550,7 @@ public struct InfiniteCanvasStudio: View {
             Divider().frame(height: 16)
 
             HStack(spacing: 4) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        viewport = viewport.zoomed(to: viewport.zoom - 0.1, around: centerAnchor)
-                    }
-                } label: {
+                Button { zoom(by: -0.1) } label: {
                     Image(systemName: "minus.magnifyingglass")
                 }
                 .buttonStyle(.plain)
@@ -614,21 +559,10 @@ public struct InfiniteCanvasStudio: View {
                 Text("\(Int((viewport.zoom * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .frame(width: 38)
-                    .onTapGesture {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            let bounds = currentContentBounds(in: layout, preview: preview)
-                            viewport = bounds.width > 1
-                                ? CanvasViewport.fit(bounds: bounds, in: viewportSize)
-                                : CanvasViewport()
-                        }
-                    }
+                    .onTapGesture { showEverything(preview: preview) }
                     .help("Fit canvas to view")
 
-                Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        viewport = viewport.zoomed(to: viewport.zoom + 0.1, around: centerAnchor)
-                    }
-                } label: {
+                Button { zoom(by: 0.1) } label: {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .buttonStyle(.plain)
@@ -834,7 +768,7 @@ public struct InfiniteCanvasStudio: View {
             + shownLayout.hoverPanels.map { "hover:\($0.id)" }
     }
 
-    private func addSource(_ kind: SourceConfig.Kind) {
+    func addSource(_ kind: SourceConfig.Kind) {
         let id = "\(kind.rawValue)-\(UUID().uuidString.prefix(5).lowercased())"
         let source: SourceConfig = switch kind {
         case .cliProxy: .cliProxy(id: id, url: URL(string: "https://cliproxy.example.net")!)
@@ -1381,20 +1315,20 @@ extension View {
     }
 }
 
-/// Catches Command Z and Shift Command Z in the studio's window for the studio's own undo, and
-/// Escape to close what is open, which SwiftUI's exit command missed while no view held focus. A
+/// Catches Command Z and Shift Command Z in the studio's window for the studio's own undo, Command K
+/// and Command N for Find or do anything and the Add menu, and Escape to close what is open, which SwiftUI's exit command missed while no view held focus. A
 /// text field being edited keeps the keys for its own undo and cancel. A key monitor reads the Shift key the press
 /// really carries, which SwiftUI keyboard shortcuts on two buttons did not reliably do.
 private struct StudioUndoKeys: NSViewRepresentable {
     var undo: () -> Void
     var redo: () -> Void
     var close: () -> Void
+    var find: () -> Void
+    var add: () -> Void
 
     func makeNSView(context: Context) -> KeyView {
         let view = KeyView()
-        view.undo = undo
-        view.redo = redo
-        view.close = close
+        updateNSView(view, context: context)
         return view
     }
 
@@ -1402,6 +1336,8 @@ private struct StudioUndoKeys: NSViewRepresentable {
         nsView.undo = undo
         nsView.redo = redo
         nsView.close = close
+        nsView.find = find
+        nsView.add = add
     }
 
     static func dismantleNSView(_ nsView: KeyView, coordinator: ()) {
@@ -1412,6 +1348,8 @@ private struct StudioUndoKeys: NSViewRepresentable {
         var undo: (() -> Void)?
         var redo: (() -> Void)?
         var close: (() -> Void)?
+        var find: (() -> Void)?
+        var add: (() -> Void)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -1443,6 +1381,8 @@ private struct StudioUndoKeys: NSViewRepresentable {
             case .undo: undo?()
             case .redo: redo?()
             case .close: close?()
+            case .find: find?()
+            case .add: add?()
             }
             return nil
         }
