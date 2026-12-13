@@ -81,6 +81,9 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
     public var t3Threads: [ThreadResourceUsage]
     /// The disks a person fills, the start disk first; empty from an agent older than disks.
     public var disks: [DiskUsage]
+    /// How fast the machine sends and receives; nil from an agent older than network, and before
+    /// the agent has two readings.
+    public var network: NetworkRate?
 
     /// The disk closest to full, which says how much room the machine has left.
     public var fullestDisk: DiskUsage? {
@@ -109,7 +112,8 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         topCPUProcesses: [ProcessMetric] = [],
         topMemoryProcesses: [ProcessMetric] = [],
         t3Threads: [ThreadResourceUsage] = [],
-        disks: [DiskUsage] = []
+        disks: [DiskUsage] = [],
+        network: NetworkRate? = nil
     ) {
         self.hostname = hostname
         self.os = os
@@ -129,6 +133,7 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         self.topMemoryProcesses = topMemoryProcesses
         self.t3Threads = t3Threads
         self.disks = disks
+        self.network = network
     }
 
     public init(from decoder: any Decoder) throws {
@@ -151,10 +156,11 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         topMemoryProcesses = try container.decode([ProcessMetric].self, forKey: .topMemoryProcesses)
         t3Threads = try container.decode([ThreadResourceUsage].self, forKey: .t3Threads)
         disks = try container.decodeIfPresent([DiskUsage].self, forKey: .disks) ?? []
+        network = try container.decodeIfPresent(NetworkRate.self, forKey: .network)
     }
 
     enum CodingKeys: String, CodingKey {
-        case hostname, os, arch, disks
+        case hostname, os, arch, disks, network
         case observedAt = "observed_at"
         case uptimeSeconds = "uptime_seconds"
         case cpuPercent = "cpu_percent"
@@ -201,6 +207,35 @@ public struct DiskUsage: Codable, Hashable, Sendable, Identifiable {
         case mountPoint = "mount_point"
         case totalBytes = "total_bytes"
         case availableBytes = "available_bytes"
+    }
+}
+
+/// How fast one machine sends and receives over its real network interfaces, in bytes a second.
+public struct NetworkRate: Codable, Hashable, Sendable {
+    public var receivedBytesPerSecond: Double
+    public var sentBytesPerSecond: Double
+
+    public init(receivedBytesPerSecond: Double, sentBytesPerSecond: Double) {
+        self.receivedBytesPerSecond = receivedBytesPerSecond
+        self.sentBytesPerSecond = sentBytesPerSecond
+    }
+
+    /// A rate as a person reads it, in steps of a thousand: "0 B/s", "840 KB/s", "12.4 MB/s".
+    public static func format(_ bytesPerSecond: Double) -> String {
+        let units = ["B/s", "KB/s", "MB/s", "GB/s"]
+        var value = max(bytesPerSecond, 0)
+        var unit = 0
+        while value >= 999.5, unit < units.count - 1 {
+            value /= 1000
+            unit += 1
+        }
+        let digits = unit > 0 && value < 9.95 ? "%.1f" : "%.0f"
+        return String(format: digits, value) + " " + units[unit]
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case receivedBytesPerSecond = "received_bytes_per_second"
+        case sentBytesPerSecond = "sent_bytes_per_second"
     }
 }
 

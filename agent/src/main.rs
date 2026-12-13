@@ -1,7 +1,7 @@
 use hubbar_node::{
-    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, now_unix, pick_disks,
-    read_http_head, route_request, DiskUsage, HistoryRing, HttpResponse, MachineSample,
-    MachineSnapshot, ProcessMetric,
+    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, is_real_interface,
+    network_rate, now_unix, pick_disks, read_http_head, route_request, DiskUsage, HistoryRing,
+    HttpResponse, MachineSample, MachineSnapshot, NetworkRate, NetworkReading, ProcessMetric,
 };
 use std::env;
 use std::io::Write;
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
-use sysinfo::{Disks, ProcessesToUpdate, System};
+use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 
@@ -104,7 +104,11 @@ impl Config {
     }
 }
 
-fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> MachineSnapshot {
+fn collect_snapshot(
+    sys: &mut System,
+    network: &mut NetworkMeter,
+    hostname_override: Option<&str>,
+) -> MachineSnapshot {
     sys.refresh_cpu_usage();
     sys.refresh_memory();
     sys.refresh_processes(ProcessesToUpdate::All, true);
@@ -175,6 +179,53 @@ fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> Machin
         top_memory_processes,
         t3_threads,
         disks: collect_disks(),
+        network: network.rate(),
+    }
+}
+
+/// Keeps the last reading of the network counters, so each snapshot can say how fast they moved
+/// since the one before.
+struct NetworkMeter {
+    networks: Networks,
+    last: Option<NetworkReading>,
+}
+
+impl NetworkMeter {
+    fn new() -> Self {
+        let mut meter = NetworkMeter {
+            networks: Networks::new_with_refreshed_list(),
+            last: None,
+        };
+        meter.last = Some(meter.read());
+        meter
+    }
+
+    fn read(&self) -> NetworkReading {
+        NetworkReading {
+            at: now_unix(),
+            totals: self
+                .networks
+                .list()
+                .iter()
+                .filter(|(name, data)| {
+                    is_real_interface(name, !data.mac_address().is_unspecified())
+                })
+                .map(|(name, data)| {
+                    (
+                        name.clone(),
+                        (data.total_received(), data.total_transmitted()),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn rate(&mut self) -> Option<NetworkRate> {
+        self.networks.refresh(true);
+        let now = self.read();
+        let rate = self.last.as_ref().and_then(|last| network_rate(last, &now));
+        self.last = Some(now);
+        rate
     }
 }
 
@@ -246,8 +297,9 @@ fn main() {
     }
 
     let mut sys = System::new_all();
+    let mut network = NetworkMeter::new();
     thread::sleep(Duration::from_millis(250));
-    let initial = collect_snapshot(&mut sys, config.hostname_override.as_deref());
+    let initial = collect_snapshot(&mut sys, &mut network, config.hostname_override.as_deref());
 
     // Keep 7 days of rolling history, persisting to JSONL every 60s.
     let mut history = match &config.history_file {
@@ -271,7 +323,7 @@ fn main() {
 
     thread::spawn(move || loop {
         thread::sleep(interval);
-        let snap = collect_snapshot(&mut sys, hostname_override.as_deref());
+        let snap = collect_snapshot(&mut sys, &mut network, hostname_override.as_deref());
         let sample = MachineSample::from(&snap);
         let action = {
             let mut guard = sampler_state.write().unwrap_or_else(|e| e.into_inner());

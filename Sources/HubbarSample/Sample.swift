@@ -109,7 +109,8 @@ public enum Sample {
                 disks: [
                     DiskUsage(name: "Macintosh HD", mountPoint: "/", totalBytes: 994_662_584_320, availableBytes: 387_918_407_680),
                     DiskUsage(name: "Archive", mountPoint: "/Volumes/Archive", totalBytes: 4_000_787_030_016, availableBytes: 520_102_313_984),
-                ]
+                ],
+                network: NetworkRate(receivedBytesPerSecond: 12_400_000, sentBytesPerSecond: 1_100_000)
             ),
             history: [22, 26, 31, 48, 42, 35, 38].enumerated().map {
                 MachineSample(observedAt: now.addingTimeInterval(Double($0.offset - 6) * 300), cpuPercent: $0.element, memoryUsedBytes: 42_000_000_000, memoryTotalBytes: 68_719_476_736, load1m: 3.5)

@@ -380,6 +380,8 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
         public static let machineMemory = Kind(rawValue: "machineMemory")
         /// How full one machine's disks are, the fullest first.
         public static let machineDisk = Kind(rawValue: "machineDisk")
+        /// How fast one machine receives and sends.
+        public static let machineNetwork = Kind(rawValue: "machineNetwork")
         /// Top CPU/memory processes & T3 Code thread correlation for one machine.
         public static let machineProcesses = Kind(rawValue: "machineProcesses")
 
