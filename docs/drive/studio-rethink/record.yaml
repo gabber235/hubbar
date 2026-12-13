@@ -107,4 +107,8 @@ slices:
     tests: [agent picks the disks a person fills, app reads disks and older agents without them, disk block shows the fullest disk, disk alert]
     status: done
     note: hubbar-node now sends each disk's size and free space, leaving out system volumes, disks under 1 GiB and second mounts of one disk. The app reads them (an older agent sends none), the new Machine Disk block shows the fullest disk and each disk's room, the machines list and the machine's card on the canvas say Disk, the Machines starting point adds a Disk block, and a machine's editor takes a disk bar whose alert looks at the disk now, since disks fill slowly. Network stays for later
-next: build errors
+  - id: errors
+    tests: [errors told in plain words, test connection tries each kind once, ages are short, troubles drawn on the card and live bar, film]
+    status: done
+    note: a source that can't be read says why in plain words with what to do (wrong key, nothing answering, wrong address, offline, the command failing), on its card in red with how old its numbers are, in the menu, and in the live bar, which goes to that source. The source editor's Test connection tries the settings as typed once, without saving, and says what it found (accounts, cores and disks, credits left) or why it failed. The app keeps when each source last read well
+next: the studio redesign plan is built; follow ups wait

@@ -28,6 +28,13 @@ final class StudioStage {
     /// The sources, when a script starts from its own instead of the sample's; the studio adds to
     /// them.
     var sources: [SourceConfig]?
+    /// Source health and last good reads laid over the sample's, for a script about a source that
+    /// can't be read.
+    var health: [String: SourceHealth] = [:]
+    var lastSeen: [String: Date] = [:]
+    /// What the editor's Test connection answers, and how many times it was asked.
+    var testAnswer = SourceCheck(ok: true, words: "Connected.")
+    var tests = 0
 
     init(layout: HubbarCore.Layout, budgets: [Config.Budget], outlooks: [String: PoolOutlook] = [:], sources: [SourceConfig]? = nil) {
         self.layout = layout
@@ -42,6 +49,8 @@ final class StudioStage {
         content.layout = layout
         content.pools = Pool.resolve(budgets: budgets, accounts: content.accounts)
         content.outlooks.merge(outlooks) { _, added in added }
+        content.sourceHealth.merge(health) { _, added in added }
+        content.lastSeen = lastSeen
         return content
     }
 }
@@ -63,6 +72,10 @@ private struct StudioStageView: View {
                     stage.budgets = budgets
                     stage.budgetSaves += 1
                     return nil
+                },
+                testSource: { _, _ in
+                    stage.tests += 1
+                    return stage.testAnswer
                 }
             ),
             thisMac: "Mac Studio"
@@ -345,7 +358,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder) + playStudioErrors(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }

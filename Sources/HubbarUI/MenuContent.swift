@@ -35,6 +35,8 @@ public struct MenuContent: Sendable {
     public var machines: [MachineState]
     /// Metered cloud credit providers and their runway forecasts.
     public var credits: [CreditSnapshot]
+    /// When each source last answered, so data from a source that stopped answering says its age.
+    public var lastSeen: [String: Date] = [:]
     /// How times and days read: the person's own locale and time zone in the app, fixed ones in
     /// stills.
     public var locale: Locale

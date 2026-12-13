@@ -97,7 +97,9 @@ public struct InfiniteCanvasStudio: View {
                 content: preview,
                 selectedItemID: selectedItemID,
                 alerts: preview.alerts(budgets: configuredBudgets),
-                openAlert: { goTo($0.target, preview: preview) }
+                openAlert: { goTo($0.target, preview: preview) },
+                troubles: preview.troubles,
+                openTrouble: { goTo(.source($0.id), preview: preview) }
             ) { id in
                 goTo(.menuItem(id), preview: preview)
             }
@@ -297,6 +299,7 @@ public struct InfiniteCanvasStudio: View {
                             health: preview.sourceHealth[source.id] ?? .idle,
                             accountCount: preview.accounts.filter { $0.sourceID == source.id }.count,
                             machine: preview.machines.first { $0.id == source.id },
+                            stale: preview.staleWords(for: source.id),
                             selected: selection == .source(source.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .source(source.id) },
@@ -1032,6 +1035,8 @@ private struct SourceCanvasCard: View {
     let accountCount: Int
     /// The machine's last reading, for a machine source.
     var machine: MachineState? = nil
+    /// How old the numbers are, shown while the source can't be read.
+    var stale: String? = nil
     let selected: Bool
     let portY: CGFloat
     let onSelect: () -> Void
@@ -1050,10 +1055,23 @@ private struct SourceCanvasCard: View {
                 Spacer()
                 Circle().fill(statusColor).frame(width: 8, height: 8)
             }
-            Text(subtitle)
+            if source.enabled, let message = health.errorMessage {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Palette.out)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let stale {
+                        Text(stale).foregroundStyle(.secondary)
+                    }
+                }
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            } else {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             HStack {
                 Text(source.kind.rawValue)
                     .font(.caption2.weight(.medium))
@@ -1113,7 +1131,6 @@ private struct SourceCanvasCard: View {
     }
 
     private var subtitle: String {
-        if case let .failed(msg) = health { return msg }
         if let url = source.url { return url.host() ?? url.absoluteString }
         if source.kind == .antigravity { return source.cliPath ?? "Local agy CLI (self-bookkeeping)" }
         return source.enabled ? "Ready" : "Paused"

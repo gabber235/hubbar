@@ -49,6 +49,8 @@ public struct StudioActions: Sendable {
     public var reorderAccounts: (@MainActor @Sendable ([String]) -> Void)?
     public var addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)?
     public var syncNow: (@MainActor @Sendable () -> Void)?
+    /// Tries a source once as the editor holds it, with any secret typed there.
+    public var testSource: (@MainActor @Sendable (SourceConfig, [String: String]) async -> SourceCheck)?
 
     public init(
         upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)? = nil,
@@ -58,7 +60,8 @@ public struct StudioActions: Sendable {
         reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,
         reorderAccounts: (@MainActor @Sendable ([String]) -> Void)? = nil,
         addCreditTopUp: (@MainActor @Sendable (String, Double, String?) -> String?)? = nil,
-        syncNow: (@MainActor @Sendable () -> Void)? = nil
+        syncNow: (@MainActor @Sendable () -> Void)? = nil,
+        testSource: (@MainActor @Sendable (SourceConfig, [String: String]) async -> SourceCheck)? = nil
     ) {
         self.upsertSource = upsertSource
         self.deleteSource = deleteSource
@@ -68,6 +71,7 @@ public struct StudioActions: Sendable {
         self.reorderAccounts = reorderAccounts
         self.addCreditTopUp = addCreditTopUp
         self.syncNow = syncNow
+        self.testSource = testSource
     }
 
     public static let preview = StudioActions()

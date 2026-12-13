@@ -24,7 +24,8 @@ struct SettingsView: View {
                     reorderPools: { ids in model.reorderPools(ids) },
                     reorderAccounts: { ids in model.reorderAccounts(ids) },
                     addCreditTopUp: { sourceID, dollars, note in model.addCreditTopUp(sourceID: sourceID, dollars: dollars, note: note) },
-                    syncNow: { model.syncHistoryNow() }
+                    syncNow: { model.syncHistoryNow() },
+                    testSource: { source, secrets in await model.testSource(source, secrets: secrets) }
                 )
             )
         }

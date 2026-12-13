@@ -200,6 +200,8 @@ struct StudioLiveMenuBar: View {
     let selectedItemID: String?
     var alerts: [StudioAlert] = []
     var openAlert: (StudioAlert) -> Void = { _ in }
+    var troubles: [SourceTrouble] = []
+    var openTrouble: (SourceTrouble) -> Void = { _ in }
     let open: (String) -> Void
 
     var body: some View {
@@ -240,6 +242,7 @@ struct StudioLiveMenuBar: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer()
+            StudioProblemLine(troubles: troubles, open: openTrouble)
             StudioAlertLine(alerts: alerts, open: openAlert)
         }
         .padding(.horizontal, 16)
