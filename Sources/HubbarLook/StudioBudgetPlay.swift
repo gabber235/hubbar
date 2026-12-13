@@ -16,7 +16,7 @@ func playStudioBudget(to folder: URL) async throws -> [String] {
     let spare = Sample.outlooks["claude-spare"]!
     let outlooks = [
         "claude/2": PoolOutlook(pool: "claude/2", runOutChance: spare.runOutChance, runsOutAt: spare.runsOutAt, spareAtReset: spare.spareAtReset),
-        "claude/3": PoolOutlook(pool: "claude/3", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 130.5]),
+        "claude/3": PoolOutlook(pool: "claude/3", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 130.5], served: 12),
     ]
     var layout = Sample.live.layout
     layout.canvas.positions = studioSpots

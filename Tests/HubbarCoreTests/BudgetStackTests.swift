@@ -141,8 +141,8 @@ struct BudgetForecastTests {
         return BudgetForecast(outlooks: outlooks, credits: credits, names: names, now: now, calendar: calendar)
     }
 
-    private func outlook(_ pool: String, out: Date? = nil, spare: [AccountID: Double] = [:]) -> PoolOutlook {
-        PoolOutlook(pool: pool, runOutChance: out == nil ? 0 : 0.9, runsOutAt: out, spareAtReset: spare)
+    private func outlook(_ pool: String, out: Date? = nil, spare: [AccountID: Double] = [:], served: Double = 0) -> PoolOutlook {
+        PoolOutlook(pool: pool, runOutChance: out == nil ? 0 : 0.9, runsOutAt: out, spareAtReset: spare, served: served)
     }
 
     private let inOrder = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"])])
@@ -170,7 +170,7 @@ struct BudgetForecastTests {
         let wednesday = date("2026-11-18T09:00:00Z")
         let creditsLeft = [Pool.creditsAccount("or"): 70.0]
         let result = forecast(
-            ["claude": outlook("claude", out: tuesday), "claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", spare: creditsLeft)],
+            ["claude": outlook("claude", out: tuesday), "claude/2": outlook("claude/2", out: wednesday), "claude/3": outlook("claude/3", spare: creditsLeft, served: 12)],
             credits: ["or": 40]
         )
         #expect(result.sentence(for: budget) == "Main and Spare cover you until Wednesday. After that about $12 of OpenRouter credits.")

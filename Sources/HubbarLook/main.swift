@@ -231,7 +231,7 @@ MainActor.assumeIsolated {
             stepped.pools = Pool.resolve(budgets: steppedBudgets, accounts: Sample.accounts)
             stepped.outlooks["claude"] = PoolOutlook(pool: "claude", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(86_400), spareAtReset: [AccountID(rawValue: "b"): 0])
             stepped.outlooks["claude/2"] = PoolOutlook(pool: "claude/2", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(2 * 86_400), spareAtReset: [AccountID(rawValue: "a"): 0])
-            stepped.outlooks["claude/3"] = PoolOutlook(pool: "claude/3", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 60])
+            stepped.outlooks["claude/3"] = PoolOutlook(pool: "claude/3", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 60], served: 57)
             stepped.layout.menu = [Block(kind: .pools)]
             try still(MenuView(content: stepped), appearance: appearance, to: folder.appending(path: "menu-budget-steps.png"))
 

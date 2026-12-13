@@ -14,7 +14,7 @@ public struct Outlook: Sendable {
     public var settings: [String: Config.AccountSettings]
     /// Remaining dollars per credits source, for budgets that end in credits.
     public var credits: [String: Double] = [:]
-    /// Dollars each credits source reports spent since the start of today.
+    /// Dollars each credits source reports spent today, by the day the provider keeps (often UTC).
     public var creditsSpentToday: [String: Double] = [:]
     public var calendar: Calendar
     /// How many futures to simulate; more gives smoother medians at a linear cost.

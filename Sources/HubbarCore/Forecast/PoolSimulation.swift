@@ -35,14 +35,18 @@ public struct PoolOutlook: Hashable, Sendable {
     public var days: [DayOutlook]
     /// Share of the pool used since the start of today.
     public var usedToday: Double
+    /// The median dollars this pool serves of its own chain's demand until the horizon. Where
+    /// several budgets share a credits balance, this is only this budget's draw on it.
+    public var served: Double
 
-    public init(pool: String, runOutChance: Double, runsOutAt: Date?, spareAtReset: [AccountID: Double], days: [DayOutlook] = [], usedToday: Double = 0) {
+    public init(pool: String, runOutChance: Double, runsOutAt: Date?, spareAtReset: [AccountID: Double], days: [DayOutlook] = [], usedToday: Double = 0, served: Double = 0) {
         self.pool = pool
         self.runOutChance = runOutChance
         self.runsOutAt = runsOutAt
         self.spareAtReset = spareAtReset
         self.days = days
         self.usedToday = usedToday
+        self.served = served
     }
 
     /// The members' unused room at their resets, as a share of the whole pool.
@@ -68,6 +72,7 @@ public struct DayOutlook: Hashable, Sendable {
 /// cannot serve goes on to its overflow. Inside a pool, demand takes the account that resets
 /// soonest first, which wastes the least room; the hub's own order is not known.
 public enum PoolSimulation {
+    /// A budget's pools in the order demand reaches them, each with its members.
     public typealias Chain = [(pool: String, accounts: [AccountBudget])]
 
     public static func run(chain: Chain, demand: DemandPaths, calendar: Calendar = .current) -> [PoolOutlook] {
@@ -76,15 +81,18 @@ public enum PoolSimulation {
 
     /// Plays several chains side by side, hour by hour, each with its own demand. Members with one
     /// id are one room: a credits balance that more than one budget ends in pays for all of them
-    /// once, not once each. The outlooks come back per chain, in order.
+    /// once, not once each. Every chain's demand starts at the same hour and has as many paths,
+    /// though a chain may stop earlier. The outlooks come back per chain, in order.
     public static func run(together plays: [(chain: Chain, demand: DemandPaths)], calendar: Calendar = .current) -> [[PoolOutlook]] {
+        let pathCount = plays.first?.demand.paths.count ?? 0
+        let start = plays.lazy.compactMap(\.demand.slots.first).first
+        precondition(plays.allSatisfy { $0.demand.paths.count == pathCount && ($0.demand.slots.isEmpty || $0.demand.slots.first == start) },
+                     "chains played together start at one hour with as many paths")
         var key: [AccountID: Int] = [:]
         for member in plays.flatMap({ $0.chain.flatMap(\.accounts) }) where key[member.id] == nil {
             key[member.id] = key.count
         }
-        let timeline = Set(plays.flatMap(\.demand.slots)).sorted()
-        let hourOf = plays.map { Dictionary(uniqueKeysWithValues: $0.demand.slots.enumerated().map { ($1, $0) }) }
-        let pathCount = plays.map(\.demand.paths.count).min() ?? 0
+        let hours = plays.map(\.demand.slots.count).max() ?? 0
         var runOuts = plays.map { Array(repeating: [Date](), count: $0.chain.count) }
         var spares = plays.map { _ in [AccountID: [Double]]() }
         // Which day each hour falls on, and per pool and day the dollars each path served.
@@ -97,6 +105,7 @@ public enum PoolSimulation {
             }
         }
         var served = plays.indices.map { c in Array(repeating: Array(repeating: [Double](), count: dayStarts[c].count), count: plays[c].chain.count) }
+        var servedInAll = plays.map { Array(repeating: [Double](), count: $0.chain.count) }
 
         for path in 0..<pathCount {
             var servedToday = plays.indices.map { c in Array(repeating: Array(repeating: 0.0, count: dayStarts[c].count), count: plays[c].chain.count) }
@@ -115,10 +124,12 @@ public enum PoolSimulation {
                     }
                 }
             }
+            for c in plays.indices where plays[c].demand.slots.isEmpty { finish(c) }
 
-            for slot in timeline {
-                let playing = plays.indices.filter { hourOf[$0][slot] != nil }
+            for hour in 0..<hours {
+                let playing = plays.indices.filter { hour < plays[$0].demand.slots.count }
                 for c in playing {
+                    let slot = plays[c].demand.slots[hour]
                     for p in pools[c].indices {
                         for a in pools[c][p].indices where slot >= pools[c][p][a].resetsAt {
                             let k = key[pools[c][p][a].id]!
@@ -135,7 +146,6 @@ public enum PoolSimulation {
                     }
                 }
                 for c in playing {
-                    let hour = hourOf[c][slot]!
                     var left = plays[c].demand.paths[path][hour]
                     for p in pools[c].indices {
                         for a in pools[c][p].indices.sorted(by: { pools[c][p][$0].resetsAt < pools[c][p][$1].resetsAt }) where left > 0 {
@@ -151,15 +161,15 @@ public enum PoolSimulation {
                 for c in playing {
                     for p in pools[c].indices where !ranOut[c][p] && !pools[c][p].isEmpty && pools[c][p].allSatisfy({ room[key[$0.id]!] <= 0 }) {
                         ranOut[c][p] = true
-                        runOuts[c][p].append(slot)
+                        runOuts[c][p].append(plays[c].demand.slots[hour])
                     }
-                    if slot == plays[c].demand.slots.last { finish(c) }
+                    if hour == plays[c].demand.slots.count - 1 { finish(c) }
                 }
             }
             for c in plays.indices {
-                if plays[c].demand.slots.isEmpty { finish(c) }
                 for p in plays[c].chain.indices {
                     for d in dayStarts[c].indices { served[c][p][d].append(servedToday[c][p][d]) }
+                    servedInAll[c][p].append(servedToday[c][p].reduce(0, +))
                 }
             }
         }
@@ -177,7 +187,8 @@ public enum PoolSimulation {
                     spareAtReset: Dictionary(uniqueKeysWithValues: chain[p].accounts.map { ($0.id, median(spares[c][$0.id] ?? [])) }),
                     days: dayStarts[c].indices.map { d in
                         DayOutlook(start: dayStarts[c][d], usualPercent: perPercent > 0 ? median(served[c][p][d]) / perPercent : 0)
-                    }
+                    },
+                    served: median(servedInAll[c][p])
                 )
             }
         }

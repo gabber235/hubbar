@@ -197,7 +197,8 @@ struct BudgetCreditsOutlookTests {
 
     /// One balance that two budgets end in pays for both once. Each alone would leave 20 of the
     /// 100, but together 18 Nov costs 80 and the first payment on 19 Nov empties the last 20, so
-    /// both say the credits run out then and neither has any to spare.
+    /// both say the credits run out then and neither has any to spare. A balance of 200 lasts for
+    /// both, and each budget's step still costs only its own 80, not the 160 they take together.
     @Test func creditsTwoBudgetsShareCountOnce() throws {
         let result = try outlook(balance: 100, sharing: ["c"])
         let credits = Pool.creditsAccount("openrouter")
@@ -205,6 +206,13 @@ struct BudgetCreditsOutlookTests {
             let outlook = try #require(result[step])
             #expect(outlook.runsOutAt == date("2026-11-19T10:00:00Z"))
             #expect(outlook.spareAtReset[credits] == 0)
+        }
+
+        let budgets = ["main", "c"].map { Config.Budget(id: $0, name: $0, steps: [.accounts([$0 == "main" ? "a" : $0]), .credits("openrouter")]) }
+        let forecast = BudgetForecast(outlooks: try outlook(balance: 200, sharing: ["c"]), credits: ["openrouter": 200], names: [:], now: now, calendar: utc)
+        for budget in budgets {
+            let cost = try #require(forecast.cost(ofStep: 1, in: budget))
+            #expect(abs(cost - 80) < 0.5)
         }
     }
 
