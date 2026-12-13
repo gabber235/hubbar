@@ -198,6 +198,8 @@ struct StudioLiveMenuBar: View {
     let items: [MenuBarEntry]
     let content: MenuContent
     let selectedItemID: String?
+    var alerts: [StudioAlert] = []
+    var openAlert: (StudioAlert) -> Void = { _ in }
     let open: (String) -> Void
 
     var body: some View {
@@ -238,6 +240,7 @@ struct StudioLiveMenuBar: View {
                     .foregroundStyle(.tertiary)
             }
             Spacer()
+            StudioAlertLine(alerts: alerts, open: openAlert)
         }
         .padding(.horizontal, 16)
         .frame(height: InfiniteCanvasStudio.liveBarHeight)

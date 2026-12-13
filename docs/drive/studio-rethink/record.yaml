@@ -100,6 +100,7 @@ slices:
     note: a studio with no source and no budget shows three starting points (AI subscriptions, Machines, Pay as you go credits) instead of the canvas; Set up makes the sources, a budget where it has one, and a menu bar item wired to them, then opens the first source so its address or key can be filled in. A layout nobody changed gives its first item to the starting point; a changed one gets a new item. The Claude budget starts with no accounts, since the hub's accounts are only known once it connects; a wire from the hub adds them
   - id: alerts
     tests: [budget runs out before reset notifies once, machine threshold notifies]
-    status: todo
+    status: done
+    note: alerts are settings on each box, as picked. Every budget has an Alerts tab with one rule, on by default, to tell when it may run out before the reset (how likely is 20, 50 or 80 percent); a budget that hands over to another leaves the alert to that one. A machine's editor takes CPU and memory bars, off by default, told once the machine stays above for 10 minutes. An alert is told once with a macOS notification and again only after it clears a little under its bar; the told ids are kept across launches. The live bar names what is on alert and goes to it, and the budget card carries an alert badge. Disk alerts wait for disk numbers
 
-next: build alerts
+next: build disk, then errors
