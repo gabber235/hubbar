@@ -7,28 +7,55 @@ extension InfiniteCanvasStudio {
     func toggleAddMenu() {
         withAnimation(.snappy(duration: 0.2)) {
             commandsOpen = false
-            addMenuOpen.toggle()
+            addMenuPlace = addMenuPlace == nil ? .toolbar : nil
         }
+    }
+
+    /// A right click on empty canvas: the Add menu opens at the pointer, for that spot.
+    func openAddMenu(at click: CGPoint) {
+        withAnimation(.snappy(duration: 0.2)) {
+            commandsOpen = false
+            addMenuPlace = .spot(StudioAddSpot(click: click, viewport: viewport))
+        }
+    }
+
+    func closeAddMenu() {
+        addMenuPlace = nil
+    }
+
+    /// The one Add menu, for the clicked spot when a right click opened it.
+    func addMenuPanel(for spot: StudioAddSpot?) -> some View {
+        StudioAddMenu(
+            add: { add($0, at: spot?.world) },
+            addSource: { choice in
+                closeAddMenu()
+                addSource(choice.kind, at: spot?.world)
+            },
+            close: closeAddMenu
+        )
+        .transition(.opacity)
     }
 
     func toggleCommands() {
         withAnimation(.snappy(duration: 0.2)) {
-            addMenuOpen = false
+            closeAddMenu()
             commandsOpen.toggle()
         }
     }
 
     /// Makes one thing of `kind` and selects it. A block opens the block library instead, since
-    /// a block needs a place to go.
-    func add(_ kind: StudioAddKind) {
-        addMenuOpen = false
+    /// a block needs a place to go. With a `spot` (a right click on the canvas) a box gets its top
+    /// left there and an area or note its middle; without one each goes where it always does.
+    func add(_ kind: StudioAddKind, at spot: CanvasPoint? = nil) {
+        closeAddMenu()
         switch kind {
         case .source:
-            addSource(.cliProxy)
+            addSource(.cliProxy, at: spot)
         case .budget:
             let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
             let newBudget = Config.Budget(id: id, name: "New budget", steps: [.accounts([])])
             editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
+            if editor.notice == nil { place("pool:\(id)", at: spot) }
             selection = .pool(id)
         case .menuBarItem:
             let id = layout.addMenuBarItem(
@@ -36,6 +63,7 @@ extension InfiniteCanvasStudio {
                 menuBar: [Block(kind: .name, width: .compact), Block(kind: .outlook, width: .regular)],
                 blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]
             )
+            place("item:\(id)", at: spot)
             selection = .menuItem(id)
         case .hoverPanel:
             let id = layout.addHoverPanel(
@@ -43,19 +71,26 @@ extension InfiniteCanvasStudio {
                 trigger: .pool,
                 blocks: [Block(kind: .name, width: .wide), Block(kind: .today, width: .wide)]
             )
+            place("hover:\(id)", at: spot)
             selection = .hoverPanel(id)
         case .block:
             closePalette()
             withAnimation(.snappy(duration: 0.2)) { paletteOpen = true }
         case .area:
             var id = ""
-            editCanvas { id = $0.addArea(centeredOn: visibleCenter) }
+            editCanvas { id = $0.addArea(centeredOn: spot ?? visibleCenter) }
             selection = .area(id)
         case .note:
             var id = ""
-            editCanvas { id = $0.addNote(centeredOn: visibleCenter) }
+            editCanvas { id = $0.addNote(centeredOn: spot ?? visibleCenter) }
             selection = .note(id)
         }
+    }
+
+    /// Puts a new box's top left at `spot`, when there is one.
+    func place(_ nodeID: String, at spot: CanvasPoint?) {
+        guard let spot else { return }
+        layout.canvas.positions[nodeID] = spot
     }
 
     func arrange(preview: MenuContent, wires: [StudioLink]) {

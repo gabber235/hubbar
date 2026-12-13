@@ -157,7 +157,7 @@ struct StudioAddAndFindTests {
         let preview = content.with(layout)
         let size = CGSize(width: 1100, height: 760)
         for open in [(true, false), (false, true)] {
-            let drawn = render(InfiniteCanvasStudio(layout: .constant(layout), content: preview, selection: .menuItem(layout.items[0].id), addMenuOpen: open.0, commandsOpen: open.1), size: size)
+            let drawn = render(InfiniteCanvasStudio(layout: .constant(layout), content: preview, selection: .menuItem(layout.items[0].id), addMenuPlace: open.0 ? .toolbar : nil, commandsOpen: open.1), size: size)
             #expect(drawn.width > 0 && drawn.height > 0)
         }
         let sources = render(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, choosingSource: true), size: size)

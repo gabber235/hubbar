@@ -36,8 +36,8 @@ public struct InfiniteCanvasStudio: View {
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
     /// Whether the Add block panel is open over the canvas.
     @State var paletteOpen = false
-    /// Whether the Add menu or the Find or do anything palette is open.
-    @State var addMenuOpen = false
+    /// Where the Add menu is open, if it is, and whether the Find or do anything palette is.
+    @State var addMenuPlace: StudioAddMenuPlace?
     @State var commandsOpen = false
     /// Whether the person chose to start empty instead of from a starting point.
     @State var startDismissed = false
@@ -65,7 +65,7 @@ public struct InfiniteCanvasStudio: View {
         activeTarget: SurfaceTarget? = nil,
         paletteOpen: Bool = false,
         paletteInsert: StudioBlockDrag.DropTarget? = nil,
-        addMenuOpen: Bool = false,
+        addMenuPlace: StudioAddMenuPlace? = nil,
         commandsOpen: Bool = false,
         thisMac: String = Host.current().localizedName ?? "This Mac"
     ) {
@@ -77,7 +77,7 @@ public struct InfiniteCanvasStudio: View {
         _activeTarget = State(initialValue: activeTarget)
         _paletteOpen = State(initialValue: paletteOpen)
         _paletteInsert = State(initialValue: paletteInsert)
-        _addMenuOpen = State(initialValue: addMenuOpen)
+        _addMenuPlace = State(initialValue: addMenuPlace)
         _commandsOpen = State(initialValue: commandsOpen)
         self.thisMac = thisMac
     }
@@ -128,16 +128,8 @@ public struct InfiniteCanvasStudio: View {
                     if paletteOpen, paletteAnchor == nil {
                         palette(dragCallbacks: dragCallbacks)
                     }
-                    if addMenuOpen {
-                        StudioAddMenu(
-                            add: { add($0) },
-                            addSource: { choice in
-                                addMenuOpen = false
-                                addSource(choice.kind)
-                            },
-                            close: { addMenuOpen = false }
-                        )
-                        .transition(.opacity)
+                    if addMenuPlace == .toolbar {
+                        addMenuPanel(for: nil)
                     }
                     if let drag = blockDrag, !drag.isNew {
                         removeZoneView(hot: drag.dropTarget == nil && removeZone.contains(drag.location))
@@ -148,6 +140,12 @@ public struct InfiniteCanvasStudio: View {
                     }
                 }
                 .padding(.bottom, 18)
+            }
+            .overlay(alignment: .topLeading) {
+                if case let .spot(spot) = addMenuPlace {
+                    let origin = spot.menuOrigin(in: viewportSize)
+                    addMenuPanel(for: spot).offset(x: origin.x, y: origin.y)
+                }
             }
             .overlay(alignment: .top) {
                 if commandsOpen {
@@ -224,7 +222,7 @@ public struct InfiniteCanvasStudio: View {
         editor.notice = nil
         selection = nil
         closePalette()
-        addMenuOpen = false
+        closeAddMenu()
         commandsOpen = false
     }
 
@@ -284,6 +282,7 @@ public struct InfiniteCanvasStudio: View {
                         if paletteAnchor != nil { closePalette() }
                     }
                     .gesture(panGesture)
+                    .overlay { CanvasMenuClick(open: openAddMenu(at:)) }
 
                 // World-space canvas layer (wires underneath all live cards)
                 ZStack(alignment: .topLeading) {
@@ -556,7 +555,7 @@ public struct InfiniteCanvasStudio: View {
                 Label("Add", systemImage: "plus").contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(addMenuOpen ? Color.accentColor : Color.primary)
+            .foregroundStyle(addMenuPlace != nil ? Color.accentColor : Color.primary)
             .help("Add a source, budget, menu, hover panel, block, area or note (Command N)")
 
             Button { toggleCommands() } label: {
@@ -795,7 +794,8 @@ public struct InfiniteCanvasStudio: View {
             + shownLayout.hoverPanels.map { "hover:\($0.id)" }
     }
 
-    func addSource(_ kind: SourceConfig.Kind) {
+    /// Makes a source of `kind` and selects it, with its card at `spot` when one was clicked.
+    func addSource(_ kind: SourceConfig.Kind, at spot: CanvasPoint? = nil) {
         let id = "\(kind.rawValue)-\(UUID().uuidString.prefix(5).lowercased())"
         let source: SourceConfig = switch kind {
         case .cliProxy: .cliProxy(id: id, url: URL(string: "https://cliproxy.example.net")!)
@@ -804,7 +804,8 @@ public struct InfiniteCanvasStudio: View {
         case .cloudCredits: SourceConfig(id: id, kind: .cloudCredits, name: "OpenRouter", options: ["provider": "openrouter"])
         default: SourceConfig(id: id, kind: kind)
         }
-        _ = actions.upsertSource?(source, [:])
+        let problem = actions.upsertSource?(source, [:])
+        if problem == nil { place("source:\(id)", at: spot) }
         selection = .source(id)
     }
 
