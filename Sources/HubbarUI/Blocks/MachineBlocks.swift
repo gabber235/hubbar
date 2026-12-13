@@ -189,6 +189,7 @@ enum MachineNetworkBlock {
             title: "\(machine.name) Network",
             value: "↓ \(down)",
             unit: nil,
+            // The menu bar has no caption, so up rides after down there.
             barUnit: " ↑ \(up)",
             caption: "↑ \(up)",
             tone: .plain,

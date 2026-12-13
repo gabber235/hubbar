@@ -6,11 +6,11 @@ use hubbar_node::{
 use std::env;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 32;
@@ -187,6 +187,7 @@ fn collect_snapshot(
 /// since the one before.
 struct NetworkMeter {
     networks: Networks,
+    started: Instant,
     last: Option<NetworkReading>,
 }
 
@@ -194,6 +195,7 @@ impl NetworkMeter {
     fn new() -> Self {
         let mut meter = NetworkMeter {
             networks: Networks::new_with_refreshed_list(),
+            started: Instant::now(),
             last: None,
         };
         meter.last = Some(meter.read());
@@ -202,13 +204,21 @@ impl NetworkMeter {
 
     fn read(&self) -> NetworkReading {
         NetworkReading {
-            at: now_unix(),
+            at: self.started.elapsed().as_secs_f64(),
             totals: self
                 .networks
                 .list()
                 .iter()
                 .filter(|(name, data)| {
-                    is_real_interface(name, !data.mac_address().is_unspecified())
+                    is_real_interface(
+                        env::consts::OS,
+                        name,
+                        !data.mac_address().is_unspecified(),
+                        Path::new("/sys/class/net")
+                            .join(name)
+                            .join("device")
+                            .exists(),
+                    )
                 })
                 .map(|(name, data)| {
                     (

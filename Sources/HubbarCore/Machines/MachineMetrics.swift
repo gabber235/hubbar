@@ -81,8 +81,7 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
     public var t3Threads: [ThreadResourceUsage]
     /// The disks a person fills, the start disk first; empty from an agent older than disks.
     public var disks: [DiskUsage]
-    /// How fast the machine sends and receives; nil from an agent older than network, and before
-    /// the agent has two readings.
+    /// How fast the machine sends and receives; nil from an agent older than network.
     public var network: NetworkRate?
 
     /// The disk closest to full, which says how much room the machine has left.
@@ -220,7 +219,7 @@ public struct NetworkRate: Codable, Hashable, Sendable {
         self.sentBytesPerSecond = sentBytesPerSecond
     }
 
-    /// A rate as a person reads it, in steps of a thousand: "0 B/s", "840 KB/s", "12.4 MB/s".
+    /// A rate as a person reads it, in steps of a thousand: "0 B/s", "840 KB/s", "9.9 MB/s", "12 MB/s".
     public static func format(_ bytesPerSecond: Double) -> String {
         let units = ["B/s", "KB/s", "MB/s", "GB/s"]
         var value = max(bytesPerSecond, 0)
