@@ -39,6 +39,10 @@ public struct InfiniteCanvasStudio: View {
     /// Whether the Add menu or the Find or do anything palette is open.
     @State var addMenuOpen = false
     @State var commandsOpen = false
+    /// Whether the person chose to start empty instead of from a starting point.
+    @State var startDismissed = false
+    /// This Mac's name, for the Machines starting point.
+    let thisMac: String
     /// The spot a column's plus line opened the panel for, and where in the root space it sits.
     @State private var paletteInsert: StudioBlockDrag.DropTarget?
     @State private var paletteAnchor: CGPoint?
@@ -62,7 +66,8 @@ public struct InfiniteCanvasStudio: View {
         paletteOpen: Bool = false,
         paletteInsert: StudioBlockDrag.DropTarget? = nil,
         addMenuOpen: Bool = false,
-        commandsOpen: Bool = false
+        commandsOpen: Bool = false,
+        thisMac: String = Host.current().localizedName ?? "This Mac"
     ) {
         _layout = layout
         self.content = content
@@ -74,6 +79,7 @@ public struct InfiniteCanvasStudio: View {
         _paletteInsert = State(initialValue: paletteInsert)
         _addMenuOpen = State(initialValue: addMenuOpen)
         _commandsOpen = State(initialValue: commandsOpen)
+        self.thisMac = thisMac
     }
 
     /// The height of the live menu bar strip across the top, above the canvas.
@@ -86,11 +92,20 @@ public struct InfiniteCanvasStudio: View {
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
         VStack(spacing: 0) {
-            StudioLiveMenuBar(items: shownLayout.items, content: preview, selectedItemID: selectedItemID) { id in
+            StudioLiveMenuBar(items: isEmptyStudio ? [] : shownLayout.items, content: preview, selectedItemID: selectedItemID) { id in
                 goTo(.menuItem(id), preview: preview)
             }
             ZStack(alignment: .bottom) {
-                canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
+                if showsStart {
+                    DotGridBackground(offset: viewport.pan, scale: viewport.zoom)
+                    StudioStartView(thisMac: thisMac, setUp: { start($0) }, startEmpty: {
+                        withAnimation(.snappy(duration: 0.2)) { startDismissed = true }
+                    })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                } else {
+                    canvasStage(shownLayout: shownLayout, preview: preview, wires: wires, dragCallbacks: dragCallbacks)
+                }
                 VStack(spacing: 10) {
                     if let notice = editor.notice {
                         Label(notice, systemImage: "exclamationmark.circle")
@@ -119,8 +134,10 @@ public struct InfiniteCanvasStudio: View {
                     if let drag = blockDrag, !drag.isNew {
                         removeZoneView(hot: drag.dropTarget == nil && removeZone.contains(drag.location))
                     }
-                    viewsStrip(shownLayout: shownLayout, preview: preview)
-                    floatingToolbar(preview: preview, wires: wires)
+                    if !showsStart {
+                        viewsStrip(shownLayout: shownLayout, preview: preview)
+                        floatingToolbar(preview: preview, wires: wires)
+                    }
                 }
                 .padding(.bottom, 18)
             }

@@ -331,6 +331,10 @@ MainActor.assumeIsolated {
             // The one Add menu, and Find or do anything with nothing typed yet.
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, addMenuOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-add-menu.png"))
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, commandsOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-find.png"))
+            // First run: an empty studio with its starting points.
+            var emptyContent = live
+            emptyContent.sources = []
+            try still(InfiniteCanvasStudio(layout: .constant(.standard), content: emptyContent, actions: previewActions, thisMac: "Mac Studio").frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-first-run.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

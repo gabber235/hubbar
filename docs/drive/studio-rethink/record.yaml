@@ -96,9 +96,10 @@ slices:
     note: the toolbar's Add button and Command N open one Add menu with a line on each kind; Find and Command K open Find or do anything, which goes to any box or saved view and runs adds and studio actions; the live menu bar strip across the top opens an item on the canvas; the block library has a search field. Right click on the canvas is not in yet
   - id: first-run
     tests: [empty studio shows starting points, each starting point builds its boxes]
-    status: todo
+    status: done
+    note: a studio with no source and no budget shows three starting points (AI subscriptions, Machines, Pay as you go credits) instead of the canvas; Set up makes the sources, a budget where it has one, and a menu bar item wired to them, then opens the first source so its address or key can be filled in. A layout nobody changed gives its first item to the starting point; a changed one gets a new item. The Claude budget starts with no accounts, since the hub's accounts are only known once it connects; a wire from the hub adds them
   - id: alerts
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: build first run
+next: build alerts
