@@ -206,6 +206,12 @@ struct StudioLiveMenuBar: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
             HStack(spacing: 2) {
+                if items.isEmpty {
+                    Text("Nothing here yet")
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                }
                 ForEach(items) { item in
                     Button {
                         open(item.id)
@@ -226,9 +232,11 @@ struct StudioLiveMenuBar: View {
             .padding(3)
             .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .environment(\.colorScheme, .dark)
-            Text("Click an item to edit it")
-                .font(.callout)
-                .foregroundStyle(.tertiary)
+            if !items.isEmpty {
+                Text("Click an item to edit it")
+                    .font(.callout)
+                    .foregroundStyle(.tertiary)
+            }
             Spacer()
         }
         .padding(.horizontal, 16)

@@ -25,15 +25,20 @@ final class StudioStage {
     var budgetSaves = 0
     /// Outlooks added to the sample's, for pools a script's budgets play out as.
     let outlooks: [String: PoolOutlook]
+    /// The sources, when a script starts from its own instead of the sample's; the studio adds to
+    /// them.
+    var sources: [SourceConfig]?
 
-    init(layout: HubbarCore.Layout, budgets: [Config.Budget], outlooks: [String: PoolOutlook] = [:]) {
+    init(layout: HubbarCore.Layout, budgets: [Config.Budget], outlooks: [String: PoolOutlook] = [:], sources: [SourceConfig]? = nil) {
         self.layout = layout
         self.budgets = budgets
         self.outlooks = outlooks
+        self.sources = sources
     }
 
     var content: MenuContent {
         var content = Sample.live
+        if let sources { content.sources = sources }
         content.layout = layout
         content.pools = Pool.resolve(budgets: budgets, accounts: content.accounts)
         content.outlooks.merge(outlooks) { _, added in added }
@@ -49,11 +54,18 @@ private struct StudioStageView: View {
             layout: $stage.layout,
             content: stage.content,
             configuredBudgets: stage.budgets,
-            actions: StudioActions(replaceBudgets: { budgets in
-                stage.budgets = budgets
-                stage.budgetSaves += 1
-                return nil
-            })
+            actions: StudioActions(
+                upsertSource: { source, _ in
+                    stage.sources?.append(source)
+                    return nil
+                },
+                replaceBudgets: { budgets in
+                    stage.budgets = budgets
+                    stage.budgetSaves += 1
+                    return nil
+                }
+            ),
+            thisMac: "Mac Studio"
         )
     }
 }
@@ -333,7 +345,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }
