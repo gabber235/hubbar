@@ -68,78 +68,118 @@ public struct DayOutlook: Hashable, Sendable {
 /// cannot serve goes on to its overflow. Inside a pool, demand takes the account that resets
 /// soonest first, which wastes the least room; the hub's own order is not known.
 public enum PoolSimulation {
-    public static func run(chain: [(pool: String, accounts: [AccountBudget])], demand: DemandPaths, calendar: Calendar = .current) -> [PoolOutlook] {
-        let paths = demand.paths
-        var runOuts: [[Date]] = Array(repeating: [], count: chain.count)
-        var spares: [AccountID: [Double]] = [:]
+    public typealias Chain = [(pool: String, accounts: [AccountBudget])]
+
+    public static func run(chain: Chain, demand: DemandPaths, calendar: Calendar = .current) -> [PoolOutlook] {
+        run(together: [(chain, demand)], calendar: calendar)[0]
+    }
+
+    /// Plays several chains side by side, hour by hour, each with its own demand. Members with one
+    /// id are one room: a credits balance that more than one budget ends in pays for all of them
+    /// once, not once each. The outlooks come back per chain, in order.
+    public static func run(together plays: [(chain: Chain, demand: DemandPaths)], calendar: Calendar = .current) -> [[PoolOutlook]] {
+        var key: [AccountID: Int] = [:]
+        for member in plays.flatMap({ $0.chain.flatMap(\.accounts) }) where key[member.id] == nil {
+            key[member.id] = key.count
+        }
+        let timeline = Set(plays.flatMap(\.demand.slots)).sorted()
+        let hourOf = plays.map { Dictionary(uniqueKeysWithValues: $0.demand.slots.enumerated().map { ($1, $0) }) }
+        let pathCount = plays.map(\.demand.paths.count).min() ?? 0
+        var runOuts = plays.map { Array(repeating: [Date](), count: $0.chain.count) }
+        var spares = plays.map { _ in [AccountID: [Double]]() }
         // Which day each hour falls on, and per pool and day the dollars each path served.
-        var dayStarts: [Date] = []
-        let dayOfSlot = demand.slots.map { slot in
-            let day = calendar.startOfDay(for: slot)
-            if dayStarts.last != day { dayStarts.append(day) }
-            return dayStarts.count - 1
+        var dayStarts = plays.map { _ in [Date]() }
+        let dayOfSlot = plays.indices.map { c in
+            plays[c].demand.slots.map { slot in
+                let day = calendar.startOfDay(for: slot)
+                if dayStarts[c].last != day { dayStarts[c].append(day) }
+                return dayStarts[c].count - 1
+            }
         }
-        var served = Array(repeating: Array(repeating: [Double](), count: dayStarts.count), count: chain.count)
+        var served = plays.indices.map { c in Array(repeating: Array(repeating: [Double](), count: dayStarts[c].count), count: plays[c].chain.count) }
 
-        for path in paths {
-            var servedToday = Array(repeating: Array(repeating: 0.0, count: dayStarts.count), count: chain.count)
-            var pools = chain.map { $0.accounts }
-            var resetPassed = pools.map { $0.map { _ in false } }
-            var room = pools.map { $0.map { ($0.usedPercent < 100 ? 100 - $0.usedPercent : 0) * $0.dollarsPerPercent } }
-            var ranOut = chain.map { _ in false }
+        for path in 0..<pathCount {
+            var servedToday = plays.indices.map { c in Array(repeating: Array(repeating: 0.0, count: dayStarts[c].count), count: plays[c].chain.count) }
+            var pools = plays.map { $0.chain.map(\.accounts) }
+            var resetPassed = pools.map { $0.map { $0.map { _ in false } } }
+            var room = Array(repeating: 0.0, count: key.count)
+            for member in pools.joined().joined() {
+                room[key[member.id]!] = (member.usedPercent < 100 ? 100 - member.usedPercent : 0) * member.dollarsPerPercent
+            }
+            var ranOut = plays.map { $0.chain.map { _ in false } }
+            // Members whose reset lies past a chain's horizon report the room they end it with.
+            func finish(_ c: Int) {
+                for p in pools[c].indices {
+                    for a in pools[c][p].indices where !resetPassed[c][p][a] {
+                        spares[c][pools[c][p][a].id, default: []].append(room[key[pools[c][p][a].id]!] / pools[c][p][a].dollarsPerPercent)
+                    }
+                }
+            }
 
-            for (hour, slot) in demand.slots.enumerated() {
-                for p in pools.indices {
-                    for a in pools[p].indices where slot >= pools[p][a].resetsAt {
-                        if !resetPassed[p][a] {
-                            resetPassed[p][a] = true
-                            spares[pools[p][a].id, default: []].append(room[p][a] / pools[p][a].dollarsPerPercent)
+            for slot in timeline {
+                let playing = plays.indices.filter { hourOf[$0][slot] != nil }
+                for c in playing {
+                    for p in pools[c].indices {
+                        for a in pools[c][p].indices where slot >= pools[c][p][a].resetsAt {
+                            let k = key[pools[c][p][a].id]!
+                            if !resetPassed[c][p][a] {
+                                resetPassed[c][p][a] = true
+                                spares[c][pools[c][p][a].id, default: []].append(room[k] / pools[c][p][a].dollarsPerPercent)
+                            }
+                            room[k] = 100 * pools[c][p][a].dollarsPerPercent
+                            pools[c][p][a].resetsAt += Double(pools[c][p][a].windowSeconds)
                         }
-                        room[p][a] = 100 * pools[p][a].dollarsPerPercent
-                        pools[p][a].resetsAt += Double(pools[p][a].windowSeconds)
-                    }
-                    for a in pools[p].indices {
-                        room[p][a] = max(0, room[p][a] - pools[p][a].unseenPerHour)
+                        for member in pools[c][p] {
+                            room[key[member.id]!] = max(0, room[key[member.id]!] - member.unseenPerHour)
+                        }
                     }
                 }
-                var left = path[hour]
-                for p in pools.indices {
-                    for a in pools[p].indices.sorted(by: { pools[p][$0].resetsAt < pools[p][$1].resetsAt }) where left > 0 {
-                        let take = min(room[p][a], left)
-                        room[p][a] -= take
-                        left -= take
-                        servedToday[p][dayOfSlot[hour]] += take
-                    }
-                    if !ranOut[p], !pools[p].isEmpty, room[p].allSatisfy({ $0 <= 0 }) {
-                        ranOut[p] = true
-                        runOuts[p].append(slot)
+                for c in playing {
+                    let hour = hourOf[c][slot]!
+                    var left = plays[c].demand.paths[path][hour]
+                    for p in pools[c].indices {
+                        for a in pools[c][p].indices.sorted(by: { pools[c][p][$0].resetsAt < pools[c][p][$1].resetsAt }) where left > 0 {
+                            let k = key[pools[c][p][a].id]!
+                            let take = min(room[k], left)
+                            room[k] -= take
+                            left -= take
+                            servedToday[c][p][dayOfSlot[c][hour]] += take
+                        }
                     }
                 }
+                // A pool runs out once every member is empty, whichever chain took the last of a shared room.
+                for c in playing {
+                    for p in pools[c].indices where !ranOut[c][p] && !pools[c][p].isEmpty && pools[c][p].allSatisfy({ room[key[$0.id]!] <= 0 }) {
+                        ranOut[c][p] = true
+                        runOuts[c][p].append(slot)
+                    }
+                    if slot == plays[c].demand.slots.last { finish(c) }
+                }
             }
-            for p in chain.indices {
-                for d in dayStarts.indices { served[p][d].append(servedToday[p][d]) }
-            }
-            // Members whose reset lies past the horizon report the room they end with.
-            for p in pools.indices {
-                for a in pools[p].indices where !resetPassed[p][a] {
-                    spares[pools[p][a].id, default: []].append(room[p][a] / pools[p][a].dollarsPerPercent)
+            for c in plays.indices {
+                if plays[c].demand.slots.isEmpty { finish(c) }
+                for p in plays[c].chain.indices {
+                    for d in dayStarts[c].indices { served[c][p][d].append(servedToday[c][p][d]) }
                 }
             }
         }
 
-        return chain.indices.map { p in
-            let times = runOuts[p].sorted()
-            let chance = paths.isEmpty ? 0 : Double(times.count) / Double(paths.count)
-            return PoolOutlook(
-                pool: chain[p].pool,
-                runOutChance: chance,
-                runsOutAt: chance >= 0.5 ? times[times.count / 2] : nil,
-                spareAtReset: Dictionary(uniqueKeysWithValues: chain[p].accounts.map { ($0.id, median(spares[$0.id] ?? [])) }),
-                days: dayStarts.indices.map { d in
-                    let perPercent = chain[p].accounts.reduce(0) { $0 + $1.dollarsPerPercent }
-                    return DayOutlook(start: dayStarts[d], usualPercent: perPercent > 0 ? median(served[p][d]) / perPercent : 0)
-                }
-            )
+        return plays.indices.map { c in
+            let chain = plays[c].chain
+            return chain.indices.map { p in
+                let times = runOuts[c][p].sorted()
+                let chance = pathCount == 0 ? 0 : Double(times.count) / Double(pathCount)
+                let perPercent = chain[p].accounts.reduce(0) { $0 + $1.dollarsPerPercent }
+                return PoolOutlook(
+                    pool: chain[p].pool,
+                    runOutChance: chance,
+                    runsOutAt: chance >= 0.5 ? times[times.count / 2] : nil,
+                    spareAtReset: Dictionary(uniqueKeysWithValues: chain[p].accounts.map { ($0.id, median(spares[c][$0.id] ?? [])) }),
+                    days: dayStarts[c].indices.map { d in
+                        DayOutlook(start: dayStarts[c][d], usualPercent: perPercent > 0 ? median(served[c][p][d]) / perPercent : 0)
+                    }
+                )
+            }
         }
     }
 
