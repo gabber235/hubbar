@@ -8,7 +8,6 @@
 
 import AppKit
 import HubbarUI
-import ScreenCaptureKit
 import SwiftUI
 
 /// A view to record, and the data it steps through: one step every `beat`.
@@ -50,67 +49,18 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             host.appearance = NSAppearance(named: appearance)
             host.frame = CGRect(origin: .zero, size: size)
 
-            let window = MotionWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = host
-            window.appearance = host.appearance
-            window.isReleasedWhenClosed = false
-            window.hasShadow = false
-            if let screen = NSScreen.main?.visibleFrame {
-                window.setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))
-            }
-            // Behind every other window, so the person's own work stays on top; capturing a single
-            // window records it even when it is covered.
-            window.ignoresMouseEvents = true
-            window.orderBack(nil)
+            let window = FilmWindow(content: host)
             try await Task.sleep(for: .milliseconds(400))
 
-            let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let target = shareable.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
-                throw CocoaError(.fileReadNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Could not find the scene's window to record."])
-            }
-            let filter = SCContentFilter(desktopIndependentWindow: target)
-            let configuration = SCStreamConfiguration()
-            configuration.width = Int(host.frame.width * 2)
-            configuration.height = Int(host.frame.height * 2)
-            configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-            configuration.showsCursor = false
-
-            let file = folder.appending(path: name).appending(path: "\(scene.name).mp4")
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: file)
-            let output = SCRecordingOutputConfiguration()
-            output.outputURL = file
-            output.outputFileType = .mp4
-            output.videoCodecType = .h264
-
-            let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
-            let recording = SCRecordingOutput(configuration: output, delegate: RecordingDelegate.shared)
-            try stream.addRecordingOutput(recording)
-            try await stream.startCapture()
+            let recording = try await FilmRecording(window, to: folder.appending(path: name).appending(path: "\(scene.name).mp4"))
             try await Task.sleep(for: beat)
             for step in scene.steps.dropFirst() {
                 stage.content = step
                 try await Task.sleep(for: beat)
             }
-            try await stream.stopCapture()
+            try await recording.stop()
             window.orderOut(nil)
-            print(file.path(percentEncoded: false))
+            print(recording.file.path(percentEncoded: false))
         }
-    }
-}
-
-/// The scene's window. It sits behind the person's work and ignores their clicks, but SwiftUI asks
-/// it where their pointer is when the view lays out, so a footer button they happen to point at
-/// through the windows above lit up in the video. It reports the pointer far outside itself, so
-/// their pointer never reaches the video, as their clicks already don't. The studio films' window
-/// does the same; a shared film window type would hold this once for both.
-private final class MotionWindow: NSWindow {
-    override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -10_000, y: -10_000) }
-}
-
-private final class RecordingDelegate: NSObject, SCRecordingOutputDelegate, Sendable {
-    static let shared = RecordingDelegate()
-    func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: any Error) {
-        FileHandle.standardError.write(Data("HubbarLook: recording failed: \(error)\n".utf8))
     }
 }

@@ -12,7 +12,6 @@ import AppKit
 import HubbarCore
 import HubbarSample
 import HubbarUI
-import ScreenCaptureKit
 import SwiftUI
 import Synchronization
 
@@ -115,18 +114,10 @@ enum PlayKeys {
 /// The film's window. It never becomes the real key window, so the person's keyboard stays with
 /// their own app, yet it tells SwiftUI it is key so focus, text fields and key handling behave as
 /// they would for someone using the studio. The script's events reach it through the app's queue.
-private final class PlayWindow: NSWindow {
+private final class PlayWindow: FilmWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override var isKeyWindow: Bool { true }
-
-    /// Where the person's own pointer is, always far outside this window. The window ignores their
-    /// clicks, but SwiftUI reads this when the canvas lays out to decide what lies under the
-    /// pointer, so a block they happen to point at through the windows above lit up in the film's
-    /// pictures, and a picture taken after the camera moved could differ from one taken before.
-    /// Like ignoring their clicks, this keeps their pointer out of the film for as long as the
-    /// window sits on their screen; the script's own events never set hover, so nothing relies on it.
-    override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -10_000, y: -10_000) }
 
     /// Keys that reached the end of the responder chain with nothing to handle them. AppKit would
     /// beep for each; the film counts them instead and fails, so it never makes a sound.
@@ -188,7 +179,7 @@ final class StudioRig {
     private let folder: URL
     private let window: PlayWindow
     private let host: NSView
-    private var stream: SCStream?
+    private var recording: FilmRecording?
     private(set) var failures: [String] = []
 
     init(stage: StudioStage, folder: URL) async throws {
@@ -201,22 +192,7 @@ final class StudioRig {
             .frame(width: size.width, height: size.height))
         host.appearance = NSAppearance(named: .darkAqua)
         host.frame = CGRect(origin: .zero, size: size)
-        let window = PlayWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
-        window.appearance = host.appearance
-        window.isReleasedWhenClosed = false
-        window.hasShadow = false
-        // The window sits on the person's screen while it films. Their own pointer must never
-        // reach it: one real click whose release lands elsewhere leaves SwiftUI holding a canvas
-        // pan, and every scripted drag after it pans instead of linking. The script's events come
-        // through the app's own queue, which this does not affect.
-        window.ignoresMouseEvents = true
-        if let screen = NSScreen.main?.visibleFrame {
-            window.setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))
-        }
-        // Behind every other window: the person keeps working on top while it films. Screen
-        // capture of a single window records it even when it is covered.
-        window.orderBack(nil)
+        let window = PlayWindow(content: host)
         self.window = window
         self.host = host
         PlayKeys.window = window
@@ -343,33 +319,16 @@ final class StudioRig {
 
     /// Starts filming the window into `name` in the output folder.
     func record(_ name: String) async throws -> URL {
-        let shareable = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let target = shareable.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
-            throw CocoaError(.fileReadNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Could not find the studio window to record."])
-        }
-        let configuration = SCStreamConfiguration()
-        configuration.width = Int(size.width * 2)
-        configuration.height = Int(size.height * 2)
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-        configuration.showsCursor = false
-        let file = folder.appending(path: name)
-        try? FileManager.default.removeItem(at: file)
-        let output = SCRecordingOutputConfiguration()
-        output.outputURL = file
-        output.outputFileType = .mp4
-        output.videoCodecType = .h264
-        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: configuration, delegate: nil)
-        try stream.addRecordingOutput(SCRecordingOutput(configuration: output, delegate: PlayRecordingDelegate.shared))
-        try await stream.startCapture()
-        self.stream = stream
+        let recording = try await FilmRecording(window, to: folder.appending(path: name))
+        self.recording = recording
         try await Task.sleep(for: .seconds(1))
-        return file
+        return recording.file
     }
 
     /// Stops filming and closes the window.
     func finish() async throws {
         try await Task.sleep(for: .seconds(1))
-        try await stream?.stopCapture()
+        try await recording?.stop()
         check(window.unhandledKeys.isEmpty, "every key pressed reached something that handles it (unhandled: \(window.unhandledKeys.joined(separator: " ")))")
         PlayKeys.window = nil
         window.orderOut(nil)
@@ -465,11 +424,4 @@ private func playStudioWires(to folder: URL) async throws -> [String] {
     try await rig.finish()
     print(file.path(percentEncoded: false))
     return rig.failures
-}
-
-private final class PlayRecordingDelegate: NSObject, SCRecordingOutputDelegate, Sendable {
-    static let shared = PlayRecordingDelegate()
-    func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: any Error) {
-        FileHandle.standardError.write(Data("HubbarLook: recording failed: \(error)\n".utf8))
-    }
 }
