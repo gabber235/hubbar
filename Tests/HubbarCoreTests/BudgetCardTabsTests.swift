@@ -31,14 +31,14 @@ struct BudgetCardTabsTests {
             "claude": PoolOutlook(pool: "claude", runOutChance: 0.8, runsOutAt: now.addingTimeInterval(3_600), spareAtReset: [AccountID(rawValue: "a"): 12]),
             Pool.stepID(budget: "claude", index: 2): PoolOutlook(pool: "claude/3", runOutChance: 0.1, runsOutAt: nil, spareAtReset: [:]),
         ]
-        let rows = content.outlookRows(for: budget, budgets: [budget])
+        let rows = content.outlookRows(for: budget, budgets: [budget], forecast: content.budgetForecast(budgets: [budget]))
         #expect(rows.map(\.index) == [0, 1, 2])
         #expect(rows[0].chance == "80% chance to run out" && rows[0].warn)
         #expect(rows[0].lines.first?.hasPrefix("Runs out ") == true)
         #expect(rows[0].lines.last?.hasSuffix(" 12%") == true)
         #expect(rows[1] == BudgetOutlookRow(index: 1, title: "b", chance: "learning", lines: [], warn: false))
         #expect(rows[2].chance == "10% chance to run out" && !rows[2].warn)
-        #expect(content.outlookRows(for: Config.Budget(id: "x", name: "X", steps: [.accounts([])]), budgets: [])[0].title == "No accounts yet")
+        #expect(content.outlookRows(for: Config.Budget(id: "x", name: "X", steps: [.accounts([])]), budgets: [], forecast: content.budgetForecast(budgets: []))[0].title == "No accounts yet")
     }
 
     @Test func everyTabDraws() {

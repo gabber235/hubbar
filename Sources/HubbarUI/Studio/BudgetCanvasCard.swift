@@ -68,8 +68,8 @@ struct BudgetCanvasCard: View {
             if old == .notes { commitNote() }
         }
         .onChange(of: [budget.name, budget.short ?? "", budget.note ?? ""]) {
-            // Undo or redo changed the names under the drafts: show what is saved now, unless
-            // the person is typing in them.
+            // Undo or redo changed the names or the note under the drafts: show what is saved
+            // now, unless the person is typing in them.
             if editing, focus == nil { startEditing() }
         }
         .onDisappear(perform: finishEditing)
@@ -395,7 +395,7 @@ struct BudgetCanvasCard: View {
 
     private func chip(_ account: String, step: Int) -> some View {
         HStack(spacing: 4) {
-            Text(accountName(account)).font(.caption)
+            Text(content.accountName(account)).font(.caption)
             Button {
                 edit { $0.removingAccount(account, fromStep: step, in: budget.id) }
             } label: {
@@ -403,7 +403,7 @@ struct BudgetCanvasCard: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Take \(accountName(account)) out of this step")
+            .help("Take \(content.accountName(account)) out of this step")
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
@@ -438,9 +438,9 @@ struct BudgetCanvasCard: View {
         )
         return VStack(alignment: .leading, spacing: 2) {
             addSection("Accounts", additions.accounts.map { id in
-                AddRow(id: id, name: accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
+                AddRow(id: id, name: content.accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
             }) { id in { $0.addingAccounts([id], to: budget.id) } }
-            addSection("Credits", additions.credits.map { id in AddRow(id: id, name: sourceName(id), symbol: "creditcard") }) { id in
+            addSection("Credits", additions.credits.map { id in AddRow(id: id, name: content.sourceName(id), symbol: "creditcard") }) { id in
                 { $0.addingCredits(id, to: budget.id) }
             }
             addSection("Another budget", additions.budgets.map { id in
@@ -499,30 +499,22 @@ struct BudgetCanvasCard: View {
 
     private func words(for index: Int, step: Config.Budget.Step) -> StepWords {
         switch step {
-        case let .accounts(ids):
+        case .accounts:
             let pool = content.pools.first { $0.id == Pool.stepID(budget: budget.id, index: index) }
-            let title = ids.isEmpty ? "No accounts yet" : ids.map(accountName).joined(separator: ", ")
+            let title = content.stepTitle(step, budgets: budgets)
             let answer = pool.map { PoolsBlock.answer($0, content, "outlook") }
             let out = pool.flatMap { content.outlooks[$0.id]?.runsOutAt } != nil
             return StepWords(title: title, value: answer, warn: out)
-        case let .credits(source):
+        case .credits:
             let cost = forecast.cost(ofStep: index, in: budget)
-            return StepWords(title: sourceName(source), detail: "pay as you go", value: cost.map { "about \(BudgetForecast.dollars($0))" })
-        case let .budget(other):
-            return StepWords(title: "then \(budgets.budget(other)?.name ?? other)")
+            return StepWords(title: content.stepTitle(step, budgets: budgets), detail: "pay as you go", value: cost.map { "about \(BudgetForecast.dollars($0))" })
+        case .budget:
+            return StepWords(title: content.stepTitle(step, budgets: budgets))
         }
     }
 
     private var forecast: BudgetForecast {
         content.budgetForecast(budgets: budgets)
-    }
-
-    private func accountName(_ id: String) -> String {
-        content.accountName(id)
-    }
-
-    private func sourceName(_ id: String) -> String {
-        content.sources.first { $0.id == id }?.displayName ?? id
     }
 
     // MARK: Editing
@@ -564,6 +556,25 @@ struct BudgetCanvasCard: View {
 }
 
 extension MenuContent {
+    /// The account's short name, or its id when no account has it.
+    func accountName(_ id: String) -> String {
+        accounts.first { $0.id.rawValue == id }?.shortName ?? id
+    }
+
+    /// The source's name, or its id when no source has it.
+    func sourceName(_ id: String) -> String {
+        sources.first { $0.id == id }?.displayName ?? id
+    }
+
+    /// A budget step as its card names it: "Main, Spare", "OpenRouter", "then Codex".
+    func stepTitle(_ step: Config.Budget.Step, budgets: [Config.Budget]) -> String {
+        switch step {
+        case let .accounts(ids): ids.isEmpty ? "No accounts yet" : ids.map(accountName).joined(separator: ", ")
+        case let .credits(source): sourceName(source)
+        case let .budget(other): "then \(budgets.budget(other)?.name ?? other)"
+        }
+    }
+
     /// The words for budgets' forecasts, from this content's outlooks, credits and names.
     func budgetForecast(budgets: [Config.Budget]) -> BudgetForecast {
         var names: [String: String] = [:]

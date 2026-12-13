@@ -129,7 +129,8 @@ private enum BudgetSpots {
     static let note = CGPoint(x: 150, y: 160)
 }
 
-/// The open card's width in world units.
+/// The open card's width in world units, as BudgetCanvasCard.openWidth sets it (internal to
+/// HubbarUI, so the film keeps its own copy).
 private let BudgetCanvasCardWidth: CGFloat = 400
 
 /// The share of pixels in the warning red, as a step that runs out draws it.

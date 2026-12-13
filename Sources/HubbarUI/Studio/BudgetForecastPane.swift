@@ -15,7 +15,7 @@ struct BudgetForecastPane: View {
             Text(forecast.sentence(for: budget))
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(content.outlookRows(for: budget, budgets: budgets), id: \.index) { row in
+            ForEach(content.outlookRows(for: budget, budgets: budgets, forecast: forecast), id: \.index) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(row.title).font(.callout.weight(.semibold)).lineLimit(1)
@@ -53,23 +53,20 @@ struct BudgetOutlookRow: Equatable {
 
 extension MenuContent {
     /// The budget's steps that hold room, each with its outlook in plain words.
-    func outlookRows(for budget: Config.Budget, budgets: [Config.Budget]) -> [BudgetOutlookRow] {
-        let forecast = budgetForecast(budgets: budgets)
+    func outlookRows(for budget: Config.Budget, budgets: [Config.Budget], forecast: BudgetForecast) -> [BudgetOutlookRow] {
         return budget.steps.enumerated().compactMap { index, step in
             let outlook = outlooks[Pool.stepID(budget: budget.id, index: index)]
-            let title: String
+            let title = stepTitle(step, budgets: budgets)
             var lines: [String] = []
             switch step {
             case let .accounts(ids):
-                title = ids.isEmpty ? "No accounts yet" : BudgetForecast.list(ids.map(accountName))
                 if let outlook {
                     let spare = ids.map { id in
                         "\(accountName(id)) \((outlook.spareAtReset[AccountID(rawValue: id)] ?? 0).percent)"
                     }
                     lines.append("Spare at the reset: \(spare.joined(separator: ", "))")
                 }
-            case let .credits(source):
-                title = sources.first { $0.id == source }?.displayName ?? source
+            case .credits:
                 if let cost = forecast.cost(ofStep: index, in: budget) {
                     lines.append("About \(BudgetForecast.dollars(cost)) spent before the reset")
                 }
@@ -86,10 +83,5 @@ extension MenuContent {
                 lines: lines, warn: outlook.runsOutAt != nil
             )
         }
-    }
-
-    /// The account's short name, or its id when no account has it.
-    func accountName(_ id: String) -> String {
-        accounts.first { $0.id.rawValue == id }?.shortName ?? id
     }
 }
