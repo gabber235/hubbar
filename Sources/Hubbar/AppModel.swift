@@ -11,7 +11,15 @@ final class AppModel {
     typealias Connection = MenuContent.Connection
 
     private(set) var connection = Connection.notConfigured
-    private(set) var sourceHealth: [String: SourceHealth] = [:]
+    private(set) var sourceHealth: [String: SourceHealth] = [:] {
+        didSet {
+            for (id, health) in sourceHealth {
+                if case let .live(at) = health { lastSeen[id] = at }
+            }
+        }
+    }
+    /// When each source last answered.
+    private(set) var lastSeen: [String: Date] = [:]
     private(set) var sources: [SourceConfig] = []
     private(set) var aggregator = SourceAggregator()
     private(set) var machinesBySource: [String: MachineState] = [:]
@@ -90,7 +98,7 @@ final class AppModel {
             sample.pools = pools
             return sample
         }
-        return MenuContent(
+        var content = MenuContent(
             connection: connection,
             accounts: accounts,
             busy: aggregator.busy,
@@ -107,6 +115,8 @@ final class AppModel {
             machines: machines,
             credits: credits
         )
+        content.lastSeen = lastSeen
+        return content
     }
 
     private var combinedProblem: String? {
@@ -116,7 +126,8 @@ final class AppModel {
         if connection == .live {
             for source in sources where source.enabled {
                 if case let .failed(message) = sourceHealth[source.id] {
-                    return "\(source.displayName): \(message)"
+                    let age = lastSeen[source.id].map { " Its numbers are from \(ageWords(since: $0, now: Date()))." } ?? ""
+                    return "\(source.displayName): \(message)\(age)"
                 }
             }
         }
@@ -196,20 +207,20 @@ final class AppModel {
             switch source.kind {
             case .cliProxy:
                 guard let url = source.url else {
-                    sourceHealth[source.id] = .failed("Missing or invalid hub URL.")
+                    sourceHealth[source.id] = .failed("The hub's address is missing or not one hubbar can use. Check it in the editor.")
                     continue
                 }
                 do {
                     let key = try KeychainItem.secret(for: source.id, key: "management-key").read()
                         ?? (source.id == "hub" ? try KeychainItem.managementKey.read() : nil)
                     guard let key, !key.isEmpty else {
-                        sourceHealth[source.id] = .failed("Missing management key in Keychain.")
+                        sourceHealth[source.id] = .failed("No management key yet. Paste it in the editor.")
                         continue
                     }
                     startedAny = true
                     startCLIProxyLoop(source: source, client: HubClient(api: HubAPI(baseURL: url, managementKey: key)))
                 } catch {
-                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                    sourceHealth[source.id] = .failed("Can't read the key from the Keychain: \(error.localizedDescription)")
                 }
 
             case .antigravity:
@@ -218,7 +229,7 @@ final class AppModel {
 
             case .machine:
                 guard let url = source.url else {
-                    sourceHealth[source.id] = .failed("Missing or invalid agent URL.")
+                    sourceHealth[source.id] = .failed("hubbar-node's address is missing or not one hubbar can use. Check it in the editor.")
                     continue
                 }
                 do {
@@ -226,7 +237,7 @@ final class AppModel {
                     startedAny = true
                     startMachineLoop(source: source, client: MachineClient(baseURL: url, token: token))
                 } catch {
-                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                    sourceHealth[source.id] = .failed("Can't read the key from the Keychain: \(error.localizedDescription)")
                 }
 
             case .cloudCredits:
@@ -235,7 +246,7 @@ final class AppModel {
                     startedAny = true
                     startCreditLoop(source: source, client: CreditClient(source: source, apiKey: token))
                 } catch {
-                    sourceHealth[source.id] = .failed("Keychain error: \(error)")
+                    sourceHealth[source.id] = .failed("Can't read the key from the Keychain: \(error.localizedDescription)")
                 }
 
             default:
@@ -278,7 +289,7 @@ final class AppModel {
             hubActivity[sourceID] = activity
         } catch {
             guard gen == self.generation, !Self.isCancellation(error) else { return }
-            let message = Self.describe(error, kind: .cliProxy)
+            let message = describe(error, sourceID: sourceID)
             sourceHealth[sourceID] = .failed(message)
             aggregator.setHealth(.failed(message), for: sourceID)
             recomputeConnection()
@@ -368,7 +379,7 @@ final class AppModel {
             refreshOutlook(now: now)
         } catch {
             guard gen == self.generation, !Self.isCancellation(error) else { return }
-            let message = Self.describe(error, kind: .antigravity)
+            let message = describe(error, sourceID: sourceID)
             sourceHealth[sourceID] = .failed(message)
             aggregator.setHealth(.failed(message), for: sourceID)
             recomputeConnection()
@@ -447,7 +458,7 @@ final class AppModel {
             checkAlerts(now: now)
         } catch {
             guard gen == self.generation, !Self.isCancellation(error) else { return }
-            sourceHealth[source.id] = .failed(Self.describe(error, kind: .machine))
+            sourceHealth[source.id] = .failed(describe(error, sourceID: source.id))
             recomputeConnection()
         }
     }
@@ -484,7 +495,7 @@ final class AppModel {
             recomputeConnection()
         } catch {
             guard gen == self.generation, !Self.isCancellation(error) else { return }
-            sourceHealth[source.id] = .failed(Self.describe(error, kind: .cloudCredits))
+            sourceHealth[source.id] = .failed(describe(error, sourceID: source.id))
             recomputeConnection()
         }
     }
@@ -555,6 +566,19 @@ final class AppModel {
         guard sample == nil else { return }
         let renamed = Config.Budget.saving(pool, name: name, short: short.isEmpty ? nil : short, in: budgets)
         poolProblem = saveBudgets(renamed, failure: "Could not save the pool's name")
+    }
+
+    /// Tries a source once as the editor holds it, with a typed secret or the saved one.
+    func testSource(_ source: SourceConfig, secrets: [String: String]) async -> SourceCheck {
+        let key = source.kind == .cliProxy ? "management-key" : "token"
+        var secret = secrets[key].flatMap { $0.isEmpty ? nil : $0 }
+        if secret == nil {
+            secret = try? KeychainItem.secret(for: source.id, key: key).read()
+        }
+        if secret == nil, source.id == "hub", key == "management-key" {
+            secret = try? KeychainItem.managementKey.read()
+        }
+        return await SourceCheck.run(source, secret: secret)
     }
 
     /// Saves or creates one source directly from the unified Infinite Canvas Studio, storing any
@@ -744,23 +768,9 @@ final class AppModel {
         return false
     }
 
-    private static func describe(_ error: any Error, kind: SourceConfig.Kind) -> String {
-        switch error {
-        case HubError.unauthorized:
-            switch kind {
-            case .cliProxy: "The hub refused the management key."
-            case .machine: "Machine agent refused the bearer token."
-            case .cloudCredits: "Provider refused the API key."
-            default: "Unauthorized."
-            }
-        case let HubError.provider(_, message):
-            message
-        case let HubError.http(status):
-            "HTTP \(status) error."
-        case let error as URLError:
-            error.localizedDescription
-        default:
-            String(describing: error)
-        }
+    /// The words for what went wrong with a source, by the source's settings.
+    private func describe(_ error: any Error, sourceID: String) -> String {
+        let source = sources.first { $0.id == sourceID } ?? SourceConfig(id: sourceID, kind: SourceConfig.Kind(rawValue: ""))
+        return SourceProblem.describe(error, source: source)
     }
 }

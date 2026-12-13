@@ -267,6 +267,9 @@ private struct SourceInspectorView: View {
     @State private var topUpNote: String = ""
     @State private var error: String?
     @State private var savedBanner = false
+    /// The last test's answer, and whether a test is running.
+    @State private var check: SourceCheck?
+    @State private var testing = false
 
     private static let defaultProviderNames: Set<String> = [
         "Anthropic", "OpenAI", "Google", "OpenCode", "OpenRouter", "Claude", "",
@@ -402,9 +405,28 @@ private struct SourceInspectorView: View {
                 HStack {
                     Button("Save Source") { save() }
                         .buttonStyle(.borderedProminent)
+                    if let testSource = actions.testSource {
+                        Button {
+                            test(testSource)
+                        } label: {
+                            if testing {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Testing")
+                                }
+                            } else {
+                                Text("Test connection")
+                            }
+                        }
+                        .disabled(testing)
+                        .help("Try these settings once, without saving them")
+                    }
                     if let syncNow = actions.syncNow {
                         Button("Sync Now", action: syncNow)
                     }
+                }
+                if let check {
+                    SourceCheckLabel(check: check)
                 }
 
                 Divider()
@@ -459,7 +481,8 @@ private struct SourceInspectorView: View {
         alertDisk = source.options["alertDisk"] ?? ""
     }
 
-    private func save() {
+    /// The source and secrets as the editor holds them, or nil with the reason shown.
+    private func draft() -> (source: SourceConfig, secrets: [String: String])? {
         var updated = source
         updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name.trimmingCharacters(in: .whitespacesAndNewlines)
         updated.enabled = enabled
@@ -473,30 +496,30 @@ private struct SourceInspectorView: View {
             guard Self.isValidHTTPURL(cleanURL) else {
                 error = "Enter a valid http:// or https:// URL."
                 savedBanner = false
-                return
+                return nil
             }
         } else if !cleanURL.isEmpty, !Self.isValidHTTPURL(cleanURL) {
             error = "API base URL must be a valid http:// or https:// URL."
             savedBanner = false
-            return
+            return nil
         }
         if !cleanKeeper.isEmpty, !Self.isValidHTTPURL(cleanKeeper) {
             error = "Usage Keeper URL must be a valid http:// or https:// URL."
             savedBanner = false
-            return
+            return nil
         }
         if !cleanPoll.isEmpty {
             guard let seconds = Double(cleanPoll), seconds >= 1 else {
                 error = "Poll interval must be at least 1 second."
                 savedBanner = false
-                return
+                return nil
             }
         }
         if source.kind == .cloudCredits, providerName == "anthropic", !secretPrimary.isEmpty,
            let keyProblem = CreditClient.anthropicKeyProblem(secretPrimary) {
             error = keyProblem
             savedBanner = false
-            return
+            return nil
         }
 
         let cleanCPU = alertCPU.trimmingCharacters(in: .whitespaces)
@@ -506,7 +529,7 @@ private struct SourceInspectorView: View {
             guard let percent = Double(value), percent > 0, percent <= 100 else {
                 error = "An alert is a percent from 1 to 100, or empty for none."
                 savedBanner = false
-                return
+                return nil
             }
         }
 
@@ -530,7 +553,22 @@ private struct SourceInspectorView: View {
         if !secretSecondary.isEmpty {
             secrets["usage-keeper-password"] = secretSecondary
         }
+        return (updated, secrets)
+    }
 
+    private func test(_ testSource: @escaping @MainActor @Sendable (SourceConfig, [String: String]) async -> SourceCheck) {
+        guard let (updated, secrets) = draft() else { return }
+        error = nil
+        check = nil
+        testing = true
+        Task {
+            check = await testSource(updated, secrets)
+            testing = false
+        }
+    }
+
+    private func save() {
+        guard let (updated, secrets) = draft() else { return }
         if let problem = actions.upsertSource?(updated, secrets) {
             error = problem
             savedBanner = false
@@ -800,5 +838,17 @@ private struct HoverPanelInspectorView: View {
 private extension Array {
     subscript(safeIndex index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+/// How the editor's one-off try of a source went: green when it answered, red with the reason when not.
+struct SourceCheckLabel: View {
+    let check: SourceCheck
+
+    var body: some View {
+        Label(check.words, systemImage: check.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+            .font(.caption)
+            .foregroundStyle(check.ok ? Palette.used : Palette.out)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
