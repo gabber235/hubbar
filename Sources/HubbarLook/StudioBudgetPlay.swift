@@ -92,9 +92,9 @@ func playStudioBudget(to folder: URL) async throws -> [String] {
 /// two or three steps.
 private enum BudgetSpots {
     static let name = CGPoint(x: 40, y: 26)
-    static let add = CGPoint(x: 79, y: 170)
-    static let credits = CGPoint(x: 80, y: 290)
-    static let spareUp = CGPoint(x: 317, y: 131)
+    static let add = CGPoint(x: 79, y: 206)
+    static let credits = CGPoint(x: 80, y: 326)
+    static let spareUp = CGPoint(x: 317, y: 167)
 }
 
 /// The share of pixels in the accent blue, as the open card's ring draws it.

@@ -92,7 +92,13 @@ public struct InfiniteCanvasStudio: View {
         let dragCallbacks = StudioDragCallbacks(changed: blockDragChanged, ended: blockDragEnded)
 
         VStack(spacing: 0) {
-            StudioLiveMenuBar(items: isEmptyStudio ? [] : shownLayout.items, content: preview, selectedItemID: selectedItemID) { id in
+            StudioLiveMenuBar(
+                items: isEmptyStudio ? [] : shownLayout.items,
+                content: preview,
+                selectedItemID: selectedItemID,
+                alerts: preview.alerts(budgets: configuredBudgets),
+                openAlert: { goTo($0.target, preview: preview) }
+            ) { id in
                 goTo(.menuItem(id), preview: preview)
             }
             ZStack(alignment: .bottom) {

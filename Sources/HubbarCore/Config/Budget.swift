@@ -12,6 +12,8 @@ extension Config {
         public var steps: [Step]
         /// Whether this machine's local logs are this budget's history.
         public var localLogs: Bool?
+        /// When to say the budget may run out before its reset; nil means the standard alert.
+        public var alert: Alert?
 
         /// Saved as one plain key, like `{"accounts": ["b"]}`, so the file stays easy to edit by hand.
         public enum Step: Codable, Equatable, Sendable {
@@ -52,12 +54,13 @@ extension Config {
             }
         }
 
-        public init(id: String, name: String, short: String? = nil, steps: [Step], localLogs: Bool? = nil) {
+        public init(id: String, name: String, short: String? = nil, steps: [Step], localLogs: Bool? = nil, alert: Alert? = nil) {
             self.id = id
             self.name = name
             self.short = short
             self.steps = steps
             self.localLogs = localLogs
+            self.alert = alert
         }
 
         /// The budgets that saved pools stand for: a pool's accounts are one step, and the pool it

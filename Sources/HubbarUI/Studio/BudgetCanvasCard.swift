@@ -24,10 +24,18 @@ struct BudgetCanvasCard: View {
     @State private var adding = false
     /// Whether the name fields hold drafts of this budget's names.
     @State private var editing = false
+    /// Which part of the open budget shows: its stack or its alert.
+    @State var tab: Tab = .stack
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Field { case name, short }
+    enum Tab { case stack, alerts }
+
+    /// The budget's alert when it is on now.
+    private var activeAlert: StudioAlert? {
+        content.alerts(budgets: budgets).first { $0.subject == .budget(budget.id) }
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -81,6 +89,7 @@ struct BudgetCanvasCard: View {
             Text(budget.name)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+            if let activeAlert { AlertBadge(alert: activeAlert) }
             Spacer(minLength: 6)
             Text(budget.usedTogether ? "Used together" : "Used in order")
                 .font(.caption)
@@ -144,12 +153,50 @@ struct BudgetCanvasCard: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
             .padding(.bottom, 4)
-            Text(budget.usedTogether ? "Used together" : "Used in order")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+            HStack(spacing: 6) {
+                Text(budget.usedTogether ? "Used together" : "Used in order")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let activeAlert { AlertBadge(alert: activeAlert) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+            tabs
+            if tab == .stack { stack } else { alertPane }
+            Divider()
+            footer
+        }
+    }
 
+    private var tabs: some View {
+        HStack(spacing: 16) {
+            tabButton("Stack", .stack)
+            tabButton("Alerts", .alerts)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .overlay(alignment: .bottom) { Divider() }
+        .padding(.bottom, 10)
+    }
+
+    private func tabButton(_ title: String, _ value: Tab) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.15)) { tab = value }
+        } label: {
+            Text(title)
+                .font(.callout.weight(tab == value ? .semibold : .regular))
+                .foregroundStyle(tab == value ? .primary : .secondary)
+                .padding(.vertical, 6)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(tab == value ? Color.primary : .clear).frame(height: 2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var stack: some View {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(budget.steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { handOver }
@@ -193,7 +240,53 @@ struct BudgetCanvasCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-            Divider()
+        }
+    }
+
+    /// The budget's alert: whether it is on, how likely running out has to be, and whether it is
+    /// on alert now.
+    private var alertPane: some View {
+        let alert = budget.shownAlert
+        let chances: [Double] = [0.2, 0.5, 0.8]
+        return VStack(alignment: .leading, spacing: 10) {
+            Toggle("Tell me when it may run out before the reset", isOn: Binding(
+                get: { alert.enabled },
+                set: { on in edit { $0.settingAlert(Config.Budget.Alert(enabled: on, chance: alert.chance), in: budget.id) } }
+            ))
+            .toggleStyle(.switch)
+            .font(.callout)
+            Picker("How likely", selection: Binding(
+                get: { alert.chance },
+                set: { chance in edit { $0.settingAlert(Config.Budget.Alert(enabled: alert.enabled, chance: chance), in: budget.id) } }
+            )) {
+                Text("Any real chance (20%)").tag(0.2)
+                Text("Likely (50%)").tag(0.5)
+                Text("Very likely (80%)").tag(0.8)
+                if !chances.contains(alert.chance) {
+                    Text("\(Int((alert.chance * 100).rounded()))%").tag(alert.chance)
+                }
+            }
+            .disabled(!alert.enabled)
+            .font(.callout)
+            if let activeAlert {
+                Label(activeAlert.detail, systemImage: "bell.badge.fill")
+                    .font(.callout)
+                    .foregroundStyle(Palette.tight)
+            } else {
+                Text(alert.enabled ? "Not on alert now." : "Off. Nothing tells you when it runs low.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Text("hubbar tells you once with a notification, and again only after the forecast clears.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+    }
+
+    private var footer: some View {
             HStack {
                 Toggle("Local logs", isOn: Binding(
                     get: { budget.localLogs ?? false },
@@ -217,7 +310,6 @@ struct BudgetCanvasCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-        }
     }
 
     private var handOver: some View {

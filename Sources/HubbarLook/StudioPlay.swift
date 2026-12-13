@@ -345,7 +345,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }

@@ -36,6 +36,12 @@ final class AppModel {
     private var accountSettings: [String: Config.AccountSettings] = [:]
     private var outlookAt: Date?
     private var computingOutlook = false
+    /// The alerts on now, and the ids already told, kept across launches so each is told once.
+    private(set) var alerts: [StudioAlert] = []
+    private var heldAlerts = Set(UserDefaults.standard.stringArray(forKey: AppModel.heldAlertsKey) ?? [])
+    private static let heldAlertsKey = "heldAlerts"
+    /// Tells the person about an alert that just came on.
+    var tell: ((StudioAlert) -> Void)?
     /// When the last poll finished; relative times in the menu count from it.
     private(set) var lastPoll = Date()
 
@@ -438,6 +444,7 @@ final class AppModel {
             sourceHealth[source.id] = .live(now)
             lastPoll = now
             recomputeConnection()
+            checkAlerts(now: now)
         } catch {
             guard gen == self.generation, !Self.isCancellation(error) else { return }
             sourceHealth[source.id] = .failed(Self.describe(error, kind: .machine))
@@ -711,9 +718,24 @@ final class AppModel {
                     self.outlooks = outlooks
                     self.stats = stats
                     self.outlookAt = now
+                    self.checkAlerts(now: now)
                 }
             }
         }
+    }
+
+    /// Looks at what is on alert now, and tells the person about each alert that just came on.
+    /// Sample data never tells anyone.
+    func checkAlerts(now: Date) {
+        let current = AlertWatch.current(budgets: budgets, outlooks: outlooks, sources: sources, machines: machines, now: now, held: heldAlerts)
+        let (tellNow, held) = AlertWatch.fresh(current, held: heldAlerts)
+        alerts = current
+        guard sample == nil else { return }
+        if held != heldAlerts {
+            heldAlerts = held
+            UserDefaults.standard.set(held.sorted(), forKey: Self.heldAlertsKey)
+        }
+        tellNow.forEach { tell?($0) }
     }
 
     private static func isCancellation(_ error: any Error) -> Bool {

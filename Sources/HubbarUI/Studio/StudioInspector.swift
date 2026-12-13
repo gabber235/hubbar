@@ -261,6 +261,8 @@ private struct SourceInspectorView: View {
     @State private var secretPrimary: String = ""
     @State private var secretSecondary: String = ""
     @State private var topUpDollars: String = ""
+    @State private var alertCPU: String = ""
+    @State private var alertMemory: String = ""
     @State private var topUpNote: String = ""
     @State private var error: String?
     @State private var savedBanner = false
@@ -318,6 +320,16 @@ private struct SourceInspectorView: View {
                         TextField("Agent URL (http://host:9410)", text: $url).textFieldStyle(.roundedBorder)
                         SecureField("Bearer token (Keychain)", text: $secretPrimary).textFieldStyle(.roundedBorder)
                         TextField("Poll interval seconds (default 10)", text: $pollSeconds).textFieldStyle(.roundedBorder)
+                        Divider()
+                        Text("Alerts").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            TextField("CPU above (%)", text: $alertCPU).textFieldStyle(.roundedBorder)
+                            TextField("Memory above (%)", text: $alertMemory).textFieldStyle(.roundedBorder)
+                        }
+                        Text("Tells you once when it stays above this for 10 minutes. Leave empty for no alert.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
 
                     case .cloudCredits:
                         VStack(alignment: .leading, spacing: 6) {
@@ -440,6 +452,8 @@ private struct SourceInspectorView: View {
         cliPath = source.options["cliPath"] ?? ""
         pollSeconds = source.options["pollSeconds"] ?? ""
         providerName = source.options["provider"] ?? "openrouter"
+        alertCPU = source.options["alertCPU"] ?? ""
+        alertMemory = source.options["alertMemory"] ?? ""
     }
 
     private func save() {
@@ -482,7 +496,21 @@ private struct SourceInspectorView: View {
             return
         }
 
+        let cleanCPU = alertCPU.trimmingCharacters(in: .whitespaces)
+        let cleanMemory = alertMemory.trimmingCharacters(in: .whitespaces)
+        for value in [cleanCPU, cleanMemory] where !value.isEmpty {
+            guard let percent = Double(value), percent > 0, percent <= 100 else {
+                error = "An alert is a percent from 1 to 100, or empty for none."
+                savedBanner = false
+                return
+            }
+        }
+
         var opts = updated.options
+        if source.kind == .machine {
+            if !cleanCPU.isEmpty { opts["alertCPU"] = cleanCPU } else { opts.removeValue(forKey: "alertCPU") }
+            if !cleanMemory.isEmpty { opts["alertMemory"] = cleanMemory } else { opts.removeValue(forKey: "alertMemory") }
+        }
         if !cleanURL.isEmpty { opts["url"] = cleanURL } else { opts.removeValue(forKey: "url") }
         if !cleanKeeper.isEmpty { opts["usageKeeperURL"] = cleanKeeper } else { opts.removeValue(forKey: "usageKeeperURL") }
         if !cleanCLI.isEmpty { opts["cliPath"] = cleanCLI } else { opts.removeValue(forKey: "cliPath") }

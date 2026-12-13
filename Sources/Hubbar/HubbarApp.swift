@@ -53,6 +53,7 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard let model else { return }
+        model.tell = { AlertNotifier.tell($0) }
         let controller = StatusBarController(model: model) { [weak self] in
             self?.presentStudioWindow()
         }

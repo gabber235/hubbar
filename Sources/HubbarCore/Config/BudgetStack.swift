@@ -187,6 +187,16 @@ public extension [Config.Budget] {
         }
     }
 
+    /// The budget with its alert set; the standard alert is saved as no alert of its own.
+    func settingAlert(_ alert: Config.Budget.Alert, in id: String) -> [Config.Budget] {
+        map { budget in
+            guard budget.id == id else { return budget }
+            var budget = budget
+            budget.alert = alert == .standard ? nil : alert
+            return budget
+        }
+    }
+
     private func editing(_ id: String, _ change: (inout [Config.Budget.Step]) -> Void) -> [Config.Budget] {
         map { budget in
             guard budget.id == id else { return budget }
