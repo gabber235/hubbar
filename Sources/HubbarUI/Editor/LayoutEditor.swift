@@ -592,7 +592,7 @@ struct BlockInspector: View {
                     }
                 }
 
-                if [.machineCPU, .machineMemory, .machineProcesses].contains(block.kind), !content.machines.isEmpty {
+                if [.machineCPU, .machineMemory, .machineNetwork, .machineProcesses].contains(block.kind), !content.machines.isEmpty {
                     InspectorSection("Machine") {
                         RowGroup(rows: content.machines) { machine in
                             Button {

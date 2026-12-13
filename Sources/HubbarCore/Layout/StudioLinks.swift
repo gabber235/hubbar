@@ -345,7 +345,7 @@ public enum StudioLinks {
                     for source in world.sources where source.kind == .cloudCredits {
                         lock(.source(source.id), "The \(title) block in this menu shows every credit provider. Remove that block to unlink.")
                     }
-                case .machineCPU, .machineMemory, .machineDisk, .machineProcesses:
+                case .machineCPU, .machineMemory, .machineDisk, .machineNetwork, .machineProcesses:
                     // A machine block with no machine picked shows the first machine.
                     if let first = world.sources.first(where: { $0.kind == .machine }) {
                         lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")

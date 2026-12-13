@@ -178,6 +178,56 @@ enum MachineDiskBlock {
     }
 }
 
+/// How fast one machine receives and sends: down as the number, up beside it.
+@MainActor
+enum MachineNetworkBlock {
+    static func reading(_ machine: MachineState) -> Reading? {
+        guard let network = machine.snapshot.network else { return nil }
+        let down = NetworkRate.format(network.receivedBytesPerSecond)
+        let up = NetworkRate.format(network.sentBytesPerSecond)
+        return Reading(
+            title: "\(machine.name) Network",
+            value: "↓ \(down)",
+            unit: nil,
+            // The menu bar has no caption, so up rides after down there.
+            barUnit: " ↑ \(up)",
+            caption: "↑ \(up)",
+            tone: .plain,
+            help: "Network on \(machine.name): \(down) down, \(up) up."
+        )
+    }
+
+    struct View: SwiftUI.View {
+        let machine: MachineState
+        let width: Block.Width
+
+        var body: some SwiftUI.View {
+            if let reading = MachineNetworkBlock.reading(machine) {
+                if width == .wide, let up = reading.caption {
+                    // Wide puts up under down, so the title keeps its line in a narrow panel.
+                    StatView(reading: reading.withoutCaption, width: width) {
+                        Text(verbatim: up)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.top, -8)
+                    }
+                } else {
+                    StatView(reading: reading, width: width) {}
+                }
+            }
+        }
+    }
+}
+
+private extension Reading {
+    var withoutCaption: Reading {
+        var reading = self
+        reading.caption = nil
+        return reading
+    }
+}
+
 /// Top resource-hungry processes and T3 Code thread worktree breakdown for one machine.
 struct MachineProcessesBlock: View {
     let machine: MachineState

@@ -30,6 +30,7 @@ struct BlockInfo {
         case .machineCPU: BlockInfo(title: "Machine CPU", summary: "Live CPU utilization, load average, and recent history.", symbol: "cpu", hasWidths: true)
         case .machineMemory: BlockInfo(title: "Machine Memory", summary: "Memory and swap usage for a monitored machine.", symbol: "memorychip", hasWidths: true)
         case .machineDisk: BlockInfo(title: "Machine Disk", summary: "How full a machine's disks are, the fullest first.", symbol: "internaldrive", hasWidths: true)
+        case .machineNetwork: BlockInfo(title: "Machine Network", summary: "How fast a machine downloads and uploads right now.", symbol: "network", hasWidths: true)
         case .machineProcesses: BlockInfo(title: "Processes & T3", summary: "Top resource-hungry processes and T3 Code worktree threads.", symbol: "list.bullet.rectangle", hasWidths: false)
         case .credits: BlockInfo(title: "Cloud Credits", summary: "All cloud credit providers with remaining balance and runway.", symbol: "creditcard", hasWidths: false)
         case .creditBalance: BlockInfo(title: "Credit Balance", summary: "Remaining prepaid balance and forecast days to zero.", symbol: "banknote", hasWidths: true)

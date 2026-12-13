@@ -65,6 +65,95 @@ pub struct MachineSnapshot {
     /// The disks a person thinks of, the start disk first. Older agents send none.
     #[serde(default)]
     pub disks: Vec<DiskUsage>,
+    /// How fast the machine sends and receives over its real network interfaces. None from older
+    /// agents, and when no time passed between two readings.
+    #[serde(default)]
+    pub network: Option<NetworkRate>,
+}
+
+/// Bytes a second over the machine's real network interfaces, summed.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct NetworkRate {
+    pub received_bytes_per_second: f64,
+    pub sent_bytes_per_second: f64,
+}
+
+/// What every real interface has received and sent since it came up, at one moment.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NetworkReading {
+    /// Seconds on a clock that only goes forward.
+    pub at: f64,
+    /// Interface name to its total bytes received and sent.
+    pub totals: HashMap<String, (u64, u64)>,
+}
+
+/// Interface names that are not a way out of the machine, for systems that do not say: loopback,
+/// tunnels, and the bridges and virtual links of containers and virtual machines, whose traffic
+/// also crosses a real interface.
+const VIRTUAL_INTERFACES: [&str; 17] = [
+    "lo",
+    "utun",
+    "gif",
+    "stf",
+    "awdl",
+    "llw",
+    "anpi",
+    "ap",
+    "bridge",
+    "docker",
+    "veth",
+    "br-",
+    "virbr",
+    "vmnet",
+    "vboxnet",
+    "tailscale",
+    "wg",
+];
+
+/// Whether an interface is a network card of the machine, so its traffic is counted once.
+/// sysinfo gives no kind, so the system decides where it can: Linux gives each card a `device`
+/// (bridges, bonds, VLANs and virtual links have none), and macOS names its cards `en`. Elsewhere
+/// the name decides. An interface without a hardware address (loopback, tunnels) is never one.
+pub fn is_real_interface(
+    os: &str,
+    name: &str,
+    has_hardware_address: bool,
+    has_device: bool,
+) -> bool {
+    has_hardware_address
+        && match os {
+            "linux" => has_device,
+            "macos" => name.starts_with("en"),
+            _ => !VIRTUAL_INTERFACES
+                .iter()
+                .any(|prefix| name.starts_with(prefix)),
+        }
+}
+
+/// The rate between two readings. Only interfaces in both count, and one whose counters went
+/// back (it restarted) is left out. None when no time passed.
+pub fn network_rate(before: &NetworkReading, now: &NetworkReading) -> Option<NetworkRate> {
+    let seconds = now.at - before.at;
+    if seconds <= 0.0 {
+        return None;
+    }
+    let (mut received, mut sent) = (0u64, 0u64);
+    for (name, (now_in, now_out)) in &now.totals {
+        let Some((before_in, before_out)) = before.totals.get(name) else {
+            continue;
+        };
+        if let (Some(got), Some(gave)) = (
+            now_in.checked_sub(*before_in),
+            now_out.checked_sub(*before_out),
+        ) {
+            received += got;
+            sent += gave;
+        }
+    }
+    Some(NetworkRate {
+        received_bytes_per_second: received as f64 / seconds,
+        sent_bytes_per_second: sent as f64 / seconds,
+    })
 }
 
 /// How full one disk is.
@@ -607,6 +696,7 @@ mod tests {
             top_memory_processes: vec![],
             t3_threads: vec![],
             disks: vec![],
+            network: None,
         }
     }
 
@@ -645,6 +735,84 @@ mod tests {
         with.disks = vec![disk("/", 1000, 400)];
         let text = serde_json::to_string(&with).unwrap();
         assert!(text.contains(r#""mount_point":"/""#));
+        assert_eq!(
+            serde_json::from_str::<MachineSnapshot>(&text).unwrap(),
+            with
+        );
+    }
+
+    #[test]
+    fn picks_the_interfaces_that_leave_the_machine() {
+        // Linux: a card has a device; a bridge, bond, VLAN or virtual link has none.
+        assert!(is_real_interface("linux", "enp3s0", true, true));
+        assert!(is_real_interface("linux", "wlan0", true, true));
+        for name in ["br0", "bond0", "eth0.100", "vnet3", "docker0", "lo"] {
+            assert!(!is_real_interface("linux", name, true, false), "{name}");
+        }
+        assert!(!is_real_interface("linux", "eth0", false, true));
+        // macOS: cards are named en.
+        assert!(is_real_interface("macos", "en0", true, false));
+        for name in [
+            "bridge0", "vmenet0", "awdl0", "llw0", "anpi0", "ap1", "nan0",
+        ] {
+            assert!(!is_real_interface("macos", name, true, false), "{name}");
+        }
+        assert!(!is_real_interface("macos", "en5", false, false));
+        // Elsewhere the name decides.
+        assert!(is_real_interface("windows", "Ethernet", true, false));
+        for name in [
+            "lo0", "utun3", "docker0", "veth12ab", "br-4f2e", "virbr0", "wg0",
+        ] {
+            assert!(!is_real_interface("windows", name, true, false), "{name}");
+        }
+        assert!(!is_real_interface("windows", "Ethernet", false, false));
+    }
+
+    fn reading(at: f64, totals: &[(&str, u64, u64)]) -> NetworkReading {
+        NetworkReading {
+            at,
+            totals: totals
+                .iter()
+                .map(|(name, got, gave)| (name.to_string(), (*got, *gave)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn works_out_the_rate_between_two_readings() {
+        let before = reading(100.0, &[("en0", 1_000, 500), ("en1", 0, 0)]);
+        let now = reading(105.0, &[("en0", 11_000, 1_500), ("en1", 5_000, 0)]);
+        let rate = network_rate(&before, &now).unwrap();
+        assert_eq!(rate.received_bytes_per_second, 3_000.0);
+        assert_eq!(rate.sent_bytes_per_second, 200.0);
+
+        // An interface that came up or restarted in between says nothing about the rate.
+        let now = reading(
+            102.0,
+            &[("en0", 3_000, 900), ("en1", 10, 0), ("en7", 9_999, 9_999)],
+        );
+        let before = reading(100.0, &[("en0", 1_000, 500), ("en1", 500, 0)]);
+        let rate = network_rate(&before, &now).unwrap();
+        assert_eq!(rate.received_bytes_per_second, 1_000.0);
+        assert_eq!(rate.sent_bytes_per_second, 200.0);
+
+        assert_eq!(network_rate(&now, &now), None);
+        assert_eq!(network_rate(&now, &before), None);
+    }
+
+    #[test]
+    fn reads_a_snapshot_without_network() {
+        let mut json = serde_json::to_value(sample_snapshot()).unwrap();
+        json.as_object_mut().unwrap().remove("network");
+        let read: MachineSnapshot = serde_json::from_value(json).unwrap();
+        assert_eq!(read.network, None);
+        let mut with = sample_snapshot();
+        with.network = Some(NetworkRate {
+            received_bytes_per_second: 1_250_000.0,
+            sent_bytes_per_second: 80_000.0,
+        });
+        let text = serde_json::to_string(&with).unwrap();
+        assert!(text.contains(r#""received_bytes_per_second":1250000.0"#));
         assert_eq!(
             serde_json::from_str::<MachineSnapshot>(&text).unwrap(),
             with

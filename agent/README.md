@@ -2,7 +2,7 @@
 
 Lightweight cross-platform Rust machine telemetry agent for **hubbar**.
 
-Samples CPU, per-core load, memory, swap, how full each disk is, top CPU/memory processes, and correlates active processes to **T3 Code worktree threads** (`~/.t3/worktrees/<project>/<thread-id>`). Maintains a rolling 7-day history in JSONL and serves an authenticated HTTP JSON API.
+Samples CPU, per-core load, memory, swap, how full each disk is, network speed, top CPU/memory processes, and correlates active processes to **T3 Code worktree threads** (`~/.t3/worktrees/<project>/<thread-id>`). Maintains a rolling 7-day history in JSONL and serves an authenticated HTTP JSON API.
 
 ## Build & Run
 
@@ -25,5 +25,5 @@ Configure via environment variables:
 ## Endpoints
 
 - `GET /v1/health`: liveness, version, hostname, uptime
-- `GET /v1/snapshot`: current CPU, memory, swap, load, disks (each with `mount_point`, `total_bytes` and `available_bytes`; system volumes, disks under 1 GiB and second mounts of the same disk are left out), top CPU/memory processes, and T3 Code thread breakdown
+- `GET /v1/snapshot`: current CPU, memory, swap, load, disks (each with `mount_point`, `total_bytes` and `available_bytes`; system volumes, disks under 1 GiB and second mounts of the same disk are left out), `network` (`received_bytes_per_second` and `sent_bytes_per_second`, summed over the network cards and worked out between two samples; loopback, tunnels, bridges, bonds, VLANs and the links of containers and virtual machines are left out, so each byte counts once), top CPU/memory processes, and T3 Code thread breakdown
 - `GET /v1/history?hours=24&max_points=180`: rolling historical time series
