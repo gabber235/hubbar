@@ -21,16 +21,17 @@ struct BudgetCanvasCard: View {
 
     @State private var name = ""
     @State private var short = ""
+    @State private var note = ""
     @State private var adding = false
     /// Whether the name fields hold drafts of this budget's names.
     @State private var editing = false
-    /// Which part of the open budget shows: its stack or its alert.
+    /// Which part of the open budget shows: its stack, its forecast, its alert or its note.
     @State var tab: Tab = .stack
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Field { case name, short }
-    enum Tab { case stack, alerts }
+    private enum Field { case name, short, note }
+    enum Tab { case stack, forecast, alerts, notes }
 
     /// The budget's alert when it is on now.
     private var activeAlert: StudioAlert? {
@@ -61,11 +62,14 @@ struct BudgetCanvasCard: View {
             if isOpen { startEditing() } else { finishEditing() }
         }
         .onChange(of: focus) { old, new in
-            if old != nil, new != old { commitNames() }
+            if old == .note, new != old { commitNote() } else if old != nil, new != old { commitNames() }
         }
-        .onChange(of: [budget.name, budget.short ?? ""]) {
-            // Undo or redo changed the names under the drafts: show what is saved now, unless
-            // the person is typing in them.
+        .onChange(of: tab) { old, _ in
+            if old == .notes { commitNote() }
+        }
+        .onChange(of: [budget.name, budget.short ?? "", budget.note ?? ""]) {
+            // Undo or redo changed the names or the note under the drafts: show what is saved
+            // now, unless the person is typing in them.
             if editing, focus == nil { startEditing() }
         }
         .onDisappear(perform: finishEditing)
@@ -162,7 +166,12 @@ struct BudgetCanvasCard: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
             tabs
-            if tab == .stack { stack } else { alertPane }
+            switch tab {
+            case .stack: stack
+            case .forecast: BudgetForecastPane(budget: budget, budgets: budgets, content: content)
+            case .alerts: alertPane
+            case .notes: notePane
+            }
             Divider()
             footer
         }
@@ -171,7 +180,9 @@ struct BudgetCanvasCard: View {
     private var tabs: some View {
         HStack(spacing: 16) {
             tabButton("Stack", .stack)
+            tabButton("Forecast", .forecast)
             tabButton("Alerts", .alerts)
+            tabButton("Notes", .notes)
             Spacer()
         }
         .padding(.horizontal, 14)
@@ -286,6 +297,36 @@ struct BudgetCanvasCard: View {
         .padding(.bottom, 12)
     }
 
+    /// The budget's note, typed in place and saved when typing ends.
+    private var notePane: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // The hidden copy of the text sizes the editor, which grows with the note rather than
+            // scrolling: the canvas takes every scroll to pan.
+            Text(note + "\n")
+                .font(.callout)
+                .padding(.horizontal, 5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+                .hidden()
+                .overlay {
+                    TextEditor(text: $note)
+                        .font(.callout)
+                        .scrollContentBackground(.hidden)
+                        .scrollDisabled(true)
+                        .focused($focus, equals: .note)
+                }
+                .padding(6)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+            Text("Anything worth keeping with this budget: what it is for, who shares it, when it renews.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+    }
+
     private var footer: some View {
             HStack {
                 Toggle("Local logs", isOn: Binding(
@@ -364,7 +405,7 @@ struct BudgetCanvasCard: View {
 
     private func chip(_ account: String, step: Int) -> some View {
         HStack(spacing: 4) {
-            Text(accountName(account)).font(.caption)
+            Text(content.accountName(account)).font(.caption)
             Button {
                 edit { $0.removingAccount(account, fromStep: step, in: budget.id) }
             } label: {
@@ -372,7 +413,7 @@ struct BudgetCanvasCard: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Take \(accountName(account)) out of this step")
+            .help("Take \(content.accountName(account)) out of this step")
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
@@ -407,9 +448,9 @@ struct BudgetCanvasCard: View {
         )
         return VStack(alignment: .leading, spacing: 2) {
             addSection("Accounts", additions.accounts.map { id in
-                AddRow(id: id, name: accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
+                AddRow(id: id, name: content.accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
             }) { id in { $0.addingAccounts([id], to: budget.id) } }
-            addSection("Credits", additions.credits.map { id in AddRow(id: id, name: sourceName(id), symbol: "creditcard") }) { id in
+            addSection("Credits", additions.credits.map { id in AddRow(id: id, name: content.sourceName(id), symbol: "creditcard") }) { id in
                 { $0.addingCredits(id, to: budget.id) }
             }
             addSection("Another budget", additions.budgets.map { id in
@@ -468,17 +509,17 @@ struct BudgetCanvasCard: View {
 
     private func words(for index: Int, step: Config.Budget.Step) -> StepWords {
         switch step {
-        case let .accounts(ids):
+        case .accounts:
             let pool = content.pools.first { $0.id == Pool.stepID(budget: budget.id, index: index) }
-            let title = ids.isEmpty ? "No accounts yet" : ids.map(accountName).joined(separator: ", ")
+            let title = content.stepTitle(step, budgets: budgets)
             let answer = pool.map { PoolsBlock.answer($0, content, "outlook") }
             let out = pool.flatMap { content.outlooks[$0.id]?.runsOutAt } != nil
             return StepWords(title: title, value: answer, warn: out)
-        case let .credits(source):
+        case .credits:
             let cost = forecast.cost(ofStep: index, in: budget)
-            return StepWords(title: sourceName(source), detail: "pay as you go", value: cost.map { "about \(BudgetForecast.dollars($0))" })
-        case let .budget(other):
-            return StepWords(title: "then \(budgets.budget(other)?.name ?? other)")
+            return StepWords(title: content.stepTitle(step, budgets: budgets), detail: "pay as you go", value: cost.map { "about \(BudgetForecast.dollars($0))" })
+        case .budget:
+            return StepWords(title: content.stepTitle(step, budgets: budgets))
         }
     }
 
@@ -486,19 +527,12 @@ struct BudgetCanvasCard: View {
         content.budgetForecast(budgets: budgets)
     }
 
-    private func accountName(_ id: String) -> String {
-        content.accounts.first { $0.id.rawValue == id }?.shortName ?? id
-    }
-
-    private func sourceName(_ id: String) -> String {
-        content.sources.first { $0.id == id }?.displayName ?? id
-    }
-
     // MARK: Editing
 
     private func startEditing() {
         name = budget.name
         short = budget.short ?? ""
+        note = budget.note ?? ""
         adding = false
         editing = true
     }
@@ -506,6 +540,7 @@ struct BudgetCanvasCard: View {
     private func finishEditing() {
         guard editing else { return }
         commitNames()
+        commitNote()
         editing = false
         focus = nil
         adding = false
@@ -520,9 +555,36 @@ struct BudgetCanvasCard: View {
         guard name != budget.name || short != (budget.short ?? "") else { return }
         edit { $0.renaming(id, name: name, short: short) }
     }
+
+    /// Saves the note once, when typing in it ends, so a note is one undo step.
+    private func commitNote() {
+        guard editing else { return }
+        let (id, note) = (budget.id, note)
+        guard [budget].settingNote(note, in: id) != [budget] else { return }
+        edit { $0.settingNote(note, in: id) }
+    }
 }
 
 extension MenuContent {
+    /// The account's short name, or its id when no account has it.
+    func accountName(_ id: String) -> String {
+        accounts.first { $0.id.rawValue == id }?.shortName ?? id
+    }
+
+    /// The source's name, or its id when no source has it.
+    func sourceName(_ id: String) -> String {
+        sources.first { $0.id == id }?.displayName ?? id
+    }
+
+    /// A budget step as its card names it: "Main, Spare", "OpenRouter", "then Codex".
+    func stepTitle(_ step: Config.Budget.Step, budgets: [Config.Budget]) -> String {
+        switch step {
+        case let .accounts(ids): ids.isEmpty ? "No accounts yet" : ids.map(accountName).joined(separator: ", ")
+        case let .credits(source): sourceName(source)
+        case let .budget(other): "then \(budgets.budget(other)?.name ?? other)"
+        }
+    }
+
     /// The words for budgets' forecasts, from this content's outlooks, credits and names.
     func budgetForecast(budgets: [Config.Budget]) -> BudgetForecast {
         var names: [String: String] = [:]
