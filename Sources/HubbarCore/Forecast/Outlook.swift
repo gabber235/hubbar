@@ -14,6 +14,8 @@ public struct Outlook: Sendable {
     public var settings: [String: Config.AccountSettings]
     /// Remaining dollars per credits source, for budgets that end in credits.
     public var credits: [String: Double] = [:]
+    /// Dollars each credits source reports spent today, by the day the provider keeps (often UTC).
+    public var creditsSpentToday: [String: Double] = [:]
     public var calendar: Calendar
     /// How many futures to simulate; more gives smoother medians at a linear cost.
     public var paths = 400
@@ -42,9 +44,13 @@ public struct Outlook: Sendable {
         let selfBudgets = try selfBookkeptBudgets(store: store, now: now)
 
         var outlooks: [String: PoolOutlook] = [:]
+        // Chains learned from request logs play out once every chain is known, so chains that end
+        // in the same credits balance can share it.
+        var plays: [(chain: PoolSimulation.Chain, demand: DemandPaths, horizon: Date)] = []
+        var planned: Set<String> = []
         let overflowTargets = Set(pools.compactMap(\.overflow))
         for root in pools where !overflowTargets.contains(root.id) || isInLoop(root) {
-            let chain = Pool.chain(from: root, in: pools).filter { outlooks[$0.id] == nil }
+            let chain = Pool.chain(from: root, in: pools).filter { outlooks[$0.id] == nil && !planned.contains($0.id) }
             let eventMembers = chain.map { pool in (pool: pool.id, accounts: pool.accounts.compactMap { eventBudgets[$0] } + creditsBudget(pool)) }
 
             if let hubStart, let lead = eventMembers.first?.accounts.first, lead.resets {
@@ -59,16 +65,8 @@ public struct Outlook: Sendable {
                 let spentSoFar = demand.filter { $0.key >= windowStart && $0.key < now }.values.reduce(0, +)
                 let horizon = min(eventMembers.flatMap(\.accounts).filter(\.resets).map(\.resetsAt).max()!, now.addingTimeInterval(Self.maxHorizon))
                 let futures = days.paths(from: now, to: horizon, count: paths, windowStart: windowStart, spentSoFar: spentSoFar)
-                let today = calendar.startOfDay(for: now)
-                for (index, var outlook) in PoolSimulation.run(chain: eventMembers, demand: futures, calendar: calendar).enumerated() where !outlook.spareAtReset.isEmpty {
-                    let budgets = eventMembers[index].accounts
-                    let lastReset = budgets.filter(\.resets).map(\.resetsAt).max() ?? horizon
-                    outlook.days = outlook.days.filter { $0.start < lastReset }
-                    let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
-                    let spentToday = try budgets.reduce(0) { $0 + (try store.dollars(account: $1.id, from: today, to: now)) }
-                    outlook.usedToday = perPercent > 0 ? spentToday / perPercent : 0
-                    outlooks[outlook.pool] = outlook
-                }
+                plays.append((eventMembers, futures, horizon))
+                planned.formUnion(eventMembers.filter { !$0.accounts.isEmpty }.map(\.pool))
             } else {
                 // Self-bookkeeping path: derive hourly percent deltas directly from stored quota samples.
                 let selfMembers = chain.map { pool in (pool: pool.id, accounts: pool.accounts.compactMap { selfBudgets[$0] }) }
@@ -111,7 +109,41 @@ public struct Outlook: Sendable {
                 }
             }
         }
+
+        let today = calendar.startOfDay(for: now)
+        // Credits know no requests in the history; their provider says what they spent today.
+        let creditsToday = Dictionary(uniqueKeysWithValues: creditsSpentToday.map { (Pool.creditsAccount($0.key), $0.value) })
+        for group in Self.sharingCredits(plays.map(\.chain)) {
+            let results = PoolSimulation.run(together: group.map { (plays[$0].chain, plays[$0].demand) }, calendar: calendar)
+            for (play, chainOutlooks) in zip(group, results) {
+                for (index, var outlook) in chainOutlooks.enumerated() where !outlook.spareAtReset.isEmpty {
+                    let budgets = plays[play].chain[index].accounts
+                    let lastReset = budgets.filter(\.resets).map(\.resetsAt).max() ?? plays[play].horizon
+                    outlook.days = outlook.days.filter { $0.start < lastReset }
+                    let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
+                    let spentToday = try budgets.reduce(0) { $0 + (try creditsToday[$1.id] ?? store.dollars(account: $1.id, from: today, to: now)) }
+                    outlook.usedToday = perPercent > 0 ? spentToday / perPercent : 0
+                    outlooks[outlook.pool] = outlook
+                }
+            }
+        }
         return outlooks
+    }
+
+    /// The chains, by index, in groups that play out together: chains that end in one credits
+    /// balance are in one group, so the balance counts once.
+    static func sharingCredits(_ chains: [PoolSimulation.Chain]) -> [[Int]] {
+        var groups: [(credits: Set<AccountID>, chains: [Int])] = []
+        for (index, chain) in chains.enumerated() {
+            var group = (credits: Set(chain.flatMap(\.accounts).filter { !$0.resets }.map(\.id)), chains: [index])
+            for other in groups.indices.reversed() where !groups[other].credits.isDisjoint(with: group.credits) {
+                group.credits.formUnion(groups[other].credits)
+                group.chains = groups[other].chains + group.chains
+                groups.remove(at: other)
+            }
+            groups.append(group)
+        }
+        return groups.map { $0.chains.sorted() }
     }
 
     /// How much every pool has used, in this window, today and on each of the last two weeks, with

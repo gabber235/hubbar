@@ -733,6 +733,7 @@ final class AppModel {
         let gen = generation
         var outlook = Outlook(pools: pools, accounts: accounts, quotas: aggregator.quotas, settings: accountSettings, calendar: .current)
         outlook.credits = creditsBySource.compactMapValues(\.remainingDollars)
+        outlook.creditsSpentToday = creditsBySource.mapValues(\.spentTodayDollars)
         outlookTask = Task.detached(priority: .utility) {
             let result = Result { (try outlook.compute(store: store, now: now), try outlook.stats(store: store, now: now)) }
             await MainActor.run {

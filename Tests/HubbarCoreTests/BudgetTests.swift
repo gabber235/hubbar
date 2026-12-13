@@ -139,23 +139,29 @@ struct BudgetCreditsOutlookTests {
 
     /// Account a spends 20 dollars at 10:00 and at 14:00 every day from 2 Nov. Its window began
     /// 13 Nov: 120 dollars since then read 60%, so a percent is 2 dollars and 80 dollars are left
-    /// until the reset on 20 Nov.
-    private func outlook(balance: Double) throws -> [String: PoolOutlook] {
-        var day = date("2026-11-02T00:00:00Z")
+    /// until the reset on 20 Nov. Each id in `sharing` is one more account just like a, in a
+    /// budget of its own that ends in the same credits.
+    private func outlook(balance: Double, sharing: [String] = [], spentToday: Double = 0) throws -> [String: PoolOutlook] {
+        let ids = [a] + sharing.map(AccountID.init(rawValue:))
+        let window = QuotaWindow(length: .weekly, usedPercent: 60, resetsAt: date("2026-11-20T00:00:00Z"))
         var events: [UsageEvent] = []
-        while day < now {
-            for hour in [10.0, 14] {
-                events.append(UsageEvent(id: "keeper:\(events.count)", timestamp: day + hour * 3600, account: a, model: "claude-opus-5-5", tokens: TokenCounts(output: 1_000_000)))
+        for id in ids {
+            var day = date("2026-11-02T00:00:00Z")
+            while day < now {
+                for hour in [10.0, 14] {
+                    events.append(UsageEvent(id: "keeper:\(events.count)", timestamp: day + hour * 3600, account: id, model: "claude-opus-5-5", tokens: TokenCounts(output: 1_000_000)))
+                }
+                day += 86_400
             }
-            day += 86_400
+            try store.record([QuotaSample(account: id, observedAt: now, window: window)])
         }
         try store.insert(events)
-        let window = QuotaWindow(length: .weekly, usedPercent: 60, resetsAt: date("2026-11-20T00:00:00Z"))
-        try store.record([QuotaSample(account: a, observedAt: now, window: window)])
-        let accounts = [Account(id: a, provider: .claude, label: "a@example.com", status: .active, requestsServed: 0, recentRequests: [])]
-        let budget = Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .credits("openrouter")])
-        var outlook = Outlook(pools: Pool.resolve(budgets: [budget], accounts: accounts), accounts: accounts, quotas: [a: [window]], settings: [:], calendar: utc)
+        let accounts = ids.map { Account(id: $0, provider: .claude, label: "\($0.rawValue)@example.com", status: .active, requestsServed: 0, recentRequests: []) }
+        let budgets = [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .credits("openrouter")])]
+            + sharing.map { Config.Budget(id: $0, name: $0, steps: [.accounts([$0]), .credits("openrouter")]) }
+        var outlook = Outlook(pools: Pool.resolve(budgets: budgets, accounts: accounts), accounts: accounts, quotas: Dictionary(uniqueKeysWithValues: ids.map { ($0, [window]) }), settings: [:], calendar: utc)
         outlook.credits = ["openrouter": balance]
+        outlook.creditsSpentToday = ["openrouter": spentToday]
         return try outlook.compute(store: store, now: now)
     }
 
@@ -187,5 +193,33 @@ struct BudgetCreditsOutlookTests {
         let result = try outlook(balance: 50)
         // 40 on 18 Nov, then the first payment on 19 Nov empties the last 10.
         #expect(result["main/2"]?.runsOutAt == date("2026-11-19T10:00:00Z"))
+    }
+
+    /// One balance that two budgets end in pays for both once. Each alone would leave 20 of the
+    /// 100, but together 18 Nov costs 80 and the first payment on 19 Nov empties the last 20, so
+    /// both say the credits run out then and neither has any to spare. A balance of 200 lasts for
+    /// both, and each budget's step still costs only its own 80, not the 160 they take together.
+    @Test func creditsTwoBudgetsShareCountOnce() throws {
+        let result = try outlook(balance: 100, sharing: ["c"])
+        let credits = Pool.creditsAccount("openrouter")
+        for step in ["main/2", "c/2"] {
+            let outlook = try #require(result[step])
+            #expect(outlook.runsOutAt == date("2026-11-19T10:00:00Z"))
+            #expect(outlook.spareAtReset[credits] == 0)
+        }
+
+        let budgets = ["main", "c"].map { Config.Budget(id: $0, name: $0, steps: [.accounts([$0 == "main" ? "a" : $0]), .credits("openrouter")]) }
+        let forecast = BudgetForecast(outlooks: try outlook(balance: 200, sharing: ["c"]), credits: ["openrouter": 200], names: [:], now: now, calendar: utc)
+        for budget in budgets {
+            let cost = try #require(forecast.cost(ofStep: 1, in: budget))
+            #expect(abs(cost - 80) < 0.5)
+        }
+    }
+
+    /// The credits step reads today's use from what the provider reports spent today: 5 of a 100
+    /// balance is 5% of it.
+    @Test func theCreditsStepCountsWhatTheProviderSpentToday() throws {
+        let result = try outlook(balance: 100, spentToday: 5)
+        #expect(result["main/2"]?.usedToday == 5)
     }
 }

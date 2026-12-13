@@ -22,15 +22,14 @@ public struct BudgetForecast: Sendable {
         self.calendar = calendar
     }
 
-    /// What the credits step at `index` of `budget` is likely to cost before the reset, in dollars.
-    /// The simulation counts a credits balance in hundredths, so what it leaves unused is a percent
-    /// of the balance. Nil while either is unknown.
+    /// What the credits step at `index` of `budget` is likely to cost before the reset, in dollars:
+    /// what this budget itself draws from the balance, which other budgets may share. Nil while
+    /// the balance or the forecast is unknown.
     public func cost(ofStep index: Int, in budget: Config.Budget) -> Double? {
         guard budget.steps.indices.contains(index), case let .credits(source) = budget.steps[index],
               let balance = credits[source],
               let outlook = outlooks[Pool.stepID(budget: budget.id, index: index)] else { return nil }
-        let unused = min(100, max(0, outlook.spareAtReset[Pool.creditsAccount(source)] ?? 0))
-        return balance * (1 - unused / 100)
+        return min(balance, outlook.served)
     }
 
     /// The budget's forecast in a sentence or two, read along its whole stack: the first step that
