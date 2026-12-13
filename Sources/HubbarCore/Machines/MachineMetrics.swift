@@ -79,6 +79,13 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
     public var topCPUProcesses: [ProcessMetric]
     public var topMemoryProcesses: [ProcessMetric]
     public var t3Threads: [ThreadResourceUsage]
+    /// The disks a person fills, the start disk first; empty from an agent older than disks.
+    public var disks: [DiskUsage]
+
+    /// The disk closest to full, which says how much room the machine has left.
+    public var fullestDisk: DiskUsage? {
+        disks.max { $0.usedPercent < $1.usedPercent }
+    }
 
     public var memoryPercent: Double {
         memoryTotalBytes > 0 ? Double(memoryUsedBytes) / Double(memoryTotalBytes) * 100.0 : 0
@@ -101,7 +108,8 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         swapTotalBytes: UInt64 = 0,
         topCPUProcesses: [ProcessMetric] = [],
         topMemoryProcesses: [ProcessMetric] = [],
-        t3Threads: [ThreadResourceUsage] = []
+        t3Threads: [ThreadResourceUsage] = [],
+        disks: [DiskUsage] = []
     ) {
         self.hostname = hostname
         self.os = os
@@ -120,10 +128,33 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         self.topCPUProcesses = topCPUProcesses
         self.topMemoryProcesses = topMemoryProcesses
         self.t3Threads = t3Threads
+        self.disks = disks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hostname = try container.decode(String.self, forKey: .hostname)
+        os = try container.decode(String.self, forKey: .os)
+        arch = try container.decode(String.self, forKey: .arch)
+        observedAt = try container.decode(Date.self, forKey: .observedAt)
+        uptimeSeconds = try container.decode(UInt64.self, forKey: .uptimeSeconds)
+        cpuPercent = try container.decode(Double.self, forKey: .cpuPercent)
+        cpuCores = try container.decode(Int.self, forKey: .cpuCores)
+        load1m = try container.decode(Double.self, forKey: .load1m)
+        load5m = try container.decode(Double.self, forKey: .load5m)
+        load15m = try container.decode(Double.self, forKey: .load15m)
+        memoryUsedBytes = try container.decode(UInt64.self, forKey: .memoryUsedBytes)
+        memoryTotalBytes = try container.decode(UInt64.self, forKey: .memoryTotalBytes)
+        swapUsedBytes = try container.decode(UInt64.self, forKey: .swapUsedBytes)
+        swapTotalBytes = try container.decode(UInt64.self, forKey: .swapTotalBytes)
+        topCPUProcesses = try container.decode([ProcessMetric].self, forKey: .topCPUProcesses)
+        topMemoryProcesses = try container.decode([ProcessMetric].self, forKey: .topMemoryProcesses)
+        t3Threads = try container.decode([ThreadResourceUsage].self, forKey: .t3Threads)
+        disks = try container.decodeIfPresent([DiskUsage].self, forKey: .disks) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
-        case hostname, os, arch
+        case hostname, os, arch, disks
         case observedAt = "observed_at"
         case uptimeSeconds = "uptime_seconds"
         case cpuPercent = "cpu_percent"
@@ -138,6 +169,38 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         case topCPUProcesses = "top_cpu_processes"
         case topMemoryProcesses = "top_memory_processes"
         case t3Threads = "t3_threads"
+    }
+}
+
+/// How full one disk of a machine is.
+public struct DiskUsage: Codable, Hashable, Sendable, Identifiable {
+    public var name: String
+    public var mountPoint: String
+    public var totalBytes: UInt64
+    public var availableBytes: UInt64
+
+    public var id: String { mountPoint }
+    public var usedBytes: UInt64 { totalBytes > availableBytes ? totalBytes - availableBytes : 0 }
+    public var usedPercent: Double {
+        totalBytes > 0 ? Double(usedBytes) / Double(totalBytes) * 100.0 : 0
+    }
+    /// What a person calls it: the start disk's own name, or the folder it is mounted on.
+    public var label: String {
+        mountPoint == "/" || name.isEmpty ? (name.isEmpty ? "Start disk" : name) : (mountPoint as NSString).lastPathComponent
+    }
+
+    public init(name: String, mountPoint: String, totalBytes: UInt64, availableBytes: UInt64) {
+        self.name = name
+        self.mountPoint = mountPoint
+        self.totalBytes = totalBytes
+        self.availableBytes = availableBytes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case mountPoint = "mount_point"
+        case totalBytes = "total_bytes"
+        case availableBytes = "available_bytes"
     }
 }
 

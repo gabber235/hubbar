@@ -296,6 +296,7 @@ public struct InfiniteCanvasStudio: View {
                             source: source,
                             health: preview.sourceHealth[source.id] ?? .idle,
                             accountCount: preview.accounts.filter { $0.sourceID == source.id }.count,
+                            machine: preview.machines.first { $0.id == source.id },
                             selected: selection == .source(source.id),
                             portY: Self.portY(for: nodeID),
                             onSelect: { selection = .source(source.id) },
@@ -1029,6 +1030,8 @@ private struct SourceCanvasCard: View {
     let source: SourceConfig
     let health: SourceHealth
     let accountCount: Int
+    /// The machine's last reading, for a machine source.
+    var machine: MachineState? = nil
     let selected: Bool
     let portY: CGFloat
     let onSelect: () -> Void
@@ -1059,7 +1062,17 @@ private struct SourceCanvasCard: View {
                     .padding(.vertical, 2)
                     .background(Color.primary.opacity(0.06), in: Capsule())
                 Spacer()
-                if accountCount > 0 {
+                if let snapshot = machine?.snapshot {
+                    HStack(spacing: 8) {
+                        Text(verbatim: "CPU \(snapshot.cpuPercent.percent)")
+                        if let disk = snapshot.fullestDisk {
+                            Text(verbatim: "Disk \(disk.usedPercent.percent)")
+                                .foregroundStyle(disk.usedPercent >= 80 ? MachineDiskBlock.tone(disk.usedPercent).text : .secondary)
+                        }
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                } else if accountCount > 0 {
                     Text("\(accountCount) tracked")
                         .font(.caption2)
                         .foregroundStyle(.secondary)

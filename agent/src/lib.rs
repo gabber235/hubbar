@@ -62,6 +62,56 @@ pub struct MachineSnapshot {
     pub top_cpu_processes: Vec<ProcessMetric>,
     pub top_memory_processes: Vec<ProcessMetric>,
     pub t3_threads: Vec<ThreadResourceUsage>,
+    /// The disks a person thinks of, the start disk first. Older agents send none.
+    #[serde(default)]
+    pub disks: Vec<DiskUsage>,
+}
+
+/// How full one disk is.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DiskUsage {
+    pub name: String,
+    pub mount_point: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+}
+
+/// Mount points that are parts of the system rather than disks a person fills: macOS's hidden
+/// APFS volumes, and Linux's boot, snap and kernel file systems.
+const SYSTEM_MOUNTS: [&str; 8] = [
+    "/System/Volumes/",
+    "/private/var/vm",
+    "/boot",
+    "/snap/",
+    "/run",
+    "/dev",
+    "/sys",
+    "/proc",
+];
+
+/// The disks worth showing, the start disk first: system mounts, disks under 1 GiB, and second
+/// mounts of a disk already listed (same size and same free space) are left out.
+pub fn pick_disks(mut disks: Vec<DiskUsage>) -> Vec<DiskUsage> {
+    disks.retain(|disk| {
+        disk.total_bytes >= 1 << 30
+            && !SYSTEM_MOUNTS
+                .iter()
+                .any(|prefix| disk.mount_point.starts_with(prefix))
+    });
+    disks.sort_by(|a, b| {
+        (a.mount_point != "/")
+            .cmp(&(b.mount_point != "/"))
+            .then(a.mount_point.len().cmp(&b.mount_point.len()))
+            .then(a.mount_point.cmp(&b.mount_point))
+    });
+    let mut seen: Vec<(u64, u64)> = Vec::new();
+    disks.retain(|disk| {
+        let key = (disk.total_bytes, disk.available_bytes);
+        let fresh = !seen.contains(&key);
+        seen.push(key);
+        fresh
+    });
+    disks
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -556,7 +606,49 @@ mod tests {
             top_cpu_processes: vec![],
             top_memory_processes: vec![],
             t3_threads: vec![],
+            disks: vec![],
         }
+    }
+
+    fn disk(mount: &str, total_gib: u64, free_gib: u64) -> DiskUsage {
+        DiskUsage {
+            name: mount.to_string(),
+            mount_point: mount.to_string(),
+            total_bytes: total_gib << 30,
+            available_bytes: free_gib << 30,
+        }
+    }
+
+    #[test]
+    fn picks_the_disks_a_person_fills() {
+        let picked = pick_disks(vec![
+            disk("/Volumes/Backup", 2000, 900),
+            disk("/System/Volumes/Data", 1000, 400),
+            disk("/System/Volumes/VM", 1000, 400),
+            disk("/", 1000, 400),
+            disk("/home", 1000, 400),
+            disk("/boot/efi", 1, 0),
+            disk("/mnt/tiny", 0, 0),
+            disk("/data", 500, 100),
+        ]);
+        let mounts: Vec<&str> = picked.iter().map(|d| d.mount_point.as_str()).collect();
+        assert_eq!(mounts, vec!["/", "/data", "/Volumes/Backup"]);
+    }
+
+    #[test]
+    fn reads_a_snapshot_without_disks() {
+        let mut json = serde_json::to_value(sample_snapshot()).unwrap();
+        json.as_object_mut().unwrap().remove("disks");
+        let read: MachineSnapshot = serde_json::from_value(json).unwrap();
+        assert!(read.disks.is_empty());
+        let mut with = sample_snapshot();
+        with.disks = vec![disk("/", 1000, 400)];
+        let text = serde_json::to_string(&with).unwrap();
+        assert!(text.contains(r#""mount_point":"/""#));
+        assert_eq!(
+            serde_json::from_str::<MachineSnapshot>(&text).unwrap(),
+            with
+        );
     }
 
     #[test]

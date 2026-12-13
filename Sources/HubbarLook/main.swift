@@ -274,6 +274,7 @@ MainActor.assumeIsolated {
                 let machinePanel = HoverPanelLayout(id: "hover-machine", name: "Machine", trigger: .machine, blocks: [
                     Block(kind: .machineCPU, width: .regular),
                     Block(kind: .machineMemory, width: .regular),
+                    Block(kind: .machineDisk, width: .wide),
                     Block(kind: .machineProcesses, width: .wide),
                 ])
                 try still(HoverView(content: live, subject: .machine(machine.id), panel: machinePanel), appearance: appearance, to: folder.appending(path: "hover-machine.png"))

@@ -103,4 +103,8 @@ slices:
     status: done
     note: alerts are settings on each box, as picked. Every budget has an Alerts tab with one rule, on by default, to tell when it may run out before the reset (how likely is 20, 50 or 80 percent); a budget that hands over to another leaves the alert to that one. A machine's editor takes CPU and memory bars, off by default, told once the machine stays above for 10 minutes. An alert is told once with a macOS notification and again only after it clears a little under its bar; the told ids are kept across launches. The live bar names what is on alert and goes to it, and the budget card carries an alert badge. Disk alerts wait for disk numbers
 
-next: build disk, then errors
+  - id: disk
+    tests: [agent picks the disks a person fills, app reads disks and older agents without them, disk block shows the fullest disk, disk alert]
+    status: done
+    note: hubbar-node now sends each disk's size and free space, leaving out system volumes, disks under 1 GiB and second mounts of one disk. The app reads them (an older agent sends none), the new Machine Disk block shows the fullest disk and each disk's room, the machines list and the machine's card on the canvas say Disk, the Machines starting point adds a Disk block, and a machine's editor takes a disk bar whose alert looks at the disk now, since disks fill slowly. Network stays for later
+next: build errors
