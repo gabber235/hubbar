@@ -107,10 +107,10 @@ final class StudioEditor {
     }
 }
 
-/// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, and Escape
-/// closes what is open.
+/// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, Command K opens
+/// Find or do anything, Command N opens the Add menu, and Escape closes what is open.
 public enum StudioUndoKey: Equatable, Sendable {
-    case undo, redo, close
+    case undo, redo, close, find, add
 
     public init?(_ event: NSEvent) {
         guard event.type == .keyDown else { return nil }
@@ -118,10 +118,12 @@ public enum StudioUndoKey: Equatable, Sendable {
             self = .close
             return
         }
-        guard event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
-        switch event.modifierFlags.intersection(.deviceIndependentFlagsMask) {
-        case .command: self = .undo
-        case [.command, .shift]: self = .redo
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
+        case ("z", .command): self = .undo
+        case ("z", [.command, .shift]): self = .redo
+        case ("k", .command): self = .find
+        case ("n", .command): self = .add
         default: return nil
         }
     }

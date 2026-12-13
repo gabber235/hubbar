@@ -1,0 +1,195 @@
+import HubbarCore
+import SwiftUI
+
+/// The one Add menu, Find or do anything, and going to a box: what makes each kind of thing, the
+/// commands the palette offers, and the camera moves that bring a box into view.
+extension InfiniteCanvasStudio {
+    func toggleAddMenu() {
+        withAnimation(.snappy(duration: 0.2)) {
+            commandsOpen = false
+            addMenuOpen.toggle()
+        }
+    }
+
+    func toggleCommands() {
+        withAnimation(.snappy(duration: 0.2)) {
+            addMenuOpen = false
+            commandsOpen.toggle()
+        }
+    }
+
+    /// Makes one thing of `kind` and selects it. A block opens the block library instead, since
+    /// a block needs a place to go.
+    func add(_ kind: StudioAddKind) {
+        addMenuOpen = false
+        switch kind {
+        case .source:
+            addSource(.cliProxy)
+        case .budget:
+            let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
+            let newBudget = Config.Budget(id: id, name: "New budget", steps: [.accounts([])])
+            editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
+            selection = .pool(id)
+        case .menuBarItem:
+            let id = layout.addMenuBarItem(
+                name: "Item \(layout.items.count + 1)",
+                menuBar: [Block(kind: .name, width: .compact), Block(kind: .outlook, width: .regular)],
+                blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]
+            )
+            selection = .menuItem(id)
+        case .hoverPanel:
+            let id = layout.addHoverPanel(
+                name: "Hover \(layout.hoverPanels.count + 1)",
+                trigger: .pool,
+                blocks: [Block(kind: .name, width: .wide), Block(kind: .today, width: .wide)]
+            )
+            selection = .hoverPanel(id)
+        case .block:
+            closePalette()
+            withAnimation(.snappy(duration: 0.2)) { paletteOpen = true }
+        case .area:
+            var id = ""
+            editCanvas { id = $0.addArea(centeredOn: visibleCenter) }
+            selection = .area(id)
+        case .note:
+            var id = ""
+            editCanvas { id = $0.addNote(centeredOn: visibleCenter) }
+            selection = .note(id)
+        }
+    }
+
+    func arrange(preview: MenuContent, wires: [StudioLink]) {
+        let arranged = StudioGraph.arrangedPositions(
+            sources: preview.sources,
+            pools: cardPools(in: preview),
+            items: layout.items,
+            hoverPanels: layout.hoverPanels,
+            links: wires,
+            nodeSizes: nodeSizes
+        )
+        withAnimation(.snappy(duration: 0.3)) {
+            layout.canvas.positions = arranged.positions
+            viewport = CanvasViewport.fit(bounds: arranged.bounds, in: viewportSize)
+        }
+    }
+
+    func zoom(by step: CGFloat) {
+        let center = CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
+        withAnimation(.easeOut(duration: 0.15)) {
+            viewport = viewport.zoomed(to: viewport.zoom + step, around: center)
+        }
+    }
+
+    func showEverything(preview: MenuContent) {
+        let bounds = currentContentBounds(in: layout, preview: preview)
+        withAnimation(.easeOut(duration: 0.15)) {
+            viewport = bounds.width > 1 ? CanvasViewport.fit(bounds: bounds, in: viewportSize) : CanvasViewport()
+        }
+    }
+
+    /// The menu bar item being edited, itself or through one of its blocks.
+    var selectedItemID: String? {
+        switch selection {
+        case let .menuItem(id): id
+        case let .block(id):
+            switch layout.locateAnywhere(id)?.target {
+            case let .menuBar(itemID)?, let .column(itemID, _)?: itemID
+            default: nil
+            }
+        default: nil
+        }
+    }
+
+    /// Selects a box and slides the camera so the box sits in the middle of the canvas.
+    func goTo(_ target: StudioSelection, preview: MenuContent) {
+        selection = target
+        guard let frame = worldFrame(of: target, preview: preview) else { return }
+        let pan = CGSize(
+            width: viewportSize.width / 2 - frame.midX * viewport.zoom,
+            height: viewportSize.height / 2 - frame.midY * viewport.zoom
+        )
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
+            viewport = CanvasViewport(pan: pan, zoom: viewport.zoom)
+        }
+    }
+
+    /// Where a selectable box sits on the canvas, in world units.
+    func worldFrame(of target: StudioSelection, preview: MenuContent) -> CGRect? {
+        let canvas = layout.canvas
+        switch target {
+        case let .area(id):
+            return canvas.areas.first { $0.id == id }.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+        case let .note(id):
+            return canvas.notes.first { $0.id == id }.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: 120) }
+        default:
+            guard let node = target.node else { return nil }
+            let nodeID = node.id
+            let spot = position(for: nodeID, in: layout, preview: preview)
+            let size = nodeSizes[nodeID] ?? CGSize(width: estimatedWidth(for: nodeID, in: layout), height: 160)
+            return CGRect(x: spot.x, y: spot.y, width: size.width, height: size.height)
+        }
+    }
+
+    /// Everything Find or do anything offers: each box and saved view to go to, each kind to add,
+    /// and the studio's own actions.
+    func commands(preview: MenuContent, wires: [StudioLink]) -> [StudioCommand] {
+        var found: [StudioCommand] = []
+        func goTo(_ id: String, _ title: String, _ detail: String, _ symbol: String, _ target: StudioSelection) {
+            found.append(StudioCommand(id: "go:\(id)", title: title, detail: detail, symbol: symbol, group: .goTo) {
+                self.goTo(target, preview: preview)
+            })
+        }
+        for source in preview.sources {
+            goTo("source:\(source.id)", source.displayName, "Source", "server.rack", .source(source.id))
+        }
+        for pool in cardPools(in: preview) {
+            goTo("pool:\(pool.id)", pool.name, "Budget", "square.stack.3d.up", .pool(pool.id))
+        }
+        for item in layout.items {
+            goTo("item:\(item.id)", item.name, "Menu bar item", "menubar.rectangle", .menuItem(item.id))
+        }
+        for panel in layout.hoverPanels {
+            goTo("hover:\(panel.id)", panel.name, "Hover panel", "rectangle.on.rectangle", .hoverPanel(panel.id))
+        }
+        for area in layout.canvas.areas {
+            goTo("area:\(area.id)", area.title.isEmpty ? "Area" : area.title, "Area", "rectangle.dashed", .area(area.id))
+        }
+        for note in layout.canvas.notes {
+            let firstLine = note.text.split(separator: "\n").first.map(String.init) ?? ""
+            goTo("note:\(note.id)", firstLine.isEmpty ? "Empty note" : firstLine, "Note", "note.text", .note(note.id))
+        }
+        for view in layout.canvas.views {
+            found.append(StudioCommand(id: "view:\(view.id)", title: view.name, detail: "Saved view", symbol: "eye", group: .goTo) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { viewport = CanvasViewport(camera: view.camera) }
+            })
+        }
+
+        for kind in StudioAddKind.allCases where kind != .source {
+            found.append(StudioCommand(id: "add:\(kind.rawValue)", title: "Add a \(kind.title.lowercased())", detail: kind.summary, symbol: kind.symbol, group: .add) {
+                add(kind)
+            })
+        }
+        for choice in StudioSourceChoice.allCases {
+            found.append(StudioCommand(id: "add-source:\(choice.kind.rawValue)", title: "Add a source: \(choice.title)", detail: choice.summary, symbol: choice.symbol, group: .add) {
+                addSource(choice.kind)
+            })
+        }
+
+        found += [
+            StudioCommand(id: "do:arrange", title: "Arrange", detail: "Tidy every box left to right by what feeds what", symbol: "sparkles.rectangle.stack", group: .act) {
+                arrange(preview: preview, wires: wires)
+            },
+            StudioCommand(id: "do:everything", title: "Show everything", detail: "Fit all boxes in view", symbol: "arrow.up.left.and.arrow.down.right", group: .act) {
+                showEverything(preview: preview)
+            },
+            StudioCommand(id: "do:save-view", title: "Save view", detail: "Keep where the canvas looks now", symbol: "plus.rectangle.on.rectangle", group: .act) {
+                editCanvas { _ = $0.saveView(viewport.camera) }
+            },
+            StudioCommand(id: "do:undo", title: "Undo", detail: "Take back the last change", symbol: "arrow.uturn.backward", group: .act) { undoStep() },
+            StudioCommand(id: "do:redo", title: "Redo", detail: "Make the change you took back again", symbol: "arrow.uturn.forward", group: .act) { redoStep() },
+            StudioCommand(id: "do:zoom-in", title: "Zoom in", detail: "Look closer", symbol: "plus.magnifyingglass", group: .act) { zoom(by: 0.1) },
+            StudioCommand(id: "do:zoom-out", title: "Zoom out", detail: "See more", symbol: "minus.magnifyingglass", group: .act) { zoom(by: -0.1) },
+        ]
+        return found
+    }
+}

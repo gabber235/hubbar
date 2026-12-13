@@ -92,7 +92,8 @@ slices:
     note: the menu card edits in place; a ghost column adds a column or takes a dropped block, each column's menu moves or removes it, the column last clicked shows plus lines that open the block library at that spot. Dragging a block out of its column froze the drag, because its view went away with the gesture; the drawn layout now keeps it, hidden, until the drop
   - id: add-and-command
     tests: [one Add menu creates each kind, command palette finds and runs actions, live menu bar opens an item]
-    status: todo
+    status: done
+    note: the toolbar's Add button and Command N open one Add menu with a line on each kind; Find and Command K open Find or do anything, which goes to any box or saved view and runs adds and studio actions; the live menu bar strip across the top opens an item on the canvas; the block library has a search field. Right click on the canvas is not in yet
   - id: first-run
     tests: [empty studio shows starting points, each starting point builds its boxes]
     status: todo
@@ -100,4 +101,4 @@ slices:
     tests: [budget runs out before reset notifies once, machine threshold notifies]
     status: todo
 
-next: build the Add menu and command palette
+next: build first run

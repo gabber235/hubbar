@@ -328,6 +328,9 @@ MainActor.assumeIsolated {
             // A menu's column being edited: its plus lines, its column menu button and the ghost column.
             let firstColumn = SurfaceTarget.column(itemID: "main", columnID: "col-1")
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, activeTarget: firstColumn).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-menu-column.png"))
+            // The one Add menu, and Find or do anything with nothing typed yet.
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, addMenuOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-add-menu.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, commandsOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-find.png"))
         }
     } catch {
         FileHandle.standardError.write(Data("HubbarLook: \(error)\n".utf8))

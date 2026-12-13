@@ -40,20 +40,22 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
     )
     rig.check(canvas.positions["source:mac-studio"] == studioSpots["source:mac-studio"], "a node outside the area stays where it was")
 
-    // 2. Add a note with the toolbar button and type into it.
-    try await rig.click(StudioToolbar.note(in: rig))
+    // 2. Add a note from the Add menu and type into it.
+    try await rig.click(StudioToolbar.add(in: rig))
+    try rig.snapshot("areas-3a-add-menu")
+    try await rig.click(StudioToolbar.addNote(in: rig))
     let typed = "Budgets\nClaude first, then Gemini.\nCodex stays apart.\nThe hub feeds both.\nCheck weekly."
     try await rig.type(typed)
     try rig.snapshot("areas-3-note-typed")
     // Drag the note being edited by its grip onto the hub's wires: it draws above them.
-    let grip = rig.window(430, 371)
+    let grip = rig.window(430, 419)
     try await rig.drag(from: grip, to: CGPoint(x: grip.x, y: grip.y - 70), hold: .milliseconds(200))
     try rig.snapshot("areas-3b-note-over-wires")
 
     // 3. Click the empty canvas to finish the note, then save the view, pan away, then return to it.
     // The text is saved once, when editing ends.
     try await rig.click(rig.window(930, 600))
-    rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the toolbar saves the text typed into it")
+    rig.check(stage.layout.canvas.notes.count == 2 && stage.layout.canvas.notes.last?.text == typed, "a note added from the Add menu saves the text typed into it")
     try await rig.click(StudioToolbar.saveView(in: rig))
     let viewRect = CGRect(x: 0, y: 150, width: 850, height: 500)
     let saved = rig.pixels(viewRect)
@@ -87,7 +89,9 @@ func playStudioAreas(to folder: URL) async throws -> [String] {
 /// The toolbar is centered under the canvas, so these hold while its contents stay the same.
 @MainActor
 private enum StudioToolbar {
-    static func note(in rig: StudioRig) -> CGPoint { rig.window(809, 764) }
+    static func add(in rig: StudioRig) -> CGPoint { rig.window(519, 764) }
+    /// The Note row of the open Add menu.
+    static func addNote(in rig: StudioRig) -> CGPoint { rig.window(480, 665) }
     static func saveView(in rig: StudioRig) -> CGPoint { rig.window(642, 721) }
     static func firstView(in rig: StudioRig) -> CGPoint { rig.window(591, 721) }
 }

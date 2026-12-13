@@ -192,8 +192,9 @@ final class StudioRig {
 
     /// A world point on the canvas, as a point in the window (AppKit's origin is bottom left).
     func at(_ world: CGPoint) -> CGPoint {
+        // The canvas starts under the live menu bar strip.
         let screen = viewport.screenPoint(for: CanvasPoint(x: world.x, y: world.y))
-        return CGPoint(x: screen.x, y: size.height - screen.y)
+        return CGPoint(x: screen.x, y: size.height - InfiniteCanvasStudio.liveBarHeight - screen.y)
     }
 
     /// A point given from the window's top left, as AppKit wants it.
@@ -332,7 +333,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }
@@ -406,7 +407,7 @@ private func playStudioWires(to folder: URL) async throws -> [String] {
     )
     try await rig.click(rig.at(onWire))
     try rig.snapshot("7-link-selected")
-    try await rig.click(rig.window(334, 233)) // the Unlink button, under the wire's middle
+    try await rig.click(rig.window(334, 281)) // the Unlink button, under the wire's middle
     try rig.snapshot("8-unlinked")
     rig.check(machineBlocks() == 0, "selecting the wire and pressing Unlink removes the Mac Studio block")
 
