@@ -153,7 +153,7 @@ fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> Machin
     });
     let top_cpu_processes = all_procs.iter().take(12).cloned().collect();
 
-    all_procs.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
+    sort_by_memory(&mut all_procs);
     let top_memory_processes = all_procs.iter().take(12).cloned().collect();
 
     MachineSnapshot {
@@ -176,6 +176,11 @@ fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> Machin
         t3_threads,
         disks: collect_disks(),
     }
+}
+
+/// Sorts processes by memory, largest first; processes that use the same memory keep their order.
+fn sort_by_memory(processes: &mut [ProcessMetric]) {
+    processes.sort_by_key(|p| std::cmp::Reverse(p.memory_bytes));
 }
 
 fn collect_disks() -> Vec<DiskUsage> {
@@ -325,5 +330,26 @@ fn main() {
         let t = token.clone();
         let guard = ConnectionGuard(Arc::clone(&active_connections));
         thread::spawn(move || handle_client(incoming, s, t, guard));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorts_by_memory_largest_first_keeping_ties_in_order() {
+        let proc = |pid: u32, memory_bytes: u64| ProcessMetric {
+            pid,
+            name: format!("p{pid}"),
+            cpu_percent: 0.0,
+            memory_bytes,
+            project: None,
+            t3_thread_id: None,
+        };
+        let mut procs = vec![proc(1, 100), proc(2, 300), proc(3, 100), proc(4, 200)];
+        sort_by_memory(&mut procs);
+        let pids: Vec<u32> = procs.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![2, 4, 1, 3]);
     }
 }

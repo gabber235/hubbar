@@ -16,7 +16,7 @@ func playStudioFind(to folder: URL) async throws -> [String] {
     let rig = try await StudioRig(stage: stage, folder: folder)
     let file = try await rig.record("studio-find.mp4")
     try rig.snapshot("find-1-before")
-    // The canvas between the live menu bar and the views strip, from the window's bottom left.
+    // The canvas between the live menu bar and the views strip, from the window's top left.
     let canvas = CGRect(x: 0, y: 150, width: rig.size.width, height: 560)
 
     // 1. Command N opens the Add menu; its Menu bar item row adds a menu bar item.

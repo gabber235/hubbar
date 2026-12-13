@@ -297,7 +297,8 @@ final class StudioRig {
         }
     }
 
-    /// The window's pixels inside `rect` (from the bottom left), or all of it.
+    /// The window's pixels inside `rect`, or all of it. The host view is flipped, so `rect` counts
+    /// from the window's top left, unlike the click points `at` and `window` give.
     func pixels(_ rect: CGRect? = nil) -> NSBitmapImageRep {
         let area = rect ?? host.bounds
         let rep = host.bitmapImageRepForCachingDisplay(in: area)!
