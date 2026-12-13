@@ -120,6 +120,14 @@ private final class PlayWindow: NSWindow {
     override var canBecomeMain: Bool { false }
     override var isKeyWindow: Bool { true }
 
+    /// Where the person's own pointer is, always far outside this window. The window ignores their
+    /// clicks, but SwiftUI reads this when the canvas lays out to decide what lies under the
+    /// pointer, so a block they happen to point at through the windows above lit up in the film's
+    /// pictures, and a picture taken after the camera moved could differ from one taken before.
+    /// Like ignoring their clicks, this keeps their pointer out of the film for as long as the
+    /// window sits on their screen; the script's own events never set hover, so nothing relies on it.
+    override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -10_000, y: -10_000) }
+
     /// Keys that reached the end of the responder chain with nothing to handle them. AppKit would
     /// beep for each; the film counts them instead and fails, so it never makes a sound.
     private(set) var unhandledKeys: [String] = []
