@@ -16,6 +16,15 @@ use = ["devenv", "safety", "commits", "actions", "github", "osv-scanner"]
 
 no_proof = ["*.md", "docs/**"]
 
+# The app targets macOS 27 and only builds on a Mac with Xcode, free on a public repo. CI splits
+# the proof into legs, one runner each, that run side by side: the checks a `job` names below go
+# to that job's leg (the stills, the films and app window, the studio plays), the rest to the plain
+# `macos` leg.
+[platform.macos]
+runs-on = "macos-26"
+os = "macos"
+default = true
+
 # The unit tests: hub and Usage Keeper parsing, forecasts, layout, config, Keychain. Their
 # coverage (lcov) lets Fearlezz name changed lines no test ran, and junit + test_files count tests
 # and prove red-before-green on fixes.
@@ -74,6 +83,7 @@ light = true
 [check.look]
 run = "swift run -q HubbarLook \"$FEARLEZZ_OUT/stills\""
 stage = "look"
+job = "stills"
 stills = "stills/**/*.png"
 
 # Films of the menu and the pop-up while the sample data steps from on track to running out and
@@ -82,6 +92,7 @@ stills = "stills/**/*.png"
 [check.motion]
 run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
+job = "films"
 films = "films/**/*.mp4"
 
 # A film of the studio canvas driven by real AppKit pointer and key events: wires dragged,
@@ -90,14 +101,16 @@ films = "films/**/*.mp4"
 [check.studio-play]
 run = "swift run -q HubbarLook studio \"$FEARLEZZ_OUT/studio\""
 stage = "look"
+job = "studio"
 films = "studio/*.mp4"
 
 # The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
 # once with the same sample data as HubbarLook, so the still holds no one's accounts. Fearlezz
-# records the window, which needs Screen Recording, so it runs on a developer's Mac, not in CI.
+# records the window, which needs Screen Recording (CI's Mac runners have it).
 [check.app-look]
 run = 'app="$(build-app | tail -1)" && exec "$app/Contents/MacOS/Hubbar" --look'
 stage = "look"
+job = "films"
 # The app never quits by itself, so Fearlezz stops it after a few seconds.
 record = { still = "window", seconds = 5 }
 

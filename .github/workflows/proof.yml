@@ -1,5 +1,6 @@
-# Written by `fearlezz setup init`: proves every pull request and push with the checks
-# in fearlezz.toml. Make its `proof` job a required check of main.
+# Proves every pull request and push with the checks in fearlezz.toml. The proof is split over
+# legs that run side by side (fearlezz.toml names them), so the slow looks do not wait on each
+# other. The `proof` job combines the legs into one proof: make it a required check of main.
 name: proof
 on:
   pull_request:
@@ -7,20 +8,24 @@ on:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
+# Each job adds only what it needs.
 permissions:
   contents: read
-  # The proof page and review need this and the Fearlezz GitHub App installed; without
-  # either, CI still proves the commit but sends nothing and shows no page.
-  id-token: write
+# A newer push to a pull request cancels the run of the one before it; each push to main is
+# proven to its end.
+concurrency:
+  group: proof-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  proof:
-    # A Mac with Xcode: the app targets macOS 27 and only builds there. Free on a public repo.
-    runs-on: macos-26
-    # A newer push to a pull request cancels the run of the one before it; each push to
-    # main is proven to its end.
-    concurrency:
-      group: proof-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  plan:
+    # Reads git only, so any runner does.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # A pull request reuses passes from the proof its base commit's push kept.
+      actions: read
+    outputs:
+      legs: ${{ steps.plan.outputs.legs }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -28,7 +33,57 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The same Fearlezz release as devenv.yaml pins, so CI writes the same skill files.
+      - id: plan
+        uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
+        with:
+          version: v0.6.0
+          plan: true
+  leg:
+    needs: plan
+    # Every check reused from the base commit's proof leaves no leg to run.
+    if: needs.plan.outputs.legs != '[]'
+    name: leg ${{ matrix.leg }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+      # The proof page and review need this and the Fearlezz GitHub App installed; without
+      # either, CI still proves the commit but sends nothing and shows no page.
+      id-token: write
+    timeout-minutes: ${{ matrix.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
         with:
           version: v0.6.0
           devenv: true
+          leg: ${{ toJSON(matrix) }}
+  # The required check: a leg that failed, was cancelled or never ran leaves it not proven.
+  proof:
+    needs: [plan, leg]
+    # Also after a failed, skipped or cancelled leg, which leaves the commit not proven. A gate
+    # that did not run would count as passed for the required check.
+    if: always()
+    # Reads git and the legs' bundles only, so any runner does.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The legs' bundles, and the base commit's proof to reuse passes from.
+      actions: read
+      # The proof page and review, as for the legs.
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
+        with:
+          version: v0.6.0
+          gate: true
