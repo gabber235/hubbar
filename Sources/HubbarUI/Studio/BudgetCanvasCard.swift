@@ -300,14 +300,24 @@ struct BudgetCanvasCard: View {
     /// The budget's note, typed in place and saved when typing ends.
     private var notePane: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextEditor(text: $note)
+            // The hidden copy of the text sizes the editor, which grows with the note rather than
+            // scrolling: the canvas takes every scroll to pan.
+            Text(note + "\n")
                 .font(.callout)
-                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+                .hidden()
+                .overlay {
+                    TextEditor(text: $note)
+                        .font(.callout)
+                        .scrollContentBackground(.hidden)
+                        .scrollDisabled(true)
+                        .focused($focus, equals: .note)
+                }
                 .padding(6)
-                .frame(height: 120)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-                .focused($focus, equals: .note)
             Text("Anything worth keeping with this budget: what it is for, who shares it, when it renews.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)

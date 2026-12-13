@@ -78,16 +78,16 @@ func playStudioBudget(to folder: URL) async throws -> [String] {
         "Command Z takes back the rename only"
     )
 
-    // 6. The Forecast tab says the outlook of each step: the spare step runs out, so a warning
-    // line shows in the out color that the Stack tab's pane does not hold in the same place.
-    let paneTop = card(0, BudgetSpots.paneTop)
-    let pane = CGRect(x: paneTop.x, y: rig.size.height - paneTop.y, width: BudgetCanvasCardWidth * rig.viewport.zoom, height: 140 * rig.viewport.zoom)
-    let stackPane = rig.pixels(pane).tiffRepresentation
+    // 6. The Forecast tab says the outlook of each step under its own bar: the step that runs out
+    // fills its bar in the out color from the left, where the Stack tab holds only names.
+    let stripTop = card(14, BudgetSpots.paneTop)
+    let strip = CGRect(x: stripTop.x, y: rig.size.height - stripTop.y, width: 100 * rig.viewport.zoom, height: 140 * rig.viewport.zoom)
+    let stackRed = outShare(rig.pixels(strip))
     try await rig.click(card(BudgetSpots.forecastTab.x, BudgetSpots.tabs))
     try rig.snapshot("budget-8-forecast")
     rig.check(
-        rig.pixels(pane).tiffRepresentation != stackPane && outShare(rig.pixels(pane)) > 0.002,
-        "the Forecast tab draws each step's outlook, with the step that runs out in the warning color"
+        stackRed < 0.001 && outShare(rig.pixels(strip)) > 0.002,
+        "the Forecast tab draws each step's outlook bar, the step that runs out in the warning color"
     )
 
     // 7. The Notes tab takes a typed note, saved once when the person leaves the tab.
@@ -128,10 +128,6 @@ private enum BudgetSpots {
     static let paneTop: CGFloat = 95
     static let note = CGPoint(x: 150, y: 160)
 }
-
-/// The open card's width in world units, as BudgetCanvasCard.openWidth sets it (internal to
-/// HubbarUI, so the film keeps its own copy).
-private let BudgetCanvasCardWidth: CGFloat = 400
 
 /// The share of pixels in the warning red, as a step that runs out draws it.
 @MainActor
