@@ -18,7 +18,8 @@ no_proof = ["*.md", "docs/**"]
 
 # The app targets macOS 27 and only builds on a Mac with Xcode, free on a public repo. CI splits
 # the proof into legs, one runner each, that run side by side: the checks a `job` names below go
-# to that job's leg (the stills, the films, the studio plays), the rest to the plain `macos` leg.
+# to that job's leg (the stills, the films and app window, the studio plays), the rest to the plain
+# `macos` leg.
 [platform.macos]
 runs-on = "macos-26"
 os = "macos"
@@ -105,7 +106,7 @@ films = "studio/*.mp4"
 
 # The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
 # once with the same sample data as HubbarLook, so the still holds no one's accounts. Fearlezz
-# records the window, which needs Screen Recording, so it runs on a developer's Mac, not in CI.
+# records the window, which needs Screen Recording (CI's Mac runners have it).
 [check.app-look]
 run = 'app="$(build-app | tail -1)" && exec "$app/Contents/MacOS/Hubbar" --look'
 stage = "look"

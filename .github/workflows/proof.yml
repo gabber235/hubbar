@@ -67,9 +67,9 @@ jobs:
   # The required check: a leg that failed, was cancelled or never ran leaves it not proven.
   proof:
     needs: [plan, leg]
-    # Also after a failed or skipped leg, which leaves the commit not proven; a run a newer push
-    # cancelled needs no verdict.
-    if: ${{ !cancelled() }}
+    # Also after a failed, skipped or cancelled leg, which leaves the commit not proven. A gate
+    # that did not run would count as passed for the required check.
+    if: always()
     # Reads git and the legs' bundles only, so any runner does.
     runs-on: ubuntu-latest
     permissions:
