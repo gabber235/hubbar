@@ -34,9 +34,9 @@ jobs:
           persist-credentials: false
       # The same Fearlezz release as devenv.yaml pins, so CI writes the same skill files.
       - id: plan
-        uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
+        uses: fearlezz-dev/fearlezz@581881ecd1454e1cbdcfd41d9842e6ff0951e536 # v0.6.1
         with:
-          version: v0.6.0
+          version: v0.6.1
           plan: true
   leg:
     needs: plan
@@ -59,9 +59,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
+      - uses: fearlezz-dev/fearlezz@581881ecd1454e1cbdcfd41d9842e6ff0951e536 # v0.6.1
         with:
-          version: v0.6.0
+          version: v0.6.1
           devenv: true
           leg: ${{ toJSON(matrix) }}
   # The required check: a leg that failed, was cancelled or never ran leaves it not proven.
@@ -83,7 +83,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: fearlezz-dev/fearlezz@9d3adf3de5a33233d6f0b872ab5a37ee67a661fb # v0.6.0
+      - uses: fearlezz-dev/fearlezz@581881ecd1454e1cbdcfd41d9842e6ff0951e536 # v0.6.1
         with:
-          version: v0.6.0
+          version: v0.6.1
           gate: true

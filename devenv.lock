@@ -22,16 +22,16 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796026499,
-        "narHash": "sha256-MXoTfUdHrIRsDSoLjradKoPgsaLrx6QAnL2j8VEomys=",
+        "lastModified": 1796081537,
+        "narHash": "sha256-e7okMsZSXD4N0I+HgHAy/Y8R0fBAxFomICs6tnlJ40U=",
         "owner": "fearlezz-dev",
         "repo": "fearlezz",
-        "rev": "9d3adf3de5a33233d6f0b872ab5a37ee67a661fb",
+        "rev": "581881ecd1454e1cbdcfd41d9842e6ff0951e536",
         "type": "github"
       },
       "original": {
         "owner": "fearlezz-dev",
-        "ref": "v0.6.0",
+        "ref": "v0.6.1",
         "repo": "fearlezz",
         "type": "github"
       }
