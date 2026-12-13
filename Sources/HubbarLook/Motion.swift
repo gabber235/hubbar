@@ -50,7 +50,7 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             host.appearance = NSAppearance(named: appearance)
             host.frame = CGRect(origin: .zero, size: size)
 
-            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            let window = MotionWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host
             window.appearance = host.appearance
             window.isReleasedWhenClosed = false
@@ -97,6 +97,15 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             print(file.path(percentEncoded: false))
         }
     }
+}
+
+/// The scene's window. It sits behind the person's work and ignores their clicks, but SwiftUI asks
+/// it where their pointer is when the view lays out, so a footer button they happen to point at
+/// through the windows above lit up in the video. It reports the pointer far outside itself, so
+/// their pointer never reaches the video, as their clicks already don't. The studio films' window
+/// does the same; a shared film window type would hold this once for both.
+private final class MotionWindow: NSWindow {
+    override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -10_000, y: -10_000) }
 }
 
 private final class RecordingDelegate: NSObject, SCRecordingOutputDelegate, Sendable {
