@@ -44,6 +44,11 @@ private struct MachineRow: View {
                 Text(verbatim: "RAM \(snap.memoryPercent.percent)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(snap.memoryPercent >= 75 ? memTone : .secondary)
+                if let disk = snap.fullestDisk {
+                    Text(verbatim: "Disk \(disk.usedPercent.percent)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(disk.usedPercent >= 80 ? MachineDiskBlock.tone(disk.usedPercent).text : .secondary)
+                }
             }
             HStack(spacing: 8) {
                 Meter(value: snap.cpuPercent / 100, color: cpuTone, height: 4)
@@ -122,6 +127,54 @@ enum MachineMemoryBlock {
         let gib = Double(bytes) / 1_073_741_824.0
         if gib >= 10 { return String(format: "%.0f GB", gib) }
         return String(format: "%.1f GB", gib)
+    }
+}
+
+/// How full one machine's disks are: the fullest as the number, and each disk with its room left.
+@MainActor
+enum MachineDiskBlock {
+    static func tone(_ percent: Double) -> Reading.Tone {
+        percent >= 90 ? .out : percent >= 80 ? .tight : .plain
+    }
+
+    static func reading(_ machine: MachineState) -> Reading? {
+        guard let disk = machine.snapshot.fullestDisk else { return nil }
+        let free = MachineMemoryBlock.formatGiB(disk.availableBytes)
+        return Reading(
+            title: "\(machine.name) Disk",
+            value: disk.usedPercent.percent,
+            unit: nil,
+            barUnit: nil,
+            caption: "\(free) free on \(disk.label)",
+            tone: tone(disk.usedPercent),
+            help: "\(disk.label) on \(machine.name): \(free) free of \(MachineMemoryBlock.formatGiB(disk.totalBytes))."
+        )
+    }
+
+    struct View: SwiftUI.View {
+        let machine: MachineState
+        let width: Block.Width
+
+        var body: some SwiftUI.View {
+            if let reading = MachineDiskBlock.reading(machine) {
+                StatView(reading: reading, width: width) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(machine.snapshot.disks.sorted { $0.usedPercent > $1.usedPercent }.prefix(width == .wide ? 4 : 1)) { disk in
+                            if width == .wide, machine.snapshot.disks.count > 1 {
+                                HStack(spacing: 6) {
+                                    Text(disk.label).font(.caption2).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(verbatim: "\(MachineMemoryBlock.formatGiB(disk.availableBytes)) free")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Meter(value: disk.usedPercent / 100, color: MachineDiskBlock.tone(disk.usedPercent).fill, height: 6)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

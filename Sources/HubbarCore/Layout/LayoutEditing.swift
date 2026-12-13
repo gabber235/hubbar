@@ -19,11 +19,11 @@ public enum Surface: String, CaseIterable, Sendable, Codable {
     public var studioKinds: [Block.Kind] {
         switch self {
         case .menuBar:
-            kinds + [.machineCPU, .machineMemory, .creditBalance]
+            kinds + [.machineCPU, .machineMemory, .machineDisk, .creditBalance]
         case .menu:
-            kinds + [.machines, .machineCPU, .machineMemory, .machineProcesses, .credits, .creditBalance, .creditBurn, .creditBreakdown]
+            kinds + [.machines, .machineCPU, .machineMemory, .machineDisk, .machineProcesses, .credits, .creditBalance, .creditBurn, .creditBreakdown]
         case .hover:
-            kinds + [.machineCPU, .machineMemory, .machineProcesses, .creditBalance, .creditBurn, .creditBreakdown]
+            kinds + [.machineCPU, .machineMemory, .machineDisk, .machineProcesses, .creditBalance, .creditBurn, .creditBreakdown]
         }
     }
 

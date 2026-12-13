@@ -103,7 +103,7 @@ struct MenuBarItem: View {
 
     var body: some View {
         switch block.kind {
-        case .machineCPU, .machineMemory, .creditBalance:
+        case .machineCPU, .machineMemory, .machineDisk, .creditBalance:
             if let reading = BlockView.reading(block, content, on: .menuBar) {
                 HStack(spacing: 4) {
                     Image(systemName: symbol(for: block.kind))
@@ -201,6 +201,7 @@ struct MenuBarItem: View {
         switch kind {
         case .machineCPU: "cpu"
         case .machineMemory: "memorychip"
+        case .machineDisk: "internaldrive"
         case .creditBalance: "creditcard"
         default: "circle"
         }
@@ -212,7 +213,7 @@ struct MenuBarItem: View {
 
     @MainActor
     static func shows(_ block: Block, _ content: MenuContent) -> Bool {
-        if [.machineCPU, .machineMemory, .creditBalance].contains(block.kind) {
+        if [.machineCPU, .machineMemory, .machineDisk, .creditBalance].contains(block.kind) {
             return BlockView.reading(block, content, on: .menuBar) != nil
         }
         guard content.pool(block.subject) != nil else { return false }

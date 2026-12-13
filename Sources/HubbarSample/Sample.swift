@@ -105,6 +105,10 @@ public enum Sample {
                 ],
                 t3Threads: [
                     ThreadResourceUsage(project: "hubbar", threadID: "t3-0f15ee4e", cpuPercent: 32, memoryBytes: 5_100_000_000, processCount: 2, topProcess: "swift-frontend"),
+                ],
+                disks: [
+                    DiskUsage(name: "Macintosh HD", mountPoint: "/", totalBytes: 994_662_584_320, availableBytes: 387_918_407_680),
+                    DiskUsage(name: "Archive", mountPoint: "/Volumes/Archive", totalBytes: 4_000_787_030_016, availableBytes: 520_102_313_984),
                 ]
             ),
             history: [22, 26, 31, 48, 42, 35, 38].enumerated().map {

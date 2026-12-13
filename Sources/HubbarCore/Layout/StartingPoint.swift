@@ -48,6 +48,7 @@ public enum StartingPoint: String, CaseIterable, Identifiable, Sendable {
                 menu: [
                     Block(kind: .machineCPU, subject: machine, width: .wide),
                     Block(kind: .machineMemory, subject: machine, width: .wide),
+                    Block(kind: .machineDisk, subject: machine, width: .wide),
                     Block(kind: .machineProcesses, subject: machine, width: .wide),
                     Block(kind: .machines, width: .wide),
                 ],

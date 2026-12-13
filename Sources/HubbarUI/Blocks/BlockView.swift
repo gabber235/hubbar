@@ -40,6 +40,10 @@ struct BlockView: View {
             if let machine = content.machine(block.subject) {
                 MachineMemoryBlock.View(machine: machine, width: block.width)
             }
+        case .machineDisk:
+            if let machine = content.machine(block.subject) {
+                MachineDiskBlock.View(machine: machine, width: block.width)
+            }
         case .machineProcesses:
             if let machine = content.machine(block.subject) {
                 MachineProcessesBlock(machine: machine)
@@ -85,6 +89,8 @@ struct BlockView: View {
             return content.machine(block.subject).map(MachineCPUBlock.reading)
         case .machineMemory:
             return content.machine(block.subject).map(MachineMemoryBlock.reading)
+        case .machineDisk:
+            return content.machine(block.subject).flatMap(MachineDiskBlock.reading)
         case .creditBalance:
             return content.credit(block.subject).map(CreditBalanceBlock.reading)
         case .creditBurn:
@@ -121,6 +127,7 @@ struct BlockView: View {
         case .gauge: content.pool(block.subject) != nil
         case .machines: !content.machines.isEmpty
         case .machineCPU, .machineMemory: content.machine(block.subject) != nil
+        case .machineDisk: content.machine(block.subject).map { !$0.snapshot.disks.isEmpty } ?? false
         case .machineProcesses:
             content.machine(block.subject).map { !$0.snapshot.topCPUProcesses.isEmpty || !$0.snapshot.t3Threads.isEmpty } ?? false
         case .credits: !content.credits.isEmpty

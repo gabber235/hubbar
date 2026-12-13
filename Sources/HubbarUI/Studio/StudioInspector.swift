@@ -263,6 +263,7 @@ private struct SourceInspectorView: View {
     @State private var topUpDollars: String = ""
     @State private var alertCPU: String = ""
     @State private var alertMemory: String = ""
+    @State private var alertDisk: String = ""
     @State private var topUpNote: String = ""
     @State private var error: String?
     @State private var savedBanner = false
@@ -325,8 +326,9 @@ private struct SourceInspectorView: View {
                         HStack(spacing: 6) {
                             TextField("CPU above (%)", text: $alertCPU).textFieldStyle(.roundedBorder)
                             TextField("Memory above (%)", text: $alertMemory).textFieldStyle(.roundedBorder)
+                            TextField("Disk above (%)", text: $alertDisk).textFieldStyle(.roundedBorder)
                         }
-                        Text("Tells you once when it stays above this for 10 minutes. Leave empty for no alert.")
+                        Text("Tells you once when CPU or memory stays above this for 10 minutes, or a disk fills past it. Leave empty for no alert.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -454,6 +456,7 @@ private struct SourceInspectorView: View {
         providerName = source.options["provider"] ?? "openrouter"
         alertCPU = source.options["alertCPU"] ?? ""
         alertMemory = source.options["alertMemory"] ?? ""
+        alertDisk = source.options["alertDisk"] ?? ""
     }
 
     private func save() {
@@ -498,7 +501,8 @@ private struct SourceInspectorView: View {
 
         let cleanCPU = alertCPU.trimmingCharacters(in: .whitespaces)
         let cleanMemory = alertMemory.trimmingCharacters(in: .whitespaces)
-        for value in [cleanCPU, cleanMemory] where !value.isEmpty {
+        let cleanDisk = alertDisk.trimmingCharacters(in: .whitespaces)
+        for value in [cleanCPU, cleanMemory, cleanDisk] where !value.isEmpty {
             guard let percent = Double(value), percent > 0, percent <= 100 else {
                 error = "An alert is a percent from 1 to 100, or empty for none."
                 savedBanner = false
@@ -510,6 +514,7 @@ private struct SourceInspectorView: View {
         if source.kind == .machine {
             if !cleanCPU.isEmpty { opts["alertCPU"] = cleanCPU } else { opts.removeValue(forKey: "alertCPU") }
             if !cleanMemory.isEmpty { opts["alertMemory"] = cleanMemory } else { opts.removeValue(forKey: "alertMemory") }
+            if !cleanDisk.isEmpty { opts["alertDisk"] = cleanDisk } else { opts.removeValue(forKey: "alertDisk") }
         }
         if !cleanURL.isEmpty { opts["url"] = cleanURL } else { opts.removeValue(forKey: "url") }
         if !cleanKeeper.isEmpty { opts["usageKeeperURL"] = cleanKeeper } else { opts.removeValue(forKey: "usageKeeperURL") }

@@ -1,6 +1,7 @@
 use hubbar_node::{
-    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, now_unix, read_http_head,
-    route_request, HistoryRing, HttpResponse, MachineSample, MachineSnapshot, ProcessMetric,
+    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, now_unix, pick_disks,
+    read_http_head, route_request, DiskUsage, HistoryRing, HttpResponse, MachineSample,
+    MachineSnapshot, ProcessMetric,
 };
 use std::env;
 use std::io::Write;
@@ -10,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{Disks, ProcessesToUpdate, System};
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 
@@ -173,7 +174,24 @@ fn collect_snapshot(sys: &mut System, hostname_override: Option<&str>) -> Machin
         top_cpu_processes,
         top_memory_processes,
         t3_threads,
+        disks: collect_disks(),
     }
+}
+
+fn collect_disks() -> Vec<DiskUsage> {
+    let disks = Disks::new_with_refreshed_list();
+    pick_disks(
+        disks
+            .list()
+            .iter()
+            .map(|disk| DiskUsage {
+                name: disk.name().to_string_lossy().into_owned(),
+                mount_point: disk.mount_point().to_string_lossy().into_owned(),
+                total_bytes: disk.total_space(),
+                available_bytes: disk.available_space(),
+            })
+            .collect(),
+    )
 }
 
 struct SharedState {

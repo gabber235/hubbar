@@ -27,6 +27,8 @@ extension SourceConfig {
     public var alertCPU: Double? { percent("alertCPU") }
     /// The memory percent a machine has to stay above to alert; nil when that alert is off.
     public var alertMemory: Double? { percent("alertMemory") }
+    /// How full a machine's fullest disk may get before it alerts; nil when that alert is off.
+    public var alertDisk: Double? { percent("alertDisk") }
 
     private func percent(_ key: String) -> Double? {
         guard let value = options[key].flatMap(Double.init), value > 0, value <= 100 else { return nil }
@@ -65,6 +67,9 @@ public enum AlertWatch {
     static let budgetEase = 0.1
     /// How many percent under the bar a machine has to drop before its alert goes off.
     static let machineEase = 5.0
+    /// How many percent under the bar a disk has to drop before its alert goes off. Disks fill
+    /// slowly, so a little is enough.
+    static let diskEase = 2.0
 
     /// Every alert that is on now. `held` holds the ids of alerts that were on before: those stay
     /// on until they clear, and also while what they watch is not known for a moment.
@@ -139,7 +144,27 @@ public enum AlertWatch {
                     alerts.append(alert)
                 }
             }
+            if let alert = diskAlert(source, machine: machine, name: name, held: held) { alerts.append(alert) }
         }
         return alerts
+    }
+
+    /// A disk fills slowly and stays full, so its alert looks at the disk now rather than at the
+    /// last ten minutes.
+    private static func diskAlert(_ source: SourceConfig, machine: MachineState?, name: String, held: Set<String>) -> StudioAlert? {
+        guard let bar = source.alertDisk else { return nil }
+        let id = "machine:\(source.id):disk"
+        guard let machine else {
+            return held.contains(id) ? StudioAlert(id: id, subject: .machine(source.id), title: "\(name) is running out of disk", detail: "Still checking its disks.") : nil
+        }
+        guard let disk = machine.snapshot.fullestDisk,
+              disk.usedPercent >= bar - (held.contains(id) ? diskEase : 0) else { return nil }
+        let free = ByteCountFormatter.string(fromByteCount: Int64(disk.availableBytes), countStyle: .file)
+        return StudioAlert(
+            id: id,
+            subject: .machine(source.id),
+            title: "\(name) is running out of disk",
+            detail: "\(disk.label) is \(Int(disk.usedPercent))% full, \(free) left."
+        )
     }
 }
