@@ -197,6 +197,17 @@ public extension [Config.Budget] {
         }
     }
 
+    /// The budget with its note; a note of only spaces is saved as no note.
+    func settingNote(_ note: String, in id: String) -> [Config.Budget] {
+        let kept = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
+        return map { budget in
+            guard budget.id == id else { return budget }
+            var budget = budget
+            budget.note = kept
+            return budget
+        }
+    }
+
     private func editing(_ id: String, _ change: (inout [Config.Budget.Step]) -> Void) -> [Config.Budget] {
         map { budget in
             guard budget.id == id else { return budget }

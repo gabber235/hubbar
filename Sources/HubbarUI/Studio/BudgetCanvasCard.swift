@@ -21,16 +21,17 @@ struct BudgetCanvasCard: View {
 
     @State private var name = ""
     @State private var short = ""
+    @State private var note = ""
     @State private var adding = false
     /// Whether the name fields hold drafts of this budget's names.
     @State private var editing = false
-    /// Which part of the open budget shows: its stack or its alert.
+    /// Which part of the open budget shows: its stack, its forecast, its alert or its note.
     @State var tab: Tab = .stack
     @FocusState private var focus: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Field { case name, short }
-    enum Tab { case stack, alerts }
+    private enum Field { case name, short, note }
+    enum Tab { case stack, forecast, alerts, notes }
 
     /// The budget's alert when it is on now.
     private var activeAlert: StudioAlert? {
@@ -61,9 +62,12 @@ struct BudgetCanvasCard: View {
             if isOpen { startEditing() } else { finishEditing() }
         }
         .onChange(of: focus) { old, new in
-            if old != nil, new != old { commitNames() }
+            if old == .note, new != old { commitNote() } else if old != nil, new != old { commitNames() }
         }
-        .onChange(of: [budget.name, budget.short ?? ""]) {
+        .onChange(of: tab) { old, _ in
+            if old == .notes { commitNote() }
+        }
+        .onChange(of: [budget.name, budget.short ?? "", budget.note ?? ""]) {
             // Undo or redo changed the names under the drafts: show what is saved now, unless
             // the person is typing in them.
             if editing, focus == nil { startEditing() }
@@ -162,7 +166,12 @@ struct BudgetCanvasCard: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
             tabs
-            if tab == .stack { stack } else { alertPane }
+            switch tab {
+            case .stack: stack
+            case .forecast: BudgetForecastPane(budget: budget, budgets: budgets, content: content)
+            case .alerts: alertPane
+            case .notes: notePane
+            }
             Divider()
             footer
         }
@@ -171,7 +180,9 @@ struct BudgetCanvasCard: View {
     private var tabs: some View {
         HStack(spacing: 16) {
             tabButton("Stack", .stack)
+            tabButton("Forecast", .forecast)
             tabButton("Alerts", .alerts)
+            tabButton("Notes", .notes)
             Spacer()
         }
         .padding(.horizontal, 14)
@@ -278,6 +289,26 @@ struct BudgetCanvasCard: View {
                     .foregroundStyle(.secondary)
             }
             Text("hubbar tells you once with a notification, and again only after the forecast clears.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+    }
+
+    /// The budget's note, typed in place and saved when typing ends.
+    private var notePane: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: $note)
+                .font(.callout)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: 120)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+                .focused($focus, equals: .note)
+            Text("Anything worth keeping with this budget: what it is for, who shares it, when it renews.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -487,7 +518,7 @@ struct BudgetCanvasCard: View {
     }
 
     private func accountName(_ id: String) -> String {
-        content.accounts.first { $0.id.rawValue == id }?.shortName ?? id
+        content.accountName(id)
     }
 
     private func sourceName(_ id: String) -> String {
@@ -499,6 +530,7 @@ struct BudgetCanvasCard: View {
     private func startEditing() {
         name = budget.name
         short = budget.short ?? ""
+        note = budget.note ?? ""
         adding = false
         editing = true
     }
@@ -506,6 +538,7 @@ struct BudgetCanvasCard: View {
     private func finishEditing() {
         guard editing else { return }
         commitNames()
+        commitNote()
         editing = false
         focus = nil
         adding = false
@@ -519,6 +552,14 @@ struct BudgetCanvasCard: View {
         let (id, name, short) = (budget.id, name, short)
         guard name != budget.name || short != (budget.short ?? "") else { return }
         edit { $0.renaming(id, name: name, short: short) }
+    }
+
+    /// Saves the note once, when typing in it ends, so a note is one undo step.
+    private func commitNote() {
+        guard editing else { return }
+        let (id, note) = (budget.id, note)
+        guard [budget].settingNote(note, in: id) != [budget] else { return }
+        edit { $0.settingNote(note, in: id) }
     }
 }
 

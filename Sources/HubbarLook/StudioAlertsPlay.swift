@@ -41,6 +41,6 @@ func playStudioAlerts(to folder: URL) async throws -> [String] {
 /// Where the alerts film clicks, from the window's top left.
 enum AlertSpots {
     static let liveAlert = CGPoint(x: 1014, y: 24)
-    static let alertsTab = CGPoint(x: 559, y: 454)
+    static let alertsTab = CGPoint(x: 604, y: 454)
     static let toggle = CGPoint(x: 708, y: 478)
 }

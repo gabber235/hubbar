@@ -1,6 +1,6 @@
 // The third studio film: the Claude budget card opens in place, OpenRouter credits join its stack,
-// the spare step moves up, the budget is renamed, Command Z takes back only the rename, and Escape
-// closes the card.
+// the spare step moves up, the budget is renamed, Command Z takes back only the rename, the
+// Forecast tab tells the outlook, a note is typed on the Notes tab, and Escape closes the card.
 
 import AppKit
 import HubbarCore
@@ -78,9 +78,33 @@ func playStudioBudget(to folder: URL) async throws -> [String] {
         "Command Z takes back the rename only"
     )
 
-    // 6. Escape closes the card.
+    // 6. The Forecast tab says the outlook of each step: the spare step runs out, so a warning
+    // line shows in the out color that the Stack tab's pane does not hold in the same place.
+    let paneTop = card(0, BudgetSpots.paneTop)
+    let pane = CGRect(x: paneTop.x, y: rig.size.height - paneTop.y, width: BudgetCanvasCardWidth * rig.viewport.zoom, height: 140 * rig.viewport.zoom)
+    let stackPane = rig.pixels(pane).tiffRepresentation
+    try await rig.click(card(BudgetSpots.forecastTab.x, BudgetSpots.tabs))
+    try rig.snapshot("budget-8-forecast")
+    rig.check(
+        rig.pixels(pane).tiffRepresentation != stackPane && outShare(rig.pixels(pane)) > 0.002,
+        "the Forecast tab draws each step's outlook, with the step that runs out in the warning color"
+    )
+
+    // 7. The Notes tab takes a typed note, saved once when the person leaves the tab.
+    try await rig.click(card(BudgetSpots.notesTab.x, BudgetSpots.tabs))
+    try await rig.click(card(BudgetSpots.note.x, BudgetSpots.note.y))
+    let notedSaves = stage.budgetSaves
+    try await rig.type("Shared with the team")
+    try rig.snapshot("budget-9-note")
+    try await rig.click(card(BudgetSpots.stackTab.x, BudgetSpots.tabs))
+    rig.check(
+        stage.budgets.first?.note == "Shared with the team" && stage.budgetSaves == notedSaves + 1,
+        "a note typed on the Notes tab saves with the budget once, when the tab is left"
+    )
+
+    // 8. Escape closes the card.
     try await rig.key("\u{1b}", code: 53, flags: [])
-    try rig.snapshot("budget-8-closed")
+    try rig.snapshot("budget-10-closed")
     rig.check(!ringed(), "Escape closes the open budget card")
 
     try await rig.finish()
@@ -95,6 +119,32 @@ private enum BudgetSpots {
     static let add = CGPoint(x: 79, y: 206)
     static let credits = CGPoint(x: 80, y: 326)
     static let spareUp = CGPoint(x: 317, y: 167)
+    /// The middle of the tab row, and each tab's middle across.
+    static let tabs: CGFloat = 74
+    static let stackTab = CGPoint(x: 28, y: tabs)
+    static let forecastTab = CGPoint(x: 85, y: tabs)
+    static let notesTab = CGPoint(x: 193, y: tabs)
+    /// Where the tab's pane starts, below the tab row.
+    static let paneTop: CGFloat = 95
+    static let note = CGPoint(x: 150, y: 160)
+}
+
+/// The open card's width in world units.
+private let BudgetCanvasCardWidth: CGFloat = 400
+
+/// The share of pixels in the warning red, as a step that runs out draws it.
+@MainActor
+private func outShare(_ image: NSBitmapImageRep) -> Double {
+    var out = 0
+    var sampled = 0
+    for y in 0 ..< image.pixelsHigh {
+        for x in 0 ..< image.pixelsWide {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            sampled += 1
+            if color.redComponent > 0.6, color.redComponent - color.blueComponent > 0.3, color.redComponent - color.greenComponent > 0.3 { out += 1 }
+        }
+    }
+    return Double(out) / Double(max(1, sampled))
 }
 
 /// The share of pixels in the accent blue, as the open card's ring draws it.
