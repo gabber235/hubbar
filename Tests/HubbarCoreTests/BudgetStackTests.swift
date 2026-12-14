@@ -109,6 +109,16 @@ struct BudgetStackTests {
         #expect(steps("codex", budgets.usingInOrder("codex")) == [.accounts(["c"]), .accounts(["d"])])
     }
 
+    /// An account in no budget becomes a budget of its own under its pool's id and name, and the
+    /// other budgets stay as they were.
+    @Test func creatingABudgetForALoneAccount() {
+        let lone = Pool(id: "e", name: "extra", accounts: [AccountID(rawValue: "e")])
+        let list = budgets.creatingBudget(for: lone)
+        #expect(Array(list.dropLast()) == budgets)
+        #expect(list.last == Config.Budget(id: "e", name: "extra", steps: [.accounts(["e"])]))
+        #expect(list.creatingBudget(for: lone) == list)
+    }
+
     @Test func deletingABudgetTakesTheHandOversToItWithIt() {
         let list = budgets.addingBudget("codex", to: "claude").deletingBudget("codex")
         #expect(list == [claude])

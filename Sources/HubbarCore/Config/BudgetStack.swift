@@ -154,6 +154,13 @@ public extension [Config.Budget] {
         }
     }
 
+    /// The budgets with a budget of its own for an account no budget holds yet. It keeps the
+    /// account's pool id, so the card it already has becomes this budget's card.
+    func creatingBudget(for lone: Pool) -> [Config.Budget] {
+        guard budget(lone.id) == nil else { return self }
+        return self + [Config.Budget(lone: lone)]
+    }
+
     /// The budgets without this budget, and without the steps of others that handed over to it.
     func deletingBudget(_ id: String) -> [Config.Budget] {
         filter { $0.id != id }.map { budget in

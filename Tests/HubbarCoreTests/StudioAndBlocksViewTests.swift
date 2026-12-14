@@ -94,6 +94,26 @@ struct StudioAndBlocksViewTests {
         )
     }
 
+    /// The panel of an account in no budget and the Budgets block's editor draw without a layout
+    /// loop or a crash.
+    @Test func aLoneAccountAndTheBudgetsBlockDraw() {
+        var content = richContent()
+        let lone = Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub")
+        content.accounts.append(lone)
+        content.pools.append(Pool(id: "c", name: "codex", accounts: [lone.id]))
+        var layout = content.layout
+        let budgetsBlock = Block(kind: .pools, width: .wide)
+        layout.items[0].columns[0].blocks.append(budgetsBlock)
+        let actions = StudioActions(renamePool: { _, _, _ in }, replaceBudgets: { _ in nil }, reorderPools: { _ in })
+        for selection: StudioSelection in [.pool("c"), .block(budgetsBlock.id)] {
+            let size = render(
+                InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), actions: actions, selection: selection),
+                size: CGSize(width: 1100, height: 760)
+            )
+            #expect(size.width > 0 && size.height > 0)
+        }
+    }
+
     /// The canvas draws its cards, wires and inspector for each kind of thing that can be selected,
     /// including a wire, without a layout loop or a crash.
     @Test func theCanvasDrawsWithEachKindOfThingSelected() {
