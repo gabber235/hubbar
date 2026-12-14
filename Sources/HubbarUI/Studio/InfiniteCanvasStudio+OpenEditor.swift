@@ -18,7 +18,8 @@ extension InfiniteCanvasStudio {
                 budgets: document.budgets,
                 actions: actions,
                 links: wires,
-                unlink: unlink
+                unlink: unlink,
+                removeSource: removeSource
             )
             .frame(width: Self.openEditorWidth)
             .frame(maxHeight: 560)

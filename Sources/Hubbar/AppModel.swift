@@ -615,8 +615,9 @@ final class AppModel {
         }
     }
 
-    func deleteSource(_ id: String) {
-        guard sample == nil else { return }
+    /// Removes a source and its secrets. Returns why it could not, or nil.
+    func deleteSource(_ id: String) -> String? {
+        guard sample == nil else { return "The sample keeps its sources." }
         do {
             var config = try configStore.load()
             var list = config.resolvedSources
@@ -636,8 +637,9 @@ final class AppModel {
                 try? KeychainItem.usageKeeperPassword.delete()
             }
             start()
+            return nil
         } catch {
-            poolProblem = "Could not remove source: \(error.localizedDescription)"
+            return "Could not remove source: \(error.localizedDescription)"
         }
     }
 

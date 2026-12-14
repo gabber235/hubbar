@@ -76,6 +76,15 @@ final class StudioEditor {
         return applied
     }
 
+    /// Writes a layout that only tidies after a change made outside the studio's history (such as
+    /// a source removed from the config), so it is no undo step of its own.
+    func tidy(_ layout: HubbarCore.Layout, over current: StudioDocument, write: StudioWrite) {
+        var next = current
+        next.layout = layout
+        guard next != current else { return }
+        _ = put(next, over: current, write: write, restoring: true)
+    }
+
     /// Steps back one change. History only moves once the step has been put back.
     func undo(from current: StudioDocument, write: StudioWrite) -> Bool {
         var trial = history

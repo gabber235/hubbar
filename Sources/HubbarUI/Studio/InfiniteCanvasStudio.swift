@@ -850,6 +850,21 @@ public struct InfiniteCanvasStudio: View {
         )
     }
 
+    /// Removes a source from the config, and its card's saved position with it. Removing a source
+    /// is no undo step, so neither is dropping its position. False, with the reason shown, when the
+    /// source stayed.
+    func removeSource(_ id: String) -> Bool {
+        guard let deleteSource = actions.deleteSource else { return false }
+        if let problem = deleteSource(id) {
+            editor.notice = problem
+            return false
+        }
+        var tidied = document.layout
+        tidied.canvas[.source(id)] = nil
+        editor.tidy(tidied, over: document, write: write)
+        return true
+    }
+
     private func handleDelete() {
         guard let selection else { return }
         switch selection {
@@ -860,7 +875,7 @@ public struct InfiniteCanvasStudio: View {
         case let .hoverPanel(id):
             layout.removeHoverPanel(id)
         case let .source(id):
-            actions.deleteSource?(id)
+            guard removeSource(id) else { return }
         case let .pool(id):
             // A lone account's pool cannot go: every account has a pool.
             editBudgets { $0.deletingBudget(id) }

@@ -234,7 +234,7 @@ struct StepRenumberingTests {
             items: [MenuBarEntry(id: "bar", name: "Bar", menuBar: [Block(kind: .outlook, subject: .pool("claude/2"))], columns: [MenuColumn(id: "c", blocks: [Block(kind: .outlook, subject: .pool("claude/3")), Block(kind: .outlook)])])],
             hoverPanels: [HoverPanelLayout(id: "h", name: "H", blocks: [Block(kind: .outlook, subject: .pool("claude"))])]
         )
-        let document = StudioDocument(budgets: [claude], layout: layout).with(budgets: moved)
+        let document = StudioDocument(budgets: [claude], layout: layout).with(budgets: moved, world: StudioWorld(sources: [], accounts: []))
         #expect(document.budgets == moved)
         #expect(document.layout.items[0].menuBar[0].subject == .pool("claude"))
         #expect(document.layout.items[0].columns[0].blocks.map(\.subject) == [.pool("claude/3"), .inUse])

@@ -14,6 +14,8 @@ struct StudioInspector: View {
     let actions: StudioActions
     let links: [StudioLink]
     let unlink: (StudioLink) -> Void
+    /// Removes a source; false when it stayed.
+    let removeSource: (String) -> Bool
 
     var body: some View {
         switch selection {
@@ -96,7 +98,7 @@ struct StudioInspector: View {
         case let .source(id):
             if let source = content.sources.first(where: { $0.id == id }) {
                 SourceInspectorView(source: source, health: content.sourceHealth[id] ?? .idle, actions: actions) {
-                    selection = nil
+                    if removeSource(id) { selection = nil }
                 }
                 .id(id)
             } else {
@@ -249,7 +251,7 @@ private struct SourceInspectorView: View {
     let source: SourceConfig
     let health: SourceHealth
     let actions: StudioActions
-    let onDeleted: () -> Void
+    let remove: () -> Void
 
     @State private var name: String = ""
     @State private var enabled: Bool = true
@@ -432,8 +434,7 @@ private struct SourceInspectorView: View {
                 Divider()
 
                 Button(role: .destructive) {
-                    actions.deleteSource?(source.id)
-                    onDeleted()
+                    remove()
                 } label: {
                     Label("Remove Source", systemImage: "trash")
                         .frame(maxWidth: .infinity)

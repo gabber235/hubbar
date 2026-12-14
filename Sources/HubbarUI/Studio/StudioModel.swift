@@ -40,7 +40,8 @@ public enum StudioSelection: Hashable, Sendable {
 /// Nil closures degrade gracefully in offscreen previews (`HubbarLook`).
 public struct StudioActions: Sendable {
     public var upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)?
-    public var deleteSource: (@MainActor @Sendable (String) -> Void)?
+    /// Removes a source from the config. Returns why it could not, or nil.
+    public var deleteSource: (@MainActor @Sendable (String) -> String?)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
     /// Replaces every configured budget at once; wires, panels and undo use it. Returns why it
     /// could not, or nil.
@@ -54,7 +55,7 @@ public struct StudioActions: Sendable {
 
     public init(
         upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)? = nil,
-        deleteSource: (@MainActor @Sendable (String) -> Void)? = nil,
+        deleteSource: (@MainActor @Sendable (String) -> String?)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
         replaceBudgets: (@MainActor @Sendable ([Config.Budget]) -> String?)? = nil,
         reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,

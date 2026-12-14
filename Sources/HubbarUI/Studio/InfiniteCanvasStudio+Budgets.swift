@@ -61,7 +61,7 @@ extension InfiniteCanvasStudio {
     func editBudgets(_ change: ([Config.Budget]) -> [Config.Budget]) {
         let current = document
         let next = change(current.budgets)
-        guard editor.applyAlone(.success(current.with(budgets: next)), over: current, write: write) != nil else { return }
+        guard editor.applyAlone(.success(current.with(budgets: next, world: world)), over: current, write: write) != nil else { return }
         if case let .pool(id) = selection, current.budgets.budget(id) != nil, next.budget(id) == nil { selection = nil }
     }
 }

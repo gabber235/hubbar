@@ -58,7 +58,7 @@ public enum StudioCanvas {
         }
         // Accounts steps the wire emptied go, and blocks about steps that moved follow them.
         let cleaned = result.budgets.droppingStepsEmptied(since: document.budgets)
-        return .success(StudioDocument(budgets: result.budgets, layout: result.layout).with(budgets: cleaned))
+        return .success(StudioDocument(budgets: result.budgets, layout: result.layout).with(budgets: cleaned, world: world))
     }
 
     /// `link` between cards, or nil when it joins two steps of one budget.
