@@ -19,7 +19,7 @@ public struct InfiniteCanvasStudio: View {
     @State var viewportSize: CGSize = CGSize(width: 900, height: 760)
     @State private var panStart: CGSize?
     @State private var magnifyStart: CanvasViewport?
-    @State private var draggingNode: (id: String, startPos: CanvasPoint, delta: CGSize)?
+    @State private var draggingNode: (id: StudioNode, startPos: CanvasPoint, delta: CGSize)?
     /// The area or note being dragged. SwiftUI clears it when the drag ends or is cancelled, so a
     /// lost drag never leaves a stuck preview; the layout changes once, when the drag ends.
     @GestureState var organizerDrag: CanvasOrganizerDrag?
@@ -27,7 +27,7 @@ public struct InfiniteCanvasStudio: View {
     @State private var wireDrag: WireDrag?
     /// Wire edits, undo and the notice of a refused edit.
     @State var editor = StudioEditor()
-    @State var nodeSizes: [String: CGSize] = [:]
+    @State var nodeSizes: [StudioNode: CGSize] = [:]
     @State var activeTarget: SurfaceTarget?
 
     // Live block drag-and-drop state (in `rootSpace` coordinates).
@@ -35,7 +35,7 @@ public struct InfiniteCanvasStudio: View {
     @State private var blockFrames: [String: CGRect] = [:]
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
     /// Whether the Add block panel is open over the canvas.
-    @State var paletteOpen = false
+    @State var palettePlace: StudioBlockPalettePlace?
     /// Where the Add menu is open, if it is, and whether the Find or do anything palette is.
     @State var addMenuPlace: StudioAddMenuPlace?
     @State var commandsOpen = false
@@ -44,8 +44,6 @@ public struct InfiniteCanvasStudio: View {
     /// This Mac's name, for the Machines starting point.
     let thisMac: String
     /// The spot a column's plus line opened the panel for, and where in the root space it sits.
-    @State private var paletteInsert: StudioBlockDrag.DropTarget?
-    @State private var paletteAnchor: CGPoint?
     /// Each menu's ghost column in the root space, by menu bar item id.
     @State private var ghostFrames: [String: CGRect] = [:]
     /// The open editor's size in world units, so the camera can bring all of it into view.
@@ -63,8 +61,7 @@ public struct InfiniteCanvasStudio: View {
         actions: StudioActions = .preview,
         selection: StudioSelection? = nil,
         activeTarget: SurfaceTarget? = nil,
-        paletteOpen: Bool = false,
-        paletteInsert: StudioBlockDrag.DropTarget? = nil,
+        palettePlace: StudioBlockPalettePlace? = nil,
         addMenuPlace: StudioAddMenuPlace? = nil,
         commandsOpen: Bool = false,
         thisMac: String = Host.current().localizedName ?? "This Mac"
@@ -75,8 +72,7 @@ public struct InfiniteCanvasStudio: View {
         self.actions = actions
         _selection = State(initialValue: selection)
         _activeTarget = State(initialValue: activeTarget)
-        _paletteOpen = State(initialValue: paletteOpen)
-        _paletteInsert = State(initialValue: paletteInsert)
+        _palettePlace = State(initialValue: palettePlace)
         _addMenuPlace = State(initialValue: addMenuPlace)
         _commandsOpen = State(initialValue: commandsOpen)
         self.thisMac = thisMac
@@ -125,7 +121,7 @@ public struct InfiniteCanvasStudio: View {
                             .transition(.opacity)
                             .onTapGesture { editor.notice = nil }
                     }
-                    if paletteOpen, paletteAnchor == nil {
+                    if palettePlace == .toolbar {
                         palette(dragCallbacks: dragCallbacks)
                     }
                     if addMenuPlace == .toolbar {
@@ -158,13 +154,15 @@ public struct InfiniteCanvasStudio: View {
         .coordinateSpace(name: Self.rootSpace)
         .foregroundStyle(.primary)
         .overlay(alignment: .topLeading) {
-            if paletteOpen, let paletteAnchor {
+            if case let .plusLine(_, anchor) = palettePlace {
                 // Under the plus line, kept inside the window.
-                palette(dragCallbacks: dragCallbacks)
-                    .offset(
-                        x: max(16, min(paletteAnchor.x, viewportSize.width - StudioBlockPalette.width - 16)),
-                        y: max(16, min(paletteAnchor.y + 4, viewportSize.height + Self.liveBarHeight - StudioBlockPalette.maxHeight - 16))
-                    )
+                let origin = StayInside.origin(
+                    of: CGSize(width: StudioBlockPalette.width, height: StudioBlockPalette.maxHeight),
+                    at: CGPoint(x: anchor.x, y: anchor.y + 4),
+                    in: CGSize(width: viewportSize.width, height: viewportSize.height + Self.liveBarHeight),
+                    margin: 16
+                )
+                palette(dragCallbacks: dragCallbacks).offset(x: origin.x, y: origin.y)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -227,9 +225,7 @@ public struct InfiniteCanvasStudio: View {
     }
 
     func closePalette() {
-        paletteOpen = false
-        paletteInsert = nil
-        paletteAnchor = nil
+        palettePlace = nil
     }
 
     /// The Add a block panel: for the spot a plus line chose, else for Block in the Add menu.
@@ -238,7 +234,7 @@ public struct InfiniteCanvasStudio: View {
             layout: $layout,
             selection: $selection,
             activeTarget: activeTarget,
-            insertAt: paletteInsert,
+            insertAt: palettePlace?.insertAt,
             dragCallbacks: dragCallbacks,
             draggingPaletteKind: blockDrag?.paletteKind,
             rootSpace: Self.rootSpace,
@@ -279,7 +275,7 @@ public struct InfiniteCanvasStudio: View {
                     .onTapGesture {
                         selection = nil
                         editor.notice = nil
-                        if paletteAnchor != nil { closePalette() }
+                        if palettePlace?.insertAt != nil { closePalette() }
                     }
                     .gesture(panGesture)
                     .overlay { CanvasMenuClick(open: openAddMenu(at:)) }
@@ -291,8 +287,8 @@ public struct InfiniteCanvasStudio: View {
 
                     // 1. Source Nodes
                     ForEach(preview.sources) { source in
-                        let nodeID = "source:\(source.id)"
-                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
+                        let node = StudioNode.source(source.id)
+                        let pos = position(for: node, in: shownLayout, preview: preview)
                         SourceCanvasCard(
                             source: source,
                             health: preview.sourceHealth[source.id] ?? .idle,
@@ -300,13 +296,13 @@ public struct InfiniteCanvasStudio: View {
                             machine: preview.machines.first { $0.id == source.id },
                             stale: preview.staleWords(for: source.id),
                             selected: selection == .source(source.id),
-                            portY: Self.portY(for: nodeID),
+                            portY: Self.portY(for: node),
                             onSelect: { selection = .source(source.id) },
-                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
+                            wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
                         .offset(x: pos.x, y: pos.y)
-                        .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
+                        .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
 
                     // 2. Budget cards, and pools of lone accounts
@@ -316,8 +312,8 @@ public struct InfiniteCanvasStudio: View {
 
                     // 3. Menu Bar Item + Multi-Column / Swipeable Menu Nodes
                     ForEach(shownLayout.items) { entry in
-                        let nodeID = "item:\(entry.id)"
-                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
+                        let node = StudioNode.item(entry.id)
+                        let pos = position(for: node, in: shownLayout, preview: preview)
                         MenuItemCanvasCard(
                             entry: entry,
                             content: preview,
@@ -328,19 +324,19 @@ public struct InfiniteCanvasStudio: View {
                             ghostHot: ghostTarget(of: blockDrag) == entry.id,
                             dragCallbacks: dragCallbacks,
                             rootSpace: Self.rootSpace,
-                            portY: Self.portY(for: nodeID),
+                            portY: Self.portY(for: node),
                             edit: menuCardEdits(for: entry.id),
-                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
+                            wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
                         .offset(x: pos.x, y: pos.y)
-                        .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
+                        .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
 
                     // 4. Named Hover Submenu Panel Nodes
                     ForEach(shownLayout.hoverPanels) { panel in
-                        let nodeID = "hover:\(panel.id)"
-                        let pos = position(for: nodeID, in: shownLayout, preview: preview)
+                        let node = StudioNode.hover(panel.id)
+                        let pos = position(for: node, in: shownLayout, preview: preview)
                         HoverPanelCanvasCard(
                             panel: panel,
                             content: preview,
@@ -350,12 +346,12 @@ public struct InfiniteCanvasStudio: View {
                             highlightedTarget: blockDrag?.dropTarget?.target,
                             dragCallbacks: dragCallbacks,
                             rootSpace: Self.rootSpace,
-                            portY: Self.portY(for: nodeID),
-                            wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
+                            portY: Self.portY(for: node),
+                            wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
                         .offset(x: pos.x, y: pos.y)
-                        .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
+                        .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
 
                     notesLayer(shownLayout.canvas.notes)
@@ -393,8 +389,8 @@ public struct InfiniteCanvasStudio: View {
         let bounds = wireBounds(wires: wires, shownLayout: shownLayout, preview: preview)
         let origin = CGPoint(x: bounds.minX, y: bounds.minY)
         func path(for link: StudioLink) -> Path {
-            let start = outputPort(for: link.from.id, in: shownLayout, preview: preview)
-            let end = inputPort(for: link.to.id, in: shownLayout, preview: preview)
+            let start = outputPort(for: link.from, in: shownLayout, preview: preview)
+            let end = inputPort(for: link.to, in: shownLayout, preview: preview)
             return bezierPath(
                 from: CGPoint(x: start.x - origin.x, y: start.y - origin.y),
                 to: CGPoint(x: end.x - origin.x, y: end.y - origin.y),
@@ -454,8 +450,8 @@ public struct InfiniteCanvasStudio: View {
             maxY = max(maxY, pt.y + 120)
         }
         for link in wires {
-            include(outputPort(for: link.from.id, in: shownLayout, preview: preview))
-            include(inputPort(for: link.to.id, in: shownLayout, preview: preview))
+            include(outputPort(for: link.from, in: shownLayout, preview: preview))
+            include(inputPort(for: link.to, in: shownLayout, preview: preview))
         }
         if let drag = wireDrag {
             include(drag.start)
@@ -466,26 +462,27 @@ public struct InfiniteCanvasStudio: View {
 
     /// Fixed Y distance from the top edge of each card to the center of its input/output ports,
     /// shared verbatim by the card's `CanvasPort` overlays and the wire endpoints.
-    static func portY(for nodeID: String) -> CGFloat {
-        if nodeID.hasPrefix("item:") { return 58 }
+    static func portY(for node: StudioNode) -> CGFloat {
+        if case .item = node { return 58 }
         return 44
     }
 
-    func outputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
-        let pos = position(for: nodeID, in: shownLayout, preview: preview)
-        let width = nodeSizes[nodeID]?.width ?? estimatedWidth(for: nodeID, in: shownLayout)
-        return CGPoint(x: pos.x + width, y: pos.y + Self.portY(for: nodeID))
+    func outputPort(for node: StudioNode, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+        let pos = position(for: node, in: shownLayout, preview: preview)
+        let width = nodeSizes[node]?.width ?? estimatedWidth(for: node, in: shownLayout)
+        return CGPoint(x: pos.x + width, y: pos.y + Self.portY(for: node))
     }
 
-    func inputPort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
-        let pos = position(for: nodeID, in: shownLayout, preview: preview)
-        return CGPoint(x: pos.x, y: pos.y + Self.portY(for: nodeID))
+    func inputPort(for node: StudioNode, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGPoint {
+        let pos = position(for: node, in: shownLayout, preview: preview)
+        return CGPoint(x: pos.x, y: pos.y + Self.portY(for: node))
     }
 
-    func estimatedWidth(for nodeID: String, in shownLayout: HubbarCore.Layout) -> CGFloat {
-        if nodeID.hasPrefix("source:") || nodeID.hasPrefix("pool:") { return 244 }
-        if nodeID.hasPrefix("item:") {
-            let id = String(nodeID.dropFirst(5))
+    func estimatedWidth(for node: StudioNode, in shownLayout: HubbarCore.Layout) -> CGFloat {
+        switch node {
+        case .source, .pool:
+            return 244
+        case let .item(id):
             if let entry = shownLayout.items.first(where: { $0.id == id }) {
                 let cols = entry.presentation == .columns ? max(1, entry.columns.count) : 1
                 let colWidths = entry.columns.prefix(cols).reduce(0.0) { $0 + max(240, $1.width) }
@@ -493,12 +490,9 @@ public struct InfiniteCanvasStudio: View {
                 return CGFloat(colWidths) + CGFloat(max(0, cols - 1)) * 12 + ghost + 28
             }
             return 348
-        }
-        if nodeID.hasPrefix("hover:") {
-            let id = String(nodeID.dropFirst(6))
+        case let .hover(id):
             return CGFloat(max(240, shownLayout.hoverPanels.first(where: { $0.id == id })?.width ?? 300)) + 28
         }
-        return 244
     }
 
     private func bezierPath(from start: CGPoint, to end: CGPoint, isLoopback: Bool) -> Path {
@@ -644,21 +638,21 @@ public struct InfiniteCanvasStudio: View {
             .onEnded { _ in magnifyStart = nil }
     }
 
-    func nodeDragGesture(nodeID: String, startPos: CanvasPoint) -> some Gesture {
+    func nodeDragGesture(node: StudioNode, startPos: CanvasPoint) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.viewportSpace))
             .onChanged { value in
                 guard blockDrag == nil else { return }
-                let base = draggingNode?.id == nodeID ? draggingNode!.startPos : startPos
-                draggingNode = (nodeID, base, value.translation)
+                let base = draggingNode?.id == node ? draggingNode!.startPos : startPos
+                draggingNode = (node, base, value.translation)
             }
             .onEnded { value in
                 guard blockDrag == nil else {
                     draggingNode = nil
                     return
                 }
-                if let drag = draggingNode, drag.id == nodeID {
+                if let drag = draggingNode, drag.id == node {
                     let delta = viewport.worldDelta(forScreenDelta: value.translation)
-                    layout.canvas.positions[nodeID] = CanvasPoint(
+                    layout.canvas[node] = CanvasPoint(
                         x: drag.startPos.x + delta.x,
                         y: drag.startPos.y + delta.y
                     )
@@ -737,7 +731,7 @@ public struct InfiniteCanvasStudio: View {
             removeColumn: { columnID in
                 layout.removeColumn(columnID, from: itemID)
                 if activeTarget == .column(itemID: itemID, columnID: columnID) { activeTarget = nil }
-                if paletteInsert?.target == .column(itemID: itemID, columnID: columnID) { closePalette() }
+                if palettePlace?.insertAt?.target == .column(itemID: itemID, columnID: columnID) { closePalette() }
             },
             moveColumn: { columnID, offset in layout.moveColumn(columnID, in: itemID, by: offset) },
             togglePresentation: {
@@ -747,22 +741,20 @@ public struct InfiniteCanvasStudio: View {
             },
             openLibrary: { spot, point in
                 withAnimation(.snappy(duration: 0.2)) {
-                    paletteInsert = spot
-                    paletteAnchor = point
-                    paletteOpen = true
+                    palettePlace = .plusLine(spot, anchor: point)
                 }
             }
         )
     }
 
-    func position(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CanvasPoint {
-        if let drag = draggingNode, drag.id == nodeID {
+    func position(for node: StudioNode, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CanvasPoint {
+        if let drag = draggingNode, drag.id == node {
             let delta = viewport.worldDelta(forScreenDelta: drag.delta)
             return CanvasPoint(x: drag.startPos.x + delta.x, y: drag.startPos.y + delta.y)
         }
-        return shownLayout.canvas.positions[nodeID]
+        return shownLayout.canvas[node]
             ?? StudioGraph.defaultPosition(
-                for: nodeID,
+                for: node,
                 sources: preview.sources,
                 pools: cardPools(in: preview),
                 items: shownLayout.items,
@@ -772,7 +764,7 @@ public struct InfiniteCanvasStudio: View {
 
     func currentContentBounds(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> CGRect {
         var rect: CGRect?
-        for id in nodeIDs(in: shownLayout, preview: preview) {
+        for id in nodes(in: shownLayout, preview: preview) {
             let pos = position(for: id, in: shownLayout, preview: preview)
             let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 140)
             let nodeRect = CGRect(x: pos.x, y: pos.y, width: size.width, height: size.height)
@@ -786,16 +778,18 @@ public struct InfiniteCanvasStudio: View {
         return rect ?? .zero
     }
 
-    /// Every node's canvas id, in drawing order.
-    func nodeIDs(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [String] {
-        preview.sources.map { "source:\($0.id)" }
-            + cardPools(in: preview).map { "pool:\($0.id)" }
-            + shownLayout.items.map { "item:\($0.id)" }
-            + shownLayout.hoverPanels.map { "hover:\($0.id)" }
+    /// Every node on the canvas, in drawing order.
+    func nodes(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [StudioNode] {
+        preview.sources.map { StudioNode.source($0.id) }
+            + cardPools(in: preview).map { StudioNode.pool($0.id) }
+            + shownLayout.items.map { StudioNode.item($0.id) }
+            + shownLayout.hoverPanels.map { StudioNode.hover($0.id) }
     }
 
-    /// Makes a source of `kind` and selects it, with its card at `spot` when one was clicked.
-    func addSource(_ kind: SourceConfig.Kind, at spot: CanvasPoint? = nil) {
+    /// Makes a source of `kind` and selects it, with its card's top left where the canvas was
+    /// clicked, or else in the middle of what the canvas shows.
+    func addSource(_ kind: SourceConfig.Kind, at clicked: CanvasPoint? = nil) {
+        let spot = clicked ?? visibleCenter
         let id = "\(kind.rawValue)-\(UUID().uuidString.prefix(5).lowercased())"
         let source: SourceConfig = switch kind {
         case .cliProxy: .cliProxy(id: id, url: URL(string: "https://cliproxy.example.net")!)
@@ -805,27 +799,24 @@ public struct InfiniteCanvasStudio: View {
         default: SourceConfig(id: id, kind: kind)
         }
         let problem = actions.upsertSource?(source, [:])
-        if problem == nil { place("source:\(id)", at: spot) }
+        if problem == nil { place(.source(id), at: spot) }
         selection = .source(id)
     }
 
     /// Every node's frame in world coordinates, in drawing order.
     private func nodeFrames(in shownLayout: HubbarCore.Layout, preview: MenuContent) -> [(node: StudioNode, frame: CGRect)] {
-        nodeIDs(in: shownLayout, preview: preview).compactMap { id in
-            guard let node = StudioNode(id: id) else { return nil }
-            let pos = position(for: id, in: shownLayout, preview: preview)
-            let size = nodeSizes[id] ?? CGSize(width: estimatedWidth(for: id, in: shownLayout), height: 120)
+        nodes(in: shownLayout, preview: preview).map { node in
+            let pos = position(for: node, in: shownLayout, preview: preview)
+            let size = nodeSizes[node] ?? CGSize(width: estimatedWidth(for: node, in: shownLayout), height: 120)
             return (node, CGRect(x: pos.x, y: pos.y, width: size.width, height: size.height))
         }
     }
 
-    func wirePort(for nodeID: String, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> WirePort {
-        let node = StudioNode(id: nodeID)
+    func wirePort(for node: StudioNode, in shownLayout: HubbarCore.Layout, preview: MenuContent) -> WirePort {
         let verdict: Result<Void, StudioRefusal>? = if let drag = wireDrag, drag.target == node { drag.verdict } else { nil }
         return WirePort(
             space: Self.viewportSpace,
             changed: { value in
-                guard let node else { return }
                 let cursor = viewport.worldPoint(for: value.location)
                 let point = CGPoint(x: cursor.x, y: cursor.y)
                 let hit = StudioGraph.node(at: point, frames: nodeFrames(in: shownLayout, preview: preview))
@@ -837,7 +828,7 @@ public struct InfiniteCanvasStudio: View {
                 selection = nil
                 wireDrag = WireDrag(
                     from: node,
-                    start: outputPort(for: nodeID, in: shownLayout, preview: preview),
+                    start: outputPort(for: node, in: shownLayout, preview: preview),
                     cursor: point,
                     target: target,
                     verdict: verdict
@@ -855,6 +846,21 @@ public struct InfiniteCanvasStudio: View {
         )
     }
 
+    /// Removes a source from the config, and its card's saved position with it. Removing a source
+    /// is no undo step, so neither is dropping its position. False, with the reason shown, when the
+    /// source stayed.
+    func removeSource(_ id: String) -> Bool {
+        guard let deleteSource = actions.deleteSource else { return false }
+        if let problem = deleteSource(id) {
+            editor.notice = problem
+            return false
+        }
+        var tidied = document.layout
+        tidied.canvas[.source(id)] = nil
+        editor.tidy(tidied, over: document, write: write)
+        return true
+    }
+
     private func handleDelete() {
         guard let selection else { return }
         switch selection {
@@ -865,7 +871,7 @@ public struct InfiniteCanvasStudio: View {
         case let .hoverPanel(id):
             layout.removeHoverPanel(id)
         case let .source(id):
-            actions.deleteSource?(id)
+            guard removeSource(id) else { return }
         case let .pool(id):
             // A lone account's pool cannot go: every account has a pool.
             editBudgets { $0.deletingBudget(id) }

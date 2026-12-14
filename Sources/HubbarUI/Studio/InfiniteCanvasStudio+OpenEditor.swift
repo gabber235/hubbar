@@ -18,7 +18,8 @@ extension InfiniteCanvasStudio {
                 budgets: document.budgets,
                 actions: actions,
                 links: wires,
-                unlink: unlink
+                unlink: unlink,
+                removeSource: removeSource
             )
             .frame(width: Self.openEditorWidth)
             .frame(maxHeight: 560)
@@ -40,20 +41,20 @@ extension InfiniteCanvasStudio {
     /// The editor's top left in world units, or nil when the selection opens nothing here.
     func openEditorAnchor(shownLayout: HubbarCore.Layout, preview: MenuContent, wires: [StudioLink]) -> CGPoint? {
         switch selection {
-        case let .source(id): beside("source:\(id)", shownLayout, preview)
-        case let .pool(id): document.budgets.budget(id) == nil ? beside("pool:\(id)", shownLayout, preview) : nil
-        case let .menuItem(id): beside("item:\(id)", shownLayout, preview)
-        case let .hoverPanel(id): beside("hover:\(id)", shownLayout, preview)
+        case let .source(id): beside(.source(id), shownLayout, preview)
+        case let .pool(id): document.budgets.budget(id) == nil ? beside(.pool(id), shownLayout, preview) : nil
+        case let .menuItem(id): beside(.item(id), shownLayout, preview)
+        case let .hoverPanel(id): beside(.hover(id), shownLayout, preview)
         case let .block(id):
             switch shownLayout.locateAnywhere(id)?.target {
-            case let .menuBar(itemID)?, let .column(itemID, _)?: beside("item:\(itemID)", shownLayout, preview)
-            case let .hover(panelID)?: beside("hover:\(panelID)", shownLayout, preview)
+            case let .menuBar(itemID)?, let .column(itemID, _)?: beside(.item(itemID), shownLayout, preview)
+            case let .hover(panelID)?: beside(.hover(panelID), shownLayout, preview)
             case nil: nil
             }
         case let .link(id):
             wires.first { $0.id == id }.map { link in
-                let start = outputPort(for: link.from.id, in: shownLayout, preview: preview)
-                let end = inputPort(for: link.to.id, in: shownLayout, preview: preview)
+                let start = outputPort(for: link.from, in: shownLayout, preview: preview)
+                let end = inputPort(for: link.to, in: shownLayout, preview: preview)
                 return CGPoint(x: (start.x + end.x) / 2 - Self.openEditorWidth / 2, y: (start.y + end.y) / 2 + 18)
             }
         case .area, .note, nil: nil
@@ -76,9 +77,9 @@ extension InfiniteCanvasStudio {
     }
 
     /// Just right of a box, level with its top.
-    private func beside(_ nodeID: String, _ shownLayout: HubbarCore.Layout, _ preview: MenuContent) -> CGPoint {
-        let pos = position(for: nodeID, in: shownLayout, preview: preview)
-        let width = nodeSizes[nodeID]?.width ?? estimatedWidth(for: nodeID, in: shownLayout)
+    private func beside(_ node: StudioNode, _ shownLayout: HubbarCore.Layout, _ preview: MenuContent) -> CGPoint {
+        let pos = position(for: node, in: shownLayout, preview: preview)
+        let width = nodeSizes[node]?.width ?? estimatedWidth(for: node, in: shownLayout)
         return CGPoint(x: pos.x + width + 18, y: pos.y)
     }
 }

@@ -295,10 +295,18 @@ public extension Layout {
 }
 
 public extension StudioDocument {
-    /// The document with these budgets, and the layout's blocks following the steps they renumber,
-    /// so both change together as one undo step.
-    func with(budgets next: [Config.Budget]) -> StudioDocument {
-        StudioDocument(budgets: next, layout: layout.remappingPools(StepRenumbering.map(from: budgets, to: next)))
+    /// The document with these budgets, and the layout following them in the same undo step:
+    /// blocks follow the steps they renumber, and a budget that goes takes its card's saved
+    /// position with it. A budget named after an account keeps it, since that account's own pool
+    /// card comes back in its place.
+    func with(budgets next: [Config.Budget], world: StudioWorld) -> StudioDocument {
+        var layout = layout.remappingPools(StepRenumbering.map(from: budgets, to: next))
+        let accounts = Set(world.accounts.map(\.id.rawValue))
+        let gone = Set(budgets.map(\.id)).subtracting(next.map(\.id)).subtracting(accounts)
+        for id in gone {
+            layout.canvas[.pool(id)] = nil
+        }
+        return StudioDocument(budgets: next, layout: layout)
     }
 }
 

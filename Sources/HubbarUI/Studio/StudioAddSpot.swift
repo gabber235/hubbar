@@ -9,6 +9,29 @@ public enum StudioAddMenuPlace: Equatable, Sendable {
     case spot(StudioAddSpot)
 }
 
+/// Where the Block panel is open: over the toolbar (Block in the Add menu), or under a column's
+/// plus line, for that spot in the column. `anchor` is the plus line, in the studio's own space.
+public enum StudioBlockPalettePlace: Equatable, Sendable {
+    case toolbar
+    case plusLine(StudioBlockDrag.DropTarget, anchor: CGPoint)
+
+    /// The spot in a column the panel adds to, when a plus line opened it.
+    var insertAt: StudioBlockDrag.DropTarget? {
+        if case let .plusLine(spot, _) = self { spot } else { nil }
+    }
+}
+
+/// Where a panel opened at a point goes: its top left at the point, moved in just enough to stay
+/// whole inside its container, `margin` points from each edge.
+enum StayInside {
+    static func origin(of panel: CGSize, at point: CGPoint, in container: CGSize, margin: CGFloat) -> CGPoint {
+        CGPoint(
+            x: max(margin, min(point.x, container.width - panel.width - margin)),
+            y: max(margin, min(point.y, container.height - panel.height - margin))
+        )
+    }
+}
+
 /// Where a right click on empty canvas opened the Add menu: the clicked point in the canvas view,
 /// where the menu opens, and the same point in the world, where what is added goes.
 public struct StudioAddSpot: Equatable, Sendable {
@@ -27,10 +50,7 @@ public struct StudioAddSpot: Equatable, Sendable {
 
     /// The menu's top left: at the pointer, moved in just enough to stay whole inside the canvas.
     public func menuOrigin(in canvas: CGSize, menu: CGSize = menuSize, margin: CGFloat = 12) -> CGPoint {
-        CGPoint(
-            x: max(margin, min(screen.x, canvas.width - menu.width - margin)),
-            y: max(margin, min(screen.y, canvas.height - menu.height - margin))
-        )
+        StayInside.origin(of: menu, at: screen, in: canvas, margin: margin)
     }
 
     /// Whether a mouse press asks for the canvas's menu: a right click, or a click with Control.

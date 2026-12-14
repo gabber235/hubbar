@@ -63,8 +63,8 @@ extension InfiniteCanvasStudio {
     /// Spots of the nodes a moved area carries that were never placed, read once when it starts.
     private func unsavedSpots(carriedBy kind: CanvasOrganizerDrag.Kind) -> [String: CanvasPoint] {
         guard case let .moveArea(id) = kind else { return [:] }
-        let unsaved = nodeIDs(in: layout, preview: content).filter { layout.canvas.positions[$0] == nil }
-        let drawn = Dictionary(uniqueKeysWithValues: unsaved.map { ($0, position(for: $0, in: layout, preview: content)) })
+        let unsaved = nodes(in: layout, preview: content).filter { layout.canvas[$0] == nil }
+        let drawn = Dictionary(uniqueKeysWithValues: unsaved.map { ($0.id, position(for: $0, in: layout, preview: content)) })
         return layout.canvas.unsavedSpots(carriedBy: id, drawn: drawn)
     }
 

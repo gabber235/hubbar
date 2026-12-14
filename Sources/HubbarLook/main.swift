@@ -307,13 +307,13 @@ MainActor.assumeIsolated {
             _ = studioLayout.addColumn(to: "main", title: "Providers", width: 320)
             let studioWorld = StudioWorld(sources: studioContent.sources, accounts: studioContent.accounts, inUsePoolID: studioContent.pool(.inUse)?.id)
             let studioWires = StudioCanvas.links(in: StudioDocument(budgets: Sample.budgets, layout: studioLayout), world: studioWorld)
-            studioLayout.canvas.positions = StudioGraph.arrangedPositions(
+            studioLayout.canvas.replacePositions(with: StudioGraph.arrangedPositions(
                 sources: studioContent.sources,
                 pools: StudioCanvas.cardPools(studioContent.pools, budgets: Sample.budgets),
                 items: studioLayout.items,
                 hoverPanels: studioLayout.hoverPanels,
                 links: studioWires
-            ).positions
+            ).positions)
             let previewActions = StudioActions(reorderPools: { _ in }, reorderAccounts: { _ in })
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-canvas.png"))
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .menuItem("main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-menu-item.png"))
@@ -326,7 +326,7 @@ MainActor.assumeIsolated {
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .link("source:hub->pool:claude")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link.png"))
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, selection: .link("pool:claude-spare->item:main")).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-inspector-link-locked.png"))
             // The Block panel the toolbar opens, with the blocks to add.
-            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, paletteOpen: true).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-add-block.png"))
+            try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, palettePlace: .toolbar).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-add-block.png"))
             // A menu's column being edited: its plus lines, its column menu button and the ghost column.
             let firstColumn = SurfaceTarget.column(itemID: "main", columnID: "col-1")
             try still(InfiniteCanvasStudio(layout: .constant(studioLayout), content: studioContent, configuredBudgets: Sample.budgets, actions: previewActions, activeTarget: firstColumn).frame(width: 1200, height: 800), appearance: appearance, to: folder.appending(path: "studio-menu-column.png"))

@@ -135,7 +135,7 @@ struct StudioAndBlocksViewTests {
 
         // The Block panel the toolbar opens, over the canvas.
         let palette = render(
-            InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredBudgets: budgets, paletteOpen: true),
+            InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), configuredBudgets: budgets, palettePlace: .toolbar),
             size: CGSize(width: 1100, height: 760)
         )
         #expect(palette.width > 0 && palette.height > 0)
@@ -146,7 +146,7 @@ struct StudioAndBlocksViewTests {
         _ = mixed.addColumn(to: layout.items[0].id, title: "Claude", blocks: [Block(kind: .pace, subject: .pool("claude"))])
         for spot: StudioBlockDrag.DropTarget? in [nil, StudioBlockDrag.DropTarget(target: column, index: 1)] {
             let size = render(
-                InfiniteCanvasStudio(layout: .constant(mixed), content: content.with(mixed), configuredBudgets: budgets, activeTarget: column, paletteOpen: spot != nil, paletteInsert: spot),
+                InfiniteCanvasStudio(layout: .constant(mixed), content: content.with(mixed), configuredBudgets: budgets, activeTarget: column, palettePlace: spot.map { .plusLine($0, anchor: CGPoint(x: 400, y: 300)) }),
                 size: CGSize(width: 1100, height: 760)
             )
             #expect(size.width > 0 && size.height > 0)
@@ -262,8 +262,8 @@ struct StudioAndBlocksViewTests {
         let item = content.layout.items[0]
         let columns = item.columns.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, item.columns.count - 1)) * 12
         let panel = try #require(content.layout.hoverPanels.first)
-        let menu = try #require(arranged.positions["item:main"])
-        let hover = try #require(arranged.positions["hover:\(panel.id)"])
+        let menu = try #require(arranged.positions[.item("main")])
+        let hover = try #require(arranged.positions[.hover(panel.id)])
         #expect(hover.x >= menu.x + columns + Double(MenuItemCanvasCard.ghostSpace) + 28)
     }
 

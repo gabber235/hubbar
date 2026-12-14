@@ -44,10 +44,12 @@ extension InfiniteCanvasStudio {
     }
 
     /// Makes one thing of `kind` and selects it. A block opens the block library instead, since
-    /// a block needs a place to go. With a `spot` (a right click on the canvas) a box gets its top
-    /// left there and an area or note its middle; without one each goes where it always does.
-    func add(_ kind: StudioAddKind, at spot: CanvasPoint? = nil) {
+    /// a block needs a place to go. A box gets its top left at `spot` and an area or note its
+    /// middle. The spot is where a right click on the canvas was, or else the middle of what the
+    /// canvas shows (the toolbar, Command N, Find), so a new thing is always in view.
+    func add(_ kind: StudioAddKind, at clicked: CanvasPoint? = nil) {
         closeAddMenu()
+        let spot = clicked ?? visibleCenter
         switch kind {
         case .source:
             addSource(.cliProxy, at: spot)
@@ -55,7 +57,7 @@ extension InfiniteCanvasStudio {
             let id = "pool-\(UUID().uuidString.prefix(6).lowercased())"
             let newBudget = Config.Budget(id: id, name: "New budget", steps: [.accounts([])])
             editor.notice = actions.replaceBudgets?(document.budgets + [newBudget])
-            if editor.notice == nil { place("pool:\(id)", at: spot) }
+            if editor.notice == nil { place(.pool(id), at: spot) }
             selection = .pool(id)
         case .menuBarItem:
             let id = layout.addMenuBarItem(
@@ -63,7 +65,7 @@ extension InfiniteCanvasStudio {
                 menuBar: [Block(kind: .name, width: .compact), Block(kind: .outlook, width: .regular)],
                 blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]
             )
-            place("item:\(id)", at: spot)
+            place(.item(id), at: spot)
             selection = .menuItem(id)
         case .hoverPanel:
             let id = layout.addHoverPanel(
@@ -71,26 +73,25 @@ extension InfiniteCanvasStudio {
                 trigger: .pool,
                 blocks: [Block(kind: .name, width: .wide), Block(kind: .today, width: .wide)]
             )
-            place("hover:\(id)", at: spot)
+            place(.hover(id), at: spot)
             selection = .hoverPanel(id)
         case .block:
             closePalette()
-            withAnimation(.snappy(duration: 0.2)) { paletteOpen = true }
+            withAnimation(.snappy(duration: 0.2)) { palettePlace = .toolbar }
         case .area:
             var id = ""
-            editCanvas { id = $0.addArea(centeredOn: spot ?? visibleCenter) }
+            editCanvas { id = $0.addArea(centeredOn: spot) }
             selection = .area(id)
         case .note:
             var id = ""
-            editCanvas { id = $0.addNote(centeredOn: spot ?? visibleCenter) }
+            editCanvas { id = $0.addNote(centeredOn: spot) }
             selection = .note(id)
         }
     }
 
-    /// Puts a new box's top left at `spot`, when there is one.
-    func place(_ nodeID: String, at spot: CanvasPoint?) {
-        guard let spot else { return }
-        layout.canvas.positions[nodeID] = spot
+    /// Puts a new box's top left at `spot`.
+    func place(_ node: StudioNode, at spot: CanvasPoint) {
+        layout.canvas[node] = spot
     }
 
     func arrange(preview: MenuContent, wires: [StudioLink]) {
@@ -103,7 +104,7 @@ extension InfiniteCanvasStudio {
             nodeSizes: nodeSizes
         )
         withAnimation(.snappy(duration: 0.3)) {
-            layout.canvas.positions = arranged.positions
+            layout.canvas.replacePositions(with: arranged.positions)
             viewport = CanvasViewport.fit(bounds: arranged.bounds, in: viewportSize)
         }
     }
@@ -158,9 +159,8 @@ extension InfiniteCanvasStudio {
             return canvas.notes.first { $0.id == id }.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: 120) }
         default:
             guard let node = target.node else { return nil }
-            let nodeID = node.id
-            let spot = position(for: nodeID, in: layout, preview: preview)
-            let size = nodeSizes[nodeID] ?? CGSize(width: estimatedWidth(for: nodeID, in: layout), height: 160)
+            let spot = position(for: node, in: layout, preview: preview)
+            let size = nodeSizes[node] ?? CGSize(width: estimatedWidth(for: node, in: layout), height: 160)
             return CGRect(x: spot.x, y: spot.y, width: size.width, height: size.height)
         }
     }
@@ -175,16 +175,16 @@ extension InfiniteCanvasStudio {
             })
         }
         for source in preview.sources {
-            goTo("source:\(source.id)", source.displayName, "Source", "server.rack", .source(source.id))
+            goTo(StudioNode.source(source.id).id, source.displayName, "Source", "server.rack", .source(source.id))
         }
         for pool in cardPools(in: preview) {
-            goTo("pool:\(pool.id)", pool.name, "Budget", "square.stack.3d.up", .pool(pool.id))
+            goTo(StudioNode.pool(pool.id).id, pool.name, "Budget", "square.stack.3d.up", .pool(pool.id))
         }
         for item in layout.items {
-            goTo("item:\(item.id)", item.name, "Menu bar item", "menubar.rectangle", .menuItem(item.id))
+            goTo(StudioNode.item(item.id).id, item.name, "Menu bar item", "menubar.rectangle", .menuItem(item.id))
         }
         for panel in layout.hoverPanels {
-            goTo("hover:\(panel.id)", panel.name, "Hover panel", "rectangle.on.rectangle", .hoverPanel(panel.id))
+            goTo(StudioNode.hover(panel.id).id, panel.name, "Hover panel", "rectangle.on.rectangle", .hoverPanel(panel.id))
         }
         for area in layout.canvas.areas {
             goTo("area:\(area.id)", area.title.isEmpty ? "Area" : area.title, "Area", "rectangle.dashed", .area(area.id))

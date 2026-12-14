@@ -19,6 +19,28 @@ struct LayoutTests {
         #expect(try store.load() == layout)
     }
 
+    /// Positions saved before keys were built from typed nodes still load under the same nodes,
+    /// and save back as the same text.
+    @Test func savedCanvasPositionsKeepTheirKeys() throws {
+        let file = tempFile()
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let saved = #"{"items":[{"id":"main","name":"Main"}],"canvas":{"positions":{"source:hub":{"x":1,"y":2},"pool:claude":{"x":3,"y":4},"item:main":{"x":5,"y":6},"hover:pool-default":{"x":7,"y":8}}}}"#
+        try Data(saved.utf8).write(to: file)
+        let store = LayoutStore(file: file)
+
+        var layout = try store.load()
+        #expect(layout.canvas[.source("hub")] == CanvasPoint(x: 1, y: 2))
+        #expect(layout.canvas[.pool("claude")] == CanvasPoint(x: 3, y: 4))
+        #expect(layout.canvas[.item("main")] == CanvasPoint(x: 5, y: 6))
+        #expect(layout.canvas[.hover("pool-default")] == CanvasPoint(x: 7, y: 8))
+
+        layout.canvas[.pool("claude")] = CanvasPoint(x: 9, y: 9)
+        try store.save(layout)
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        let positions = (written?["canvas"] as? [String: Any])?["positions"] as? [String: Any]
+        #expect(Set(positions?.keys ?? [:].keys) == ["source:hub", "pool:claude", "item:main", "hover:pool-default"])
+    }
+
     @Test func handWrittenBlocksNeedOnlyAKind() throws {
         let json = #"{"menuBar":[{"kind":"used"},{"kind":"outlook","subject":"pool:codex","width":"compact"}],"menu":[],"hover":[]}"#
         let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))

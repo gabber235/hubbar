@@ -55,12 +55,12 @@ struct StudioAddSpotTests {
         studio.add(.area, at: spot)
         studio.add(.note, at: spot)
 
-        let positions = stage.layout.canvas.positions
-        #expect(positions["item:\(stage.layout.items.last!.id)"] == spot)
-        #expect(positions["hover:\(stage.layout.hoverPanels.last!.id)"] == spot)
-        #expect(positions["pool:\(stage.budgets.last!.last!.id)"] == spot)
+        let canvas = stage.layout.canvas
+        #expect(canvas[.item(stage.layout.items.last!.id)] == spot)
+        #expect(canvas[.hover(stage.layout.hoverPanels.last!.id)] == spot)
+        #expect(canvas[.pool(stage.budgets.last!.last!.id)] == spot)
         for source in stage.sources {
-            #expect(positions["source:\(source.id)"] == spot)
+            #expect(canvas[.source(source.id)] == spot)
         }
         let area = stage.layout.canvas.areas[0]
         #expect(area.x + area.width / 2 == spot.x && area.y + area.height / 2 == spot.y)
@@ -68,17 +68,33 @@ struct StudioAddSpotTests {
         #expect(note.x + note.width / 2 == spot.x && note.y + 50 == spot.y)
     }
 
-    /// Without a clicked spot, as from the toolbar or Command N, a box keeps its default place.
-    @Test func withoutASpotNothingIsPlaced() {
+    /// Without a clicked spot, as from the toolbar, Command N or Find, each kind goes to the middle
+    /// of what the canvas shows, by the same rules as a clicked spot.
+    @Test func withoutASpotEachKindGoesToTheMiddleOfTheView() {
         let content = StudioAndBlocksViewTests().richContent()
         let stage = StudioAddAndFindTests.Stage(content.layout)
         let studio = stage.studio(content: content)
-        let before = stage.layout.canvas.positions
+        let middle = studio.visibleCenter
 
         studio.add(.menuBarItem)
+        studio.add(.hoverPanel)
+        studio.add(.budget)
         studio.add(.source)
+        studio.addSource(.machine)
+        studio.add(.area)
+        studio.add(.note)
 
-        #expect(stage.layout.canvas.positions == before)
+        let canvas = stage.layout.canvas
+        #expect(canvas[.item(stage.layout.items.last!.id)] == middle)
+        #expect(canvas[.hover(stage.layout.hoverPanels.last!.id)] == middle)
+        #expect(canvas[.pool(stage.budgets.last!.last!.id)] == middle)
+        for source in stage.sources {
+            #expect(canvas[.source(source.id)] == middle)
+        }
+        let area = canvas.areas[0]
+        #expect(area.x + area.width / 2 == middle.x && area.y + area.height / 2 == middle.y)
+        let note = canvas.notes[0]
+        #expect(note.x + note.width / 2 == middle.x && note.y + 50 == middle.y)
     }
 
     /// A budget or source the app refused to save leaves no spot behind for a box that is not there.
@@ -96,6 +112,25 @@ struct StudioAddSpotTests {
         studio.add(.source, at: CanvasPoint(x: 10, y: 20))
 
         #expect(layout.canvas.positions == before)
+    }
+
+    /// The Block panel under a plus line keeps the place its own clamp gave it before it shared
+    /// the Add menu's stay inside rule.
+    @Test func theBlockPanelStaysWhereItWas() {
+        let panel = CGSize(width: StudioBlockPalette.width, height: StudioBlockPalette.maxHeight)
+        let viewport = CGSize(width: 1100, height: 712)
+        let bar = InfiniteCanvasStudio.liveBarHeight
+        for anchor in [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 200), CGPoint(x: 1000, y: 700), CGPoint(x: -50, y: 900)] {
+            let before = CGPoint(
+                x: max(16, min(anchor.x, viewport.width - panel.width - 16)),
+                y: max(16, min(anchor.y + 4, viewport.height + bar - panel.height - 16))
+            )
+            let now = StayInside.origin(of: panel, at: CGPoint(x: anchor.x, y: anchor.y + 4), in: CGSize(width: viewport.width, height: viewport.height + bar), margin: 16)
+            #expect(now == before)
+        }
+        let spot = StudioBlockDrag.DropTarget(target: .menuBar(itemID: "main"), index: 0)
+        #expect(StudioBlockPalettePlace.plusLine(spot, anchor: .zero).insertAt == spot)
+        #expect(StudioBlockPalettePlace.toolbar.insertAt == nil)
     }
 
     /// The catcher over the canvas takes only presses that open the menu, and hands the click on.
