@@ -35,7 +35,7 @@
       swift test --quiet "$@"
     '';
 
-    # Runs structural ast-grep rules over Swift sources inside devenv shell (Fearlezz 0.6.1 runs
+    # Runs structural ast-grep rules over Swift sources inside devenv shell (Fearlezz 0.7.0 runs
     # built-in [rule.*] outside devenv shell, where pkgs.ast-grep is not on PATH in CI).
     swift-rules.exec = ''
       set -euo pipefail
