@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.3.0](https://github.com/gabber235/hubbar/compare/v0.2.1...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* add anything from one Add menu and find anything with Command K ([090a062](https://github.com/gabber235/hubbar/commit/090a062e098aeb663e59b26132842f32a98ae4b1))
+* add areas, notes, quiet wires and saved views to the studio canvas ([#27](https://github.com/gabber235/hubbar/issues/27)) ([f43378f](https://github.com/gabber235/hubbar/commit/f43378fbe3f9d8cac8076ea69ef93f79360f88b0))
+* add budget stack edits, forecast sentence and card wires to core ([9503222](https://github.com/gabber235/hubbar/commit/9503222c3c78ce4cf6c9cdd979426d8ff9cb37a0))
+* add Forecast and Notes tabs to budget cards ([#40](https://github.com/gabber235/hubbar/issues/40)) ([69de7a0](https://github.com/gabber235/hubbar/commit/69de7a0d4782fe6c3bc8943bbc140e23887f649d))
+* edit a menu's columns in place on the studio canvas ([088209f](https://github.com/gabber235/hubbar/commit/088209f410f7831a19dba8dc7645303bf5805a3a))
+* **look:** add a still of the studio's Block panel ([359e135](https://github.com/gabber235/hubbar/commit/359e135734a40ad54dabb843e7ba6fcd9fddc689))
+* make studio wires edit real settings, with drag to connect and undo ([#24](https://github.com/gabber235/hubbar/issues/24)) ([904d144](https://github.com/gabber235/hubbar/commit/904d1445cb9591861f436bcd0a4288b28df20beb))
+* open budget cards in place on the studio canvas ([db4df99](https://github.com/gabber235/hubbar/commit/db4df99d6db0c365d453ed57804848a442ec24ef))
+* open every studio editor in place and remove the sidebar ([10db773](https://github.com/gabber235/hubbar/commit/10db7735567936bc24d9ca8dc3feb3575ab3a291))
+* open the Add menu with a right click on the canvas ([#45](https://github.com/gabber235/hubbar/issues/45)) ([26041ec](https://github.com/gabber235/hubbar/commit/26041ec9b7fb766a4727cafb33b8c0eb0d8baa17))
+* replace pools and overflow with budgets ([#26](https://github.com/gabber235/hubbar/issues/26)) ([5097922](https://github.com/gabber235/hubbar/commit/5097922cd0630b10fa9b464d6d69bf19f9068f6b))
+* say why a source can't be read and test it before saving ([dacc9d2](https://github.com/gabber235/hubbar/commit/dacc9d25f6348f7db3934e4bfa63b7eef336d425))
+* show each machine's network speed ([#39](https://github.com/gabber235/hubbar/issues/39)) ([0c0ae50](https://github.com/gabber235/hubbar/commit/0c0ae500bf2e85da903f30752d9a255943f62012))
+* show how full each machine's disks are ([a2a000c](https://github.com/gabber235/hubbar/commit/a2a000c8794713220a9204b9340563945b335bd1))
+* start an empty studio from a starting point ([60316bc](https://github.com/gabber235/hubbar/commit/60316bc77807adefbe71e7ae713cab5c1772c39b))
+* studio add placement follow ups ([#47](https://github.com/gabber235/hubbar/issues/47)) ([f59be17](https://github.com/gabber235/hubbar/commit/f59be17751beb891af8f59e1bb12e1e97fa9a907))
+* tell when a budget may run out or a machine stays busy ([cd96242](https://github.com/gabber235/hubbar/commit/cd9624208ace6f2be9eb1697065ce93a6271eb24))
+
+
+### Bug fixes
+
+* count shared credits once and fill today from the provider ([#41](https://github.com/gabber235/hubbar/issues/41)) ([c73b54b](https://github.com/gabber235/hubbar/commit/c73b54b3783971e2e8ad0cb03b7f55c00d17edc6))
+* keep budget card edits honest about steps, drafts and the forecast ([54e08df](https://github.com/gabber235/hubbar/commit/54e08df3cdd7b761ff9cbf31d99f57d6c7b43713))
+* **look:** film behind the person's windows without taking focus or beeping ([f97af11](https://github.com/gabber235/hubbar/commit/f97af11e88598547dd299aa25f740474656cf316))
+* **look:** print each studio film check as it happens ([3b1acdd](https://github.com/gabber235/hubbar/commit/3b1acdd735ea325d6f31998a515382afb511734a))
+* **look:** queue studio film clicks and stop a stuck film within a minute ([21570a1](https://github.com/gabber235/hubbar/commit/21570a148f49da61714e53473f84c486a2c7ec98))
+* show one menu row per budget, with credits in dollars ([6df8ae2](https://github.com/gabber235/hubbar/commit/6df8ae23d35c3086dc099ba6eff74988e5110ef1))
+
 ## [0.2.1](https://github.com/gabber235/hubbar/compare/v0.2.0...v0.2.1) (2026-12-06)
 
 
