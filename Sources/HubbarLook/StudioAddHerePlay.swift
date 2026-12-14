@@ -106,7 +106,7 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
 /// Spots in the 1200 by 800 studio window, from its top left.
 @MainActor
 private enum HereSpots {
-    /// Empty canvas below the Pool details card, and under the OpenRouter card.
+    /// Empty canvas below the Budget details card, and under the OpenRouter card.
     static let first = CGPoint(x: 900, y: 600)
     static let second = CGPoint(x: 100, y: 440)
     /// Empty canvas right of the note added at `first`, where a drag pans the canvas.

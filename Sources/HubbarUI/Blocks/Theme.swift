@@ -206,7 +206,7 @@ struct HoverHighlight: ViewModifier {
     }
 }
 
-/// The small grey label over a list, like "Pools".
+/// The small grey label over a list, like "Budgets".
 struct ListTitle: View {
     let text: String
     @Environment(\.blockTitleHidden) private var hidden

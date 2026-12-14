@@ -775,7 +775,7 @@ private struct HoverPanelInspectorView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Trigger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Picker("Trigger", selection: $panel.trigger) {
-                        Text("Pool Row").tag(HoverPanelLayout.Trigger.pool)
+                        Text("Budget Row").tag(HoverPanelLayout.Trigger.pool)
                         Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
                         Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)
                         Text("Custom Block").tag(HoverPanelLayout.Trigger.custom)

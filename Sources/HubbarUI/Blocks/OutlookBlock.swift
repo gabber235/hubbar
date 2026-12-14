@@ -5,7 +5,7 @@ import SwiftUI
 /// reset. Wide is the menu's headline answer.
 @MainActor
 enum OutlookBlock {
-    static let help = "If the rest of this window goes like your usual days: how much room is left unused at the reset, or when the pool runs out."
+    static let help = "If the rest of this window goes like your usual days: how much room is left unused at the reset, or when the budget runs out."
 
     /// Counting down (the usual way), it reads what stays spare at the reset; counting up, how much
     /// will be used by then.

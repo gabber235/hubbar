@@ -232,8 +232,8 @@ enum ChanceBlock {
     static func reading(_ pool: Pool, _ content: MenuContent, down: Bool = false) -> Reading? {
         let title = down ? "Lasts" : "Run out chance"
         let help = down
-            ? "In how many of hubbar's simulated futures, built from your usual days, this pool lasts until it resets."
-            : "In how many of hubbar's simulated futures, built from your usual days, this pool runs out before it resets."
+            ? "In how many of hubbar's simulated futures, built from your usual days, this budget lasts until it resets."
+            : "In how many of hubbar's simulated futures, built from your usual days, this budget runs out before it resets."
         guard let outlook = content.outlooks[pool.id] else {
             return Reading(title: title, value: "learning", tone: .quiet, help: help)
         }

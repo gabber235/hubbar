@@ -159,7 +159,7 @@ public enum StudioLinks {
                 }
                 return .failure(StudioRefusal("\(source.displayName) has no accounts yet. Wait until it connects."))
             }
-            guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
+            guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
             var budgets = document.budgets
             let target = step(of: poolID, in: budgets)
             if let target, case .credits = budgets[target.budget].steps[target.step] {
@@ -172,10 +172,10 @@ public enum StudioLinks {
             let providers = Set(world.accounts.filter { pool.accounts.contains($0.id) }.map(\.provider))
             let matching = owned.filter { providers.isEmpty || providers.contains($0.provider) }
             if providers.isEmpty, Set(matching.map(\.provider)).count > 1 {
-                return .failure(StudioRefusal("\(source.displayName) has accounts from more than one provider. Pick the ones this pool holds in its panel."))
+                return .failure(StudioRefusal("\(source.displayName) has accounts from more than one provider. Pick the ones this budget holds in its panel."))
             }
             guard !matching.isEmpty else {
-                return .failure(StudioRefusal("\(source.displayName) has no accounts of this pool's provider."))
+                return .failure(StudioRefusal("\(source.displayName) has no accounts of this budget's provider."))
             }
             let placed = Set(budgets.indices.flatMap { index in
                 budgets[index].steps.indices.flatMap { stepIndex -> [String] in
@@ -186,7 +186,7 @@ public enum StudioLinks {
             let joining = matching.map(\.id.rawValue).filter { !placed.contains($0) && !pool.accounts.map(\.rawValue).contains($0) }
             if joining.isEmpty {
                 if matching.allSatisfy({ pool.accounts.contains($0.id) }) { return .success(document) }
-                return .failure(StudioRefusal("\(source.displayName)'s accounts are already in other pools. Move single accounts in the pool's panel."))
+                return .failure(StudioRefusal("\(source.displayName)'s accounts are already in other budgets. Move single accounts in the budget's panel."))
             }
             let ref = target ?? own(pool, in: &budgets)
             if case let .accounts(ids) = budgets[ref.budget].steps[ref.step] {
@@ -195,19 +195,19 @@ public enum StudioLinks {
             result.budgets = budgets
 
         case let (.pool(fromID), .pool(toID)):
-            guard fromID != toID else { return .failure(StudioRefusal("A pool cannot overflow into itself.")) }
+            guard fromID != toID else { return .failure(StudioRefusal("A budget cannot hand over to itself.")) }
             guard let pool = pools.first(where: { $0.id == fromID }), let target = pools.first(where: { $0.id == toID }) else {
-                return .failure(StudioRefusal("That pool no longer exists."))
+                return .failure(StudioRefusal("That budget no longer exists."))
             }
             if Pool.chain(from: target, in: pools).contains(where: { $0.id == fromID }) {
-                return .failure(StudioRefusal("\(target.name) already overflows into \(pool.name), so this would go in a circle."))
+                return .failure(StudioRefusal("\(target.name) already hands over to \(pool.name), so this would go in a circle."))
             }
             // Overflow is a budget's last step, naming the budget that takes over as a whole.
             var budgets = document.budgets
             let next: String
             if let ref = step(of: toID, in: budgets) {
                 guard ref.step == 0 else {
-                    return .failure(StudioRefusal("\(target.name) is a later step of its budget. Link to that budget's first pool instead."))
+                    return .failure(StudioRefusal("\(target.name) is a later step of its budget. Link to that budget's first step instead."))
                 }
                 next = budgets[ref.budget].id
             } else {
@@ -225,7 +225,7 @@ public enum StudioLinks {
             result.budgets = budgets
 
         case let (.pool(poolID), .item(itemID)):
-            guard pools.contains(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
+            guard pools.contains(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
             return add(Block(kind: .outlook, subject: .pool(poolID), width: .wide), showing: .pool(poolID), to: itemID, in: result)
 
         case let (.source(sourceID), .item(itemID)):
@@ -236,7 +236,7 @@ public enum StudioLinks {
             case .cloudCredits:
                 return add(Block(kind: .creditBalance, subject: .creditAccount(sourceID), width: .wide), showing: .creditAccount(sourceID), to: itemID, in: result)
             default:
-                return .failure(StudioRefusal("Quotas reach a menu through a pool. Link \(source.displayName) to a pool, then the pool to the menu bar item."))
+                return .failure(StudioRefusal("Quotas reach a menu through a budget. Link \(source.displayName) to a budget, then the budget to the menu bar item."))
             }
 
         case let (.item(itemID), .hover(hoverID)):
@@ -264,12 +264,12 @@ public enum StudioLinks {
         case let (.members, .source(sourceID), .pool(poolID)):
             let members = world.accounts(of: sourceID)
             guard let ref = step(of: poolID, in: document.budgets), case let .accounts(ids) = document.budgets[ref.budget].steps[ref.step] else {
-                return .failure(StudioRefusal("Every account needs a pool, so this one keeps its own. Link the source to another pool to move it."))
+                return .failure(StudioRefusal("Every account shows up on its own until it is in a budget. Link the source to a budget to move it."))
             }
             result.budgets[ref.budget].steps[ref.step] = .accounts(ids.filter { !members.contains($0) })
 
         case let (.overflow, .pool(poolID), _):
-            guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That pool no longer exists.")) }
+            guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
             guard let ref = step(of: poolID, in: document.budgets), isLastStep(ref, in: document.budgets) else {
                 return .failure(StudioRefusal("\(pool.name) hands over to the next step of its budget. Change the budget's steps to change that."))
             }
@@ -336,7 +336,7 @@ public enum StudioLinks {
             case .inUse:
                 switch block.kind {
                 case .pools, .accounts:
-                    for id in poolIDs.sorted() { lock(.pool(id), "The \(title) block in this menu shows every pool. Remove that block to unlink.") }
+                    for id in poolIDs.sorted() { lock(.pool(id), "The \(title) block in this menu shows every budget. Remove that block to unlink.") }
                 case .machines:
                     for source in world.sources where source.kind == .machine {
                         lock(.source(source.id), "The \(title) block in this menu shows every machine. Remove that block to unlink.")
@@ -356,7 +356,7 @@ public enum StudioLinks {
                     }
                 default:
                     if let active = world.inUsePoolID, poolIDs.contains(active) {
-                        lock(.pool(active), "The \(title) block follows the pool in use. Pick a pool for that block to unlink this one.")
+                        lock(.pool(active), "The \(title) block follows the budget in use. Pick a budget for that block to unlink this one.")
                     }
                 }
             default:
@@ -436,7 +436,7 @@ public enum StudioLinks {
 
     private static func blockTitle(_ kind: Block.Kind) -> String {
         switch kind {
-        case .pools: "All pools"
+        case .pools: "All budgets"
         case .accounts: "All accounts"
         case .machines: "Machines"
         case .credits: "Credits"
