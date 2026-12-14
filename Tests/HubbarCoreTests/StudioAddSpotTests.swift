@@ -68,17 +68,33 @@ struct StudioAddSpotTests {
         #expect(note.x + note.width / 2 == spot.x && note.y + 50 == spot.y)
     }
 
-    /// Without a clicked spot, as from the toolbar or Command N, a box keeps its default place.
-    @Test func withoutASpotNothingIsPlaced() {
+    /// Without a clicked spot, as from the toolbar, Command N or Find, each kind goes to the middle
+    /// of what the canvas shows, by the same rules as a clicked spot.
+    @Test func withoutASpotEachKindGoesToTheMiddleOfTheView() {
         let content = StudioAndBlocksViewTests().richContent()
         let stage = StudioAddAndFindTests.Stage(content.layout)
         let studio = stage.studio(content: content)
-        let before = stage.layout.canvas.positions
+        let middle = studio.visibleCenter
 
         studio.add(.menuBarItem)
+        studio.add(.hoverPanel)
+        studio.add(.budget)
         studio.add(.source)
+        studio.addSource(.machine)
+        studio.add(.area)
+        studio.add(.note)
 
-        #expect(stage.layout.canvas.positions == before)
+        let canvas = stage.layout.canvas
+        #expect(canvas[.item(stage.layout.items.last!.id)] == middle)
+        #expect(canvas[.hover(stage.layout.hoverPanels.last!.id)] == middle)
+        #expect(canvas[.pool(stage.budgets.last!.last!.id)] == middle)
+        for source in stage.sources {
+            #expect(canvas[.source(source.id)] == middle)
+        }
+        let area = canvas.areas[0]
+        #expect(area.x + area.width / 2 == middle.x && area.y + area.height / 2 == middle.y)
+        let note = canvas.notes[0]
+        #expect(note.x + note.width / 2 == middle.x && note.y + 50 == middle.y)
     }
 
     /// A budget or source the app refused to save leaves no spot behind for a box that is not there.

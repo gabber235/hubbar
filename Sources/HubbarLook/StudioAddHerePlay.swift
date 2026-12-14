@@ -1,5 +1,6 @@
 // The right click film: a right click on empty canvas opens the Add menu at the pointer, and what
-// is added lands where the click was. A right click on a card opens nothing.
+// is added lands where the click was. A right click on a card opens nothing. After panning away,
+// the toolbar's Add menu puts what it adds in the middle of the view.
 
 import AppKit
 import HubbarCore
@@ -74,15 +75,27 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
         "the menu bar item added from a right click lands where the click was"
     )
 
-    // 4. Command N opens the menu over the toolbar again, and what it adds goes to its usual
-    // place, not to the spot clicked before.
+    // 4. Pan the canvas far from every box, then Command N: the menu opens over the toolbar
+    // again, and what it adds goes to the middle of what the canvas shows, not to the spot
+    // clicked before and not to a fixed place now out of view.
+    try await rig.drag(from: rig.window(HereSpots.panStart.x, HereSpots.panStart.y), to: rig.window(HereSpots.panStart.x - 700, HereSpots.panStart.y - 400), hold: .milliseconds(100))
+    try rig.snapshot("here-7-panned-away")
+    // Just below and right of the canvas middle, where a box whose top left is at the middle
+    // draws, from the window's top left. Empty once the canvas is panned away.
+    let belowMiddle = CGRect(
+        x: rig.size.width / 2 + 20, y: InfiniteCanvasStudio.liveBarHeight + (rig.size.height - InfiniteCanvasStudio.liveBarHeight) / 2 + 20,
+        width: 240, height: 100
+    )
+    let emptyMiddle = rig.pixels(belowMiddle)
     try await rig.key("n", code: 45, flags: .command)
-    try rig.snapshot("here-7-toolbar-menu")
+    try rig.snapshot("here-8-toolbar-menu")
     try await rig.click(HereSpots.toolbarMenuBarItemRow(in: rig))
-    let fromToolbar = stage.layout.items.last.map { stage.layout.canvas[.item($0.id)] }
+    try rig.snapshot("here-9-item-in-view")
+    let fromToolbar = stage.layout.items.last.flatMap { stage.layout.canvas[.item($0.id)] }
     rig.check(
-        stage.layout.items.count == items + 2 && fromToolbar == .some(nil),
-        "after a right click, Command N's Add menu puts a new item in its usual place"
+        stage.layout.items.count == items + 2 && fromToolbar != nil && !near(fromToolbar, world(HereSpots.second))
+            && difference(emptyMiddle, rig.pixels(belowMiddle)) > 0.05,
+        "after panning away, Command N's Add menu puts the new item in the middle of the view"
     )
 
     try await rig.finish()
@@ -96,6 +109,8 @@ private enum HereSpots {
     /// Empty canvas below the Pool details card, and under the OpenRouter card.
     static let first = CGPoint(x: 900, y: 600)
     static let second = CGPoint(x: 100, y: 440)
+    /// Empty canvas right of the note added at `first`, where a drag pans the canvas.
+    static let panStart = CGPoint(x: 1120, y: 520)
     /// The middle of the Claude budget card.
     static func claudeCard(in rig: StudioRig) -> CGPoint { rig.at(CGPoint(x: 480, y: 100)) }
     /// The Menu bar item row of the Add menu over the toolbar.

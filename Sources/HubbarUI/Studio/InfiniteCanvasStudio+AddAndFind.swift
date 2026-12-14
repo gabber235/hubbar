@@ -44,10 +44,12 @@ extension InfiniteCanvasStudio {
     }
 
     /// Makes one thing of `kind` and selects it. A block opens the block library instead, since
-    /// a block needs a place to go. With a `spot` (a right click on the canvas) a box gets its top
-    /// left there and an area or note its middle; without one each goes where it always does.
-    func add(_ kind: StudioAddKind, at spot: CanvasPoint? = nil) {
+    /// a block needs a place to go. A box gets its top left at `spot` and an area or note its
+    /// middle. The spot is where a right click on the canvas was, or else the middle of what the
+    /// canvas shows (the toolbar, Command N, Find), so a new thing is always in view.
+    func add(_ kind: StudioAddKind, at clicked: CanvasPoint? = nil) {
         closeAddMenu()
+        let spot = clicked ?? visibleCenter
         switch kind {
         case .source:
             addSource(.cliProxy, at: spot)
@@ -78,18 +80,17 @@ extension InfiniteCanvasStudio {
             withAnimation(.snappy(duration: 0.2)) { paletteOpen = true }
         case .area:
             var id = ""
-            editCanvas { id = $0.addArea(centeredOn: spot ?? visibleCenter) }
+            editCanvas { id = $0.addArea(centeredOn: spot) }
             selection = .area(id)
         case .note:
             var id = ""
-            editCanvas { id = $0.addNote(centeredOn: spot ?? visibleCenter) }
+            editCanvas { id = $0.addNote(centeredOn: spot) }
             selection = .note(id)
         }
     }
 
-    /// Puts a new box's top left at `spot`, when there is one.
-    func place(_ node: StudioNode, at spot: CanvasPoint?) {
-        guard let spot else { return }
+    /// Puts a new box's top left at `spot`.
+    func place(_ node: StudioNode, at spot: CanvasPoint) {
         layout.canvas[node] = spot
     }
 

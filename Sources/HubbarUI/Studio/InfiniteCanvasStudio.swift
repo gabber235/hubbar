@@ -792,8 +792,10 @@ public struct InfiniteCanvasStudio: View {
             + shownLayout.hoverPanels.map { StudioNode.hover($0.id) }
     }
 
-    /// Makes a source of `kind` and selects it, with its card at `spot` when one was clicked.
-    func addSource(_ kind: SourceConfig.Kind, at spot: CanvasPoint? = nil) {
+    /// Makes a source of `kind` and selects it, with its card's top left where the canvas was
+    /// clicked, or else in the middle of what the canvas shows.
+    func addSource(_ kind: SourceConfig.Kind, at clicked: CanvasPoint? = nil) {
+        let spot = clicked ?? visibleCenter
         let id = "\(kind.rawValue)-\(UUID().uuidString.prefix(5).lowercased())"
         let source: SourceConfig = switch kind {
         case .cliProxy: .cliProxy(id: id, url: URL(string: "https://cliproxy.example.net")!)
