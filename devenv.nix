@@ -267,6 +267,23 @@
       cp "$bin/Hubbar" "$app/Contents/MacOS/Hubbar"
       # Resources/Info.plist holds the version; release-please bumps it.
       cp Resources/Info.plist "$app/Contents/Info.plist"
+      # Compile the canonical full bleed PNG master into Assets.car and fallback AppIcon.icns.
+      icon_tmp="$(mktemp -d)"
+      trap 'rm -rf "$icon_tmp"' EXIT
+      mkdir -p "$icon_tmp/Assets.xcassets/AppIcon.appiconset"
+      printf '%s\n' '{"info":{"author":"xcode","version":1}}' > "$icon_tmp/Assets.xcassets/Contents.json"
+      cp Resources/icon.png "$icon_tmp/Assets.xcassets/AppIcon.appiconset/icon.png"
+      printf '%s\n' '{"images":[{"filename":"icon.png","idiom":"mac","scale":"2x","size":"512x512"}],"info":{"author":"xcode","version":1}}' > "$icon_tmp/Assets.xcassets/AppIcon.appiconset/Contents.json"
+      if ! icon_log="$(xcrun actool "$icon_tmp/Assets.xcassets" \
+        --compile "$app/Contents/Resources" \
+        --app-icon AppIcon \
+        --output-partial-info-plist "$icon_tmp/icon.plist" \
+        --platform macosx \
+        --minimum-deployment-target 26.0 \
+        --target-device mac 2>&1)"; then
+        printf '%s\n' "$icon_log" >&2
+        exit 1
+      fi
       identity="''${HUBBAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
       if [ -n "$identity" ]; then
         codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
