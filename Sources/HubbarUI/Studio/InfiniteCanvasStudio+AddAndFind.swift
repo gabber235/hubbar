@@ -77,7 +77,7 @@ extension InfiniteCanvasStudio {
             selection = .hoverPanel(id)
         case .block:
             closePalette()
-            withAnimation(.snappy(duration: 0.2)) { paletteOpen = true }
+            withAnimation(.snappy(duration: 0.2)) { palettePlace = .toolbar }
         case .area:
             var id = ""
             editCanvas { id = $0.addArea(centeredOn: spot) }

@@ -114,6 +114,25 @@ struct StudioAddSpotTests {
         #expect(layout.canvas.positions == before)
     }
 
+    /// The Block panel under a plus line keeps the place its own clamp gave it before it shared
+    /// the Add menu's stay inside rule.
+    @Test func theBlockPanelStaysWhereItWas() {
+        let panel = CGSize(width: StudioBlockPalette.width, height: StudioBlockPalette.maxHeight)
+        let viewport = CGSize(width: 1100, height: 712)
+        let bar = InfiniteCanvasStudio.liveBarHeight
+        for anchor in [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 200), CGPoint(x: 1000, y: 700), CGPoint(x: -50, y: 900)] {
+            let before = CGPoint(
+                x: max(16, min(anchor.x, viewport.width - panel.width - 16)),
+                y: max(16, min(anchor.y + 4, viewport.height + bar - panel.height - 16))
+            )
+            let now = StayInside.origin(of: panel, at: CGPoint(x: anchor.x, y: anchor.y + 4), in: CGSize(width: viewport.width, height: viewport.height + bar), margin: 16)
+            #expect(now == before)
+        }
+        let spot = StudioBlockDrag.DropTarget(target: .menuBar(itemID: "main"), index: 0)
+        #expect(StudioBlockPalettePlace.plusLine(spot, anchor: .zero).insertAt == spot)
+        #expect(StudioBlockPalettePlace.toolbar.insertAt == nil)
+    }
+
     /// The catcher over the canvas takes only presses that open the menu, and hands the click on.
     @Test func theCatcherOpensOnARightOrControlClick() {
         var opened: [CGPoint] = []

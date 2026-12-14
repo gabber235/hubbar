@@ -35,7 +35,7 @@ public struct InfiniteCanvasStudio: View {
     @State private var blockFrames: [String: CGRect] = [:]
     @State private var targetFrames: [SurfaceTarget: CGRect] = [:]
     /// Whether the Add block panel is open over the canvas.
-    @State var paletteOpen = false
+    @State var palettePlace: StudioBlockPalettePlace?
     /// Where the Add menu is open, if it is, and whether the Find or do anything palette is.
     @State var addMenuPlace: StudioAddMenuPlace?
     @State var commandsOpen = false
@@ -44,8 +44,6 @@ public struct InfiniteCanvasStudio: View {
     /// This Mac's name, for the Machines starting point.
     let thisMac: String
     /// The spot a column's plus line opened the panel for, and where in the root space it sits.
-    @State private var paletteInsert: StudioBlockDrag.DropTarget?
-    @State private var paletteAnchor: CGPoint?
     /// Each menu's ghost column in the root space, by menu bar item id.
     @State private var ghostFrames: [String: CGRect] = [:]
     /// The open editor's size in world units, so the camera can bring all of it into view.
@@ -63,8 +61,7 @@ public struct InfiniteCanvasStudio: View {
         actions: StudioActions = .preview,
         selection: StudioSelection? = nil,
         activeTarget: SurfaceTarget? = nil,
-        paletteOpen: Bool = false,
-        paletteInsert: StudioBlockDrag.DropTarget? = nil,
+        palettePlace: StudioBlockPalettePlace? = nil,
         addMenuPlace: StudioAddMenuPlace? = nil,
         commandsOpen: Bool = false,
         thisMac: String = Host.current().localizedName ?? "This Mac"
@@ -75,8 +72,7 @@ public struct InfiniteCanvasStudio: View {
         self.actions = actions
         _selection = State(initialValue: selection)
         _activeTarget = State(initialValue: activeTarget)
-        _paletteOpen = State(initialValue: paletteOpen)
-        _paletteInsert = State(initialValue: paletteInsert)
+        _palettePlace = State(initialValue: palettePlace)
         _addMenuPlace = State(initialValue: addMenuPlace)
         _commandsOpen = State(initialValue: commandsOpen)
         self.thisMac = thisMac
@@ -125,7 +121,7 @@ public struct InfiniteCanvasStudio: View {
                             .transition(.opacity)
                             .onTapGesture { editor.notice = nil }
                     }
-                    if paletteOpen, paletteAnchor == nil {
+                    if palettePlace == .toolbar {
                         palette(dragCallbacks: dragCallbacks)
                     }
                     if addMenuPlace == .toolbar {
@@ -158,13 +154,15 @@ public struct InfiniteCanvasStudio: View {
         .coordinateSpace(name: Self.rootSpace)
         .foregroundStyle(.primary)
         .overlay(alignment: .topLeading) {
-            if paletteOpen, let paletteAnchor {
+            if case let .plusLine(_, anchor) = palettePlace {
                 // Under the plus line, kept inside the window.
-                palette(dragCallbacks: dragCallbacks)
-                    .offset(
-                        x: max(16, min(paletteAnchor.x, viewportSize.width - StudioBlockPalette.width - 16)),
-                        y: max(16, min(paletteAnchor.y + 4, viewportSize.height + Self.liveBarHeight - StudioBlockPalette.maxHeight - 16))
-                    )
+                let origin = StayInside.origin(
+                    of: CGSize(width: StudioBlockPalette.width, height: StudioBlockPalette.maxHeight),
+                    at: CGPoint(x: anchor.x, y: anchor.y + 4),
+                    in: CGSize(width: viewportSize.width, height: viewportSize.height + Self.liveBarHeight),
+                    margin: 16
+                )
+                palette(dragCallbacks: dragCallbacks).offset(x: origin.x, y: origin.y)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -227,9 +225,7 @@ public struct InfiniteCanvasStudio: View {
     }
 
     func closePalette() {
-        paletteOpen = false
-        paletteInsert = nil
-        paletteAnchor = nil
+        palettePlace = nil
     }
 
     /// The Add a block panel: for the spot a plus line chose, else for Block in the Add menu.
@@ -238,7 +234,7 @@ public struct InfiniteCanvasStudio: View {
             layout: $layout,
             selection: $selection,
             activeTarget: activeTarget,
-            insertAt: paletteInsert,
+            insertAt: palettePlace?.insertAt,
             dragCallbacks: dragCallbacks,
             draggingPaletteKind: blockDrag?.paletteKind,
             rootSpace: Self.rootSpace,
@@ -279,7 +275,7 @@ public struct InfiniteCanvasStudio: View {
                     .onTapGesture {
                         selection = nil
                         editor.notice = nil
-                        if paletteAnchor != nil { closePalette() }
+                        if palettePlace?.insertAt != nil { closePalette() }
                     }
                     .gesture(panGesture)
                     .overlay { CanvasMenuClick(open: openAddMenu(at:)) }
@@ -735,7 +731,7 @@ public struct InfiniteCanvasStudio: View {
             removeColumn: { columnID in
                 layout.removeColumn(columnID, from: itemID)
                 if activeTarget == .column(itemID: itemID, columnID: columnID) { activeTarget = nil }
-                if paletteInsert?.target == .column(itemID: itemID, columnID: columnID) { closePalette() }
+                if palettePlace?.insertAt?.target == .column(itemID: itemID, columnID: columnID) { closePalette() }
             },
             moveColumn: { columnID, offset in layout.moveColumn(columnID, in: itemID, by: offset) },
             togglePresentation: {
@@ -745,9 +741,7 @@ public struct InfiniteCanvasStudio: View {
             },
             openLibrary: { spot, point in
                 withAnimation(.snappy(duration: 0.2)) {
-                    paletteInsert = spot
-                    paletteAnchor = point
-                    paletteOpen = true
+                    palettePlace = .plusLine(spot, anchor: point)
                 }
             }
         )
