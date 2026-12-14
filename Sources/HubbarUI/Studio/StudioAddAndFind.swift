@@ -49,7 +49,7 @@ struct StudioAddMenu: View {
             }
         }
         .padding(8)
-        .frame(width: 360)
+        .frame(width: StudioAddSpot.menuSize.width)
         .studioPanel()
     }
 }

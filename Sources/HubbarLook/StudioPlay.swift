@@ -235,10 +235,11 @@ final class StudioRig {
         CGPoint(x: x, y: size.height - y)
     }
 
-    func mouse(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1) {
+    func mouse(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) {
         let event = NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1
+            with: type, location: point, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks,
+            pressure: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1
         )!
         PlayWatchdog.mark("\(type) at \(Int(point.x)), \(Int(point.y))")
         // Queued like a real click rather than handed to the window: a text field that takes a
@@ -264,6 +265,22 @@ final class StudioRig {
         mouse(.leftMouseDown, point)
         try await Task.sleep(for: .milliseconds(40))
         mouse(.leftMouseUp, point)
+        try await Task.sleep(for: .milliseconds(600))
+    }
+
+    /// A right click, posted to the film's window like every other click.
+    func rightClick(_ point: CGPoint) async throws {
+        mouse(.rightMouseDown, point)
+        try await Task.sleep(for: .milliseconds(40))
+        mouse(.rightMouseUp, point)
+        try await Task.sleep(for: .milliseconds(600))
+    }
+
+    /// A click with Control held, which a Mac reads as a right click.
+    func controlClick(_ point: CGPoint) async throws {
+        mouse(.leftMouseDown, point, flags: .control)
+        try await Task.sleep(for: .milliseconds(40))
+        mouse(.leftMouseUp, point, flags: .control)
         try await Task.sleep(for: .milliseconds(600))
     }
 
@@ -367,7 +384,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder) + playStudioErrors(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioAddHere(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder) + playStudioErrors(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }
