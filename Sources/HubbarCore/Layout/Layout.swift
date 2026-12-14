@@ -40,6 +40,17 @@ public struct CanvasLayout: Codable, Equatable, Sendable {
         notes = try container.decodeIfPresent([CanvasNote].self, forKey: .notes) ?? []
         views = try container.decodeIfPresent([CanvasView].self, forKey: .views) ?? []
     }
+
+    /// The saved position of `node`, stored under its canvas id (such as "pool:claude").
+    public subscript(node: StudioNode) -> CanvasPoint? {
+        get { positions[node.id] }
+        set { positions[node.id] = newValue }
+    }
+
+    /// Replaces every saved position with `spots`.
+    public mutating func replacePositions(with spots: [StudioNode: CanvasPoint]) {
+        positions = Dictionary(uniqueKeysWithValues: spots.map { ($0.key.id, $0.value) })
+    }
 }
 
 /// One column (or swipeable page) inside a menu bar item's popover pane.

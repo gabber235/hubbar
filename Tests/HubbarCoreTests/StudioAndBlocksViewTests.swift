@@ -262,8 +262,8 @@ struct StudioAndBlocksViewTests {
         let item = content.layout.items[0]
         let columns = item.columns.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, item.columns.count - 1)) * 12
         let panel = try #require(content.layout.hoverPanels.first)
-        let menu = try #require(arranged.positions["item:main"])
-        let hover = try #require(arranged.positions["hover:\(panel.id)"])
+        let menu = try #require(arranged.positions[.item("main")])
+        let hover = try #require(arranged.positions[.hover(panel.id)])
         #expect(hover.x >= menu.x + columns + Double(MenuItemCanvasCard.ghostSpace) + 28)
     }
 

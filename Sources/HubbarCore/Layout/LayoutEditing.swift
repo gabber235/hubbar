@@ -219,7 +219,7 @@ public extension Layout {
     mutating func removeMenuBarItem(_ id: String) {
         guard items.count > 1 else { return }
         items.removeAll { $0.id == id }
-        canvas.positions.removeValue(forKey: "item:\(id)")
+        canvas[.item(id)] = nil
     }
 
     @discardableResult
@@ -257,6 +257,6 @@ public extension Layout {
         for index in items.indices where items[index].defaultHoverID == id {
             items[index].defaultHoverID = hoverPanels.first?.id
         }
-        canvas.positions.removeValue(forKey: "hover:\(id)")
+        canvas[.hover(id)] = nil
     }
 }

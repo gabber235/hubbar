@@ -68,7 +68,7 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
     let items = stage.layout.items.count
     try await rig.click(HereSpots.menuBarItemRow(in: rig))
     try rig.snapshot("here-6-item-placed")
-    let added = stage.layout.items.last.flatMap { stage.layout.canvas.positions["item:\($0.id)"] }
+    let added = stage.layout.items.last.flatMap { stage.layout.canvas[.item($0.id)] }
     rig.check(
         stage.layout.items.count == items + 1 && near(added, world(HereSpots.second)),
         "the menu bar item added from a right click lands where the click was"
@@ -79,7 +79,7 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
     try await rig.key("n", code: 45, flags: .command)
     try rig.snapshot("here-7-toolbar-menu")
     try await rig.click(HereSpots.toolbarMenuBarItemRow(in: rig))
-    let fromToolbar = stage.layout.items.last.map { stage.layout.canvas.positions["item:\($0.id)"] }
+    let fromToolbar = stage.layout.items.last.map { stage.layout.canvas[.item($0.id)] }
     rig.check(
         stage.layout.items.count == items + 2 && fromToolbar == .some(nil),
         "after a right click, Command N's Add menu puts a new item in its usual place"

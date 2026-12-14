@@ -145,14 +145,14 @@ struct StudioInteractionsAndLimitsTests {
             sources: sources
         )
         let wires = StudioLinks.links(in: StudioDocument(budgets: [], layout: layout), world: StudioWorld(sources: sources, accounts: content.accounts))
-        let nodeSizes: [String: CGSize] = [
-            "source:hub": CGSize(width: 244, height: 100),
-            "source:antigravity": CGSize(width: 244, height: 100),
-            "pool:p1": CGSize(width: 244, height: 96),
-            "pool:p2": CGSize(width: 244, height: 96),
-            "pool:p3": CGSize(width: 244, height: 96),
-            "item:main": CGSize(width: 680, height: 700),
-            "hover:pool-default": CGSize(width: 328, height: 340),
+        let nodeSizes: [StudioNode: CGSize] = [
+            .source("hub"): CGSize(width: 244, height: 100),
+            .source("antigravity"): CGSize(width: 244, height: 100),
+            .pool("p1"): CGSize(width: 244, height: 96),
+            .pool("p2"): CGSize(width: 244, height: 96),
+            .pool("p3"): CGSize(width: 244, height: 96),
+            .item("main"): CGSize(width: 680, height: 700),
+            .hover("pool-default"): CGSize(width: 328, height: 340),
         ]
 
         let arranged = StudioGraph.arrangedPositions(
@@ -164,10 +164,10 @@ struct StudioInteractionsAndLimitsTests {
             nodeSizes: nodeSizes
         )
 
-        let itemPos = arranged.positions["item:main"]!
-        let hoverPos = arranged.positions["hover:pool-default"]!
-        let hubPos = arranged.positions["source:hub"]!
-        let agyPos = arranged.positions["source:antigravity"]!
+        let itemPos = arranged.positions[.item("main")]!
+        let hoverPos = arranged.positions[.hover("pool-default")]!
+        let hubPos = arranged.positions[.source("hub")]!
+        let agyPos = arranged.positions[.source("antigravity")]!
 
         // Hover panel sits right of the wide 2-column Menu Bar Item without overlapping, and vertically centered against it.
         #expect(hoverPos.x > itemPos.x + 680)

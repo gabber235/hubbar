@@ -87,35 +87,28 @@ public enum StudioGraph {
 
     /// Computes a stable default canvas position for any node that has not been placed yet.
     public static func defaultPosition(
-        for nodeID: String,
+        for node: StudioNode,
         sources: [SourceConfig],
         pools: [Pool],
         items: [MenuBarEntry],
         hoverPanels: [HoverPanelLayout]
     ) -> CanvasPoint {
-        if nodeID.hasPrefix("source:") {
-            let id = String(nodeID.dropFirst(7))
+        switch node {
+        case let .source(id):
             let index = sources.firstIndex { $0.id == id } ?? 0
             return CanvasPoint(x: 40, y: 40 + Double(index) * 140)
-        }
-        if nodeID.hasPrefix("pool:") {
-            let id = String(nodeID.dropFirst(5))
+        case let .pool(id):
             let index = pools.firstIndex { $0.id == id } ?? 0
             return CanvasPoint(x: 344, y: 40 + Double(index) * 130)
-        }
-        if nodeID.hasPrefix("item:") {
-            let id = String(nodeID.dropFirst(5))
+        case let .item(id):
             let index = items.firstIndex { $0.id == id } ?? 0
             return CanvasPoint(x: 650, y: 40 + Double(index) * 520)
-        }
-        if nodeID.hasPrefix("hover:") {
-            let id = String(nodeID.dropFirst(6))
+        case let .hover(id):
             let index = hoverPanels.firstIndex { $0.id == id } ?? 0
             let maxCols = items.map { $0.presentation == .columns ? $0.columns.count : 1 }.max() ?? 1
             let ghost = items.contains { $0.presentation == .columns } ? Double(MenuItemCanvasCard.ghostSpace) : 0
             return CanvasPoint(x: 650 + Double(maxCols) * 355 + ghost + 75, y: 40 + Double(index) * 430)
         }
-        return CanvasPoint(x: 100, y: 100)
     }
 
     /// Computes a balanced left-to-right layout across Sources, Pools, Menu Bar Items, and Hover
@@ -127,21 +120,21 @@ public enum StudioGraph {
         items: [MenuBarEntry],
         hoverPanels: [HoverPanelLayout],
         links: [StudioLink],
-        nodeSizes: [String: CGSize] = [:]
-    ) -> (positions: [String: CanvasPoint], bounds: CGRect) {
-        let sourceIDs = sources.map { "source:\($0.id)" }
-        let poolIDs = pools.map { "pool:\($0.id)" }
-        let itemIDs = items.map { "item:\($0.id)" }
-        let hoverIDs = hoverPanels.map { "hover:\($0.id)" }
+        nodeSizes: [StudioNode: CGSize] = [:]
+    ) -> (positions: [StudioNode: CanvasPoint], bounds: CGRect) {
+        let sourceIDs = sources.map { StudioNode.source($0.id) }
+        let poolIDs = pools.map { StudioNode.pool($0.id) }
+        let itemIDs = items.map { StudioNode.item($0.id) }
+        let hoverIDs = hoverPanels.map { StudioNode.hover($0.id) }
 
-        func size(for nodeID: String) -> CGSize {
-            if let measured = nodeSizes[nodeID], measured.width > 10, measured.height > 10 {
+        func size(for node: StudioNode) -> CGSize {
+            if let measured = nodeSizes[node], measured.width > 10, measured.height > 10 {
                 return measured
             }
-            if nodeID.hasPrefix("source:") { return CGSize(width: 244, height: 104) }
-            if nodeID.hasPrefix("pool:") { return CGSize(width: 244, height: 96) }
-            if nodeID.hasPrefix("item:") {
-                let id = String(nodeID.dropFirst(5))
+            switch node {
+            case .source: return CGSize(width: 244, height: 104)
+            case .pool: return CGSize(width: 244, height: 96)
+            case let .item(id):
                 if let entry = items.first(where: { $0.id == id }) {
                     let visibleCols = entry.presentation == .columns ? entry.columns : Array(entry.columns.prefix(1))
                     let colWidth = visibleCols.reduce(0.0) { $0 + max(240, $1.width) } + Double(max(0, visibleCols.count - 1)) * 12
@@ -150,31 +143,28 @@ public enum StudioGraph {
                     return CGSize(width: colWidth + ghost + 28, height: max(220, Double(maxBlocks) * 76 + 110))
                 }
                 return CGSize(width: 348, height: 480)
-            }
-            if nodeID.hasPrefix("hover:") {
-                let id = String(nodeID.dropFirst(6))
+            case let .hover(id):
                 if let panel = hoverPanels.first(where: { $0.id == id }) {
                     return CGSize(width: max(240, panel.width) + 28, height: max(180, Double(panel.blocks.count) * 66 + 80))
                 }
                 return CGSize(width: 328, height: 380)
             }
-            return CGSize(width: 244, height: 100)
         }
 
         // Build adjacency map (undirected across layers) for barycenter alignment.
-        var neighbors: [String: [String]] = [:]
+        var neighbors: [StudioNode: [StudioNode]] = [:]
         for link in links {
-            neighbors[link.from.id, default: []].append(link.to.id)
-            neighbors[link.to.id, default: []].append(link.from.id)
+            neighbors[link.from, default: []].append(link.to)
+            neighbors[link.to, default: []].append(link.from)
         }
 
         let verticalGap: Double = 28
         let horizontalGap: Double = 96
 
-        let layers: [[String]] = [sourceIDs, poolIDs, itemIDs, hoverIDs].filter { !$0.isEmpty }
+        let layers: [[StudioNode]] = [sourceIDs, poolIDs, itemIDs, hoverIDs].filter { !$0.isEmpty }
         guard !layers.isEmpty else { return ([:], .zero) }
 
-        func layerHeight(_ ids: [String]) -> Double {
+        func layerHeight(_ ids: [StudioNode]) -> Double {
             guard !ids.isEmpty else { return 0 }
             let totalH = ids.reduce(0.0) { $0 + Double(size(for: $1).height) }
             return totalH + Double(max(0, ids.count - 1)) * verticalGap
@@ -184,8 +174,8 @@ public enum StudioGraph {
         let tallest = layers.map(layerHeight).max() ?? 400
         let midY = tallest / 2.0 + 60.0
 
-        var yTop: [String: Double] = [:]
-        func stackCentered(_ ids: [String], around center: Double) {
+        var yTop: [StudioNode: Double] = [:]
+        func stackCentered(_ ids: [StudioNode], around center: Double) {
             let total = layerHeight(ids)
             var cursor = center - total / 2.0
             for id in ids {
@@ -200,13 +190,13 @@ public enum StudioGraph {
 
         // Iteratively align each layer toward the vertical center of its connected neighbors in
         // adjacent layers, resolving overlaps while keeping clusters centered on their ideals.
-        func centerY(of id: String) -> Double {
+        func centerY(of id: StudioNode) -> Double {
             (yTop[id] ?? midY) + Double(size(for: id).height) / 2.0
         }
 
-        func placeLayer(_ ids: [String], against referenceSet: Set<String>) {
+        func placeLayer(_ ids: [StudioNode], against referenceSet: Set<StudioNode>) {
             guard !ids.isEmpty else { return }
-            let ranked: [(id: String, original: Int, idealCenter: Double, hasLink: Bool)] = ids.enumerated().map { idx, id in
+            let ranked: [(id: StudioNode, original: Int, idealCenter: Double, hasLink: Bool)] = ids.enumerated().map { idx, id in
                 let linked = (neighbors[id] ?? []).filter { referenceSet.contains($0) }
                 if linked.isEmpty {
                     return (id, idx, midY, false)
@@ -283,7 +273,7 @@ public enum StudioGraph {
         }
 
         // Assign X coordinates left-to-right using actual column widths.
-        var xPos: [String: Double] = [:]
+        var xPos: [StudioNode: Double] = [:]
         var cursorX: Double = 60
         for layer in orderedLayers where !layer.isEmpty {
             let maxW = layer.map { Double(size(for: $0).width) }.max() ?? 244
@@ -297,7 +287,7 @@ public enum StudioGraph {
         let minY = yTop.values.min() ?? 60
         let shiftY = 60 - minY
 
-        var positions: [String: CanvasPoint] = [:]
+        var positions: [StudioNode: CanvasPoint] = [:]
         var minBoundsX = Double.infinity
         var minBoundsY = Double.infinity
         var maxBoundsX = -Double.infinity

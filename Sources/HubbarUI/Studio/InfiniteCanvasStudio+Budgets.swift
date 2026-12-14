@@ -11,8 +11,8 @@ extension InfiniteCanvasStudio {
 
     @ViewBuilder
     func poolNode(_ pool: Pool, shownLayout: HubbarCore.Layout, preview: MenuContent) -> some View {
-        let nodeID = "pool:\(pool.id)"
-        let pos = position(for: nodeID, in: shownLayout, preview: preview)
+        let node = StudioNode.pool(pool.id)
+        let pos = position(for: node, in: shownLayout, preview: preview)
         let budgets = document.budgets
         Group {
             if let budget = budgets.budget(pool.id) {
@@ -22,28 +22,28 @@ extension InfiniteCanvasStudio {
                     budgets: budgets,
                     content: preview,
                     open: open,
-                    portY: Self.portY(for: nodeID),
+                    portY: Self.portY(for: node),
                     onSelect: {
                         editor.notice = nil
                         selection = .pool(pool.id)
                     },
                     edit: editBudgets,
-                    wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
+                    wire: wirePort(for: node, in: shownLayout, preview: preview)
                 )
             } else {
                 PoolCanvasCard(
                     pool: pool,
                     content: preview,
                     selected: selection == .pool(pool.id),
-                    portY: Self.portY(for: nodeID),
+                    portY: Self.portY(for: node),
                     onSelect: { selection = .pool(pool.id) },
-                    wire: wirePort(for: nodeID, in: shownLayout, preview: preview)
+                    wire: wirePort(for: node, in: shownLayout, preview: preview)
                 )
             }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[nodeID] = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
         .offset(x: pos.x, y: pos.y)
-        .gesture(nodeDragGesture(nodeID: nodeID, startPos: pos))
+        .gesture(nodeDragGesture(node: node, startPos: pos))
         // The open card draws above every other node, so its editor is never covered.
         .zIndex(selection == .pool(pool.id) && budgets.budget(pool.id) != nil ? 10 : 0)
     }

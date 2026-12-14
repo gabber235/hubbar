@@ -14,7 +14,7 @@ func playStudioMenu(to folder: URL) async throws -> [String] {
     let menuSpot = CanvasPoint(x: 40, y: 40)
     var layout = Sample.live.layout
     layout.canvas.positions = studioSpots.mapValues { CanvasPoint(x: $0.x + 4000, y: $0.y) }
-    layout.canvas.positions["item:main"] = menuSpot
+    layout.canvas[.item("main")] = menuSpot
     let stage = StudioStage(layout: layout, budgets: Sample.budgets)
     let rig = try await StudioRig(stage: stage, folder: folder)
     let file = try await rig.record("studio-menu.mp4")

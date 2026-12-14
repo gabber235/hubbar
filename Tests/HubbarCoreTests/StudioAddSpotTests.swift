@@ -55,12 +55,12 @@ struct StudioAddSpotTests {
         studio.add(.area, at: spot)
         studio.add(.note, at: spot)
 
-        let positions = stage.layout.canvas.positions
-        #expect(positions["item:\(stage.layout.items.last!.id)"] == spot)
-        #expect(positions["hover:\(stage.layout.hoverPanels.last!.id)"] == spot)
-        #expect(positions["pool:\(stage.budgets.last!.last!.id)"] == spot)
+        let canvas = stage.layout.canvas
+        #expect(canvas[.item(stage.layout.items.last!.id)] == spot)
+        #expect(canvas[.hover(stage.layout.hoverPanels.last!.id)] == spot)
+        #expect(canvas[.pool(stage.budgets.last!.last!.id)] == spot)
         for source in stage.sources {
-            #expect(positions["source:\(source.id)"] == spot)
+            #expect(canvas[.source(source.id)] == spot)
         }
         let area = stage.layout.canvas.areas[0]
         #expect(area.x + area.width / 2 == spot.x && area.y + area.height / 2 == spot.y)
