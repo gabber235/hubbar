@@ -15,7 +15,7 @@ struct PoolsBlock: View {
         let windowSelection = block.windowSelection(on: .menu)
         VStack(alignment: .leading, spacing: 0) {
             ListTitle(text: "Budgets")
-            ForEach(content.pools.filter(\.leadsItsBudget)) { pool in
+            ForEach(content.budgetRows) { pool in
                 PoolRow(
                     pool: pool,
                     content: content,

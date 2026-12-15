@@ -94,8 +94,8 @@ struct StudioAndBlocksViewTests {
         )
     }
 
-    /// The panel of an account in no budget and the Budgets block's editor draw without a layout
-    /// loop or a crash.
+    /// The panel of an account in no budget, the Budgets block's editor and the budget choice of a
+    /// block about one budget draw without a layout loop or a crash.
     @Test func aLoneAccountAndTheBudgetsBlockDraw() {
         var content = richContent()
         let lone = Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub")
@@ -103,9 +103,10 @@ struct StudioAndBlocksViewTests {
         content.pools.append(Pool(id: "c", name: "codex", accounts: [lone.id]))
         var layout = content.layout
         let budgetsBlock = Block(kind: .pools, width: .wide)
-        layout.items[0].columns[0].blocks.append(budgetsBlock)
+        let oneBudget = Block(kind: .outlook, subject: .pool("claude"), width: .wide)
+        layout.items[0].columns[0].blocks += [budgetsBlock, oneBudget]
         let actions = StudioActions(renamePool: { _, _, _ in }, replaceBudgets: { _ in nil }, reorderPools: { _ in })
-        for selection: StudioSelection in [.pool("c"), .block(budgetsBlock.id)] {
+        for selection: StudioSelection in [.pool("c"), .block(budgetsBlock.id), .block(oneBudget.id)] {
             let size = render(
                 InfiniteCanvasStudio(layout: .constant(layout), content: content.with(layout), actions: actions, selection: selection),
                 size: CGSize(width: 1100, height: 760)
