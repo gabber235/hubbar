@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/gabber235/hubbar/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* add Hubbar app icon compiled from a full bleed PNG master ([5532d53](https://github.com/gabber235/hubbar/commit/5532d53900f2e67104b97a600c525a1774ca7d41))
+* turn an account in no budget into a budget with one click ([#49](https://github.com/gabber235/hubbar/issues/49)) ([12d6a44](https://github.com/gabber235/hubbar/commit/12d6a4459a4848799fe6210f72e678b344b36fb8))
+
+
+### Bug fixes
+
+* list each budget once in the Budgets block settings ([be02002](https://github.com/gabber235/hubbar/commit/be0200298fd378cfed6b85d8a9e2bc882bba0397))
+* scroll an open studio editor without moving the canvas behind it ([5e8e246](https://github.com/gabber235/hubbar/commit/5e8e24654c8dc9294d5e5ee37a7f17f454054bb0))
+
 ## [0.3.0](https://github.com/gabber235/hubbar/compare/v0.2.1...v0.3.0) (2026-12-14)
 
 
