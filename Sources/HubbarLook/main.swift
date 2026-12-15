@@ -216,10 +216,6 @@ MainActor.assumeIsolated {
                     try still(LookSheet(kind: kind, on: surface, content: live), appearance: appearance, to: folder.appending(path: "looks/\(surface.rawValue)-\(kind.rawValue).png"))
                 }
             }
-            // The pools' names, with one given a short name of its own.
-            var named = pools
-            named[1].short = "S"
-            try still(PoolNamesEditor(pools: named) { _, _, _ in }.frame(width: 440, height: 300), appearance: appearance, to: folder.appending(path: "pool-names.png"))
             // A pool that runs out, as the headline.
             var runningOut = live
             runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]

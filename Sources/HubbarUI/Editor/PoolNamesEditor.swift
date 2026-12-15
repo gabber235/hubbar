@@ -1,36 +1,6 @@
 import HubbarCore
 import SwiftUI
 
-/// Each pool's name, and the one to three letters that stand for it in the menu bar. A change is
-/// kept once the field loses focus or Return is pressed.
-public struct PoolNamesEditor: View {
-    let pools: [Pool]
-    let rename: (Pool, String, String) -> Void
-
-    public init(pools: [Pool], rename: @escaping (Pool, String, String) -> Void) {
-        self.pools = pools
-        self.rename = rename
-    }
-
-    public var body: some View {
-        Form {
-            Section {
-                if pools.isEmpty {
-                    Text("Budgets show up here once hubbar reaches the hub.").foregroundStyle(.secondary)
-                }
-                ForEach(pools) { pool in
-                    PoolNameRow(pool: pool, rename: rename)
-                }
-            } header: {
-                Text("Budgets")
-            } footer: {
-                Text("The short name stands for the budget where room is tight, like the menu bar. Leave it empty to use the name's first letters.")
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
-
 /// One pool's name and short name, kept once a field loses focus or Return is pressed.
 struct PoolNameRow: View {
     let pool: Pool
