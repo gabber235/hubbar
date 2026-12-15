@@ -398,7 +398,7 @@ struct StudioInteractionsAndLimitsTests {
         _ = scrollArea(x: 100, contentHeight: 120) // a list that fits
         defer { monitor.teardown() }
 
-        func scroll(at point: CGPoint, flags: NSEvent.ModifierFlags = [], phase: NSEvent.Phase = []) throws -> NSEvent? {
+        func scrollEvent(at point: CGPoint, flags: NSEvent.ModifierFlags, phase: NSEvent.Phase) throws -> NSEvent {
             let event = try #require(NSEvent.mouseEvent(
                 with: .mouseMoved, location: point, modifierFlags: flags, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
@@ -407,8 +407,15 @@ struct StudioInteractionsAndLimitsTests {
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -12)
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            let scroll = try #require(NSEvent(cgEvent: event))
+            return try #require(NSEvent(cgEvent: event))
+        }
+        func scroll(at point: CGPoint, flags: NSEvent.ModifierFlags = [], phase: NSEvent.Phase = []) throws -> NSEvent? {
+            // Through the event system a window point can come back shifted (168 points lower on
+            // CI's runner, off the editor), so aim again by the shift and check it landed.
+            let aim = try scrollEvent(at: point, flags: flags, phase: phase).locationInWindow
+            let scroll = try scrollEvent(at: CGPoint(x: 2 * point.x - aim.x, y: 2 * point.y - aim.y), flags: flags, phase: phase)
             last = "pointer at \(scroll.locationInWindow), phase \(scroll.phase.rawValue), momentum \(scroll.momentumPhase.rawValue)"
+            #expect(scroll.locationInWindow == point, "\(last)")
             return monitor.handle(scroll)
         }
         var last = ""
