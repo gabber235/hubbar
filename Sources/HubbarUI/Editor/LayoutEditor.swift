@@ -642,13 +642,13 @@ struct BlockInspector: View {
                             ChoiceTile(label: "One budget", selected: !follows) {
                                 SubjectFace(symbol: "pin", detail: follows ? "always the same" : content.pool(current.subject)?.name ?? "choose one")
                             } action: {
-                                guard follows, let pool = content.pool(.inUse) ?? content.pools.first else { return }
+                                guard follows, let pool = content.budgetRow(.inUse) ?? content.budgetRows.first else { return }
                                 update { $0.subject = .pool(pool.id) }
                             }
                         }
                         if !follows {
-                            RowGroup(rows: content.pools) { pool in
-                                PoolChoiceRow(pool: pool, selected: current.subject == .pool(pool.id)) {
+                            RowGroup(rows: content.budgetRows) { pool in
+                                PoolChoiceRow(pool: pool, selected: content.budgetRow(current.subject)?.id == pool.id) {
                                     update { $0.subject = .pool(pool.id) }
                                 }
                             }
@@ -761,11 +761,11 @@ struct BlockInspector: View {
                     }
                 }
 
-                if let reorderPools, block.kind == .pools, content.pools.count > 1 {
+                if let reorderPools, block.kind == .pools, content.budgetRows.count > 1 {
                     OrderListSection(
                         title: "Budget order",
                         note: "Applies everywhere budgets are listed.",
-                        entries: content.pools.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
+                        entries: content.budgetRows.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
                         onReorder: reorderPools,
                         onReset: { reorderPools([]) }
                     )
@@ -910,7 +910,7 @@ struct BlockInspector: View {
         if block.kind == .pools {
             // A list shows its look as the shapes of its first rows, without the words.
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(content.pools.prefix(3)) { PoolShape(pool: $0, content: content, look: look) }
+                ForEach(content.budgetRows.prefix(3)) { PoolShape(pool: $0, content: content, look: look) }
             }
         } else if block.kind == .accounts {
             VStack(alignment: .leading, spacing: 7) {
@@ -940,9 +940,9 @@ struct BlockInspector: View {
         layout.update(current)
     }
 
-    /// The pools whose names this block shows.
+    /// The budgets whose names this block shows.
     private var named: [Pool] {
-        if block.kind == .pools || block.kind == .accounts { return content.pools }
+        if block.kind == .pools || block.kind == .accounts { return content.budgetRows }
         return content.pool(block.subject).map { [$0] } ?? []
     }
 

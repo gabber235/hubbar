@@ -80,6 +80,19 @@ public struct MenuContent: Sendable {
         self.historyProblem = historyProblem
     }
 
+    /// The rows of a list of budgets: each budget once, as its first step, which speaks for the
+    /// whole budget, and each account no budget holds yet.
+    public var budgetRows: [Pool] {
+        pools.filter(\.leadsItsBudget)
+    }
+
+    /// The row of a list of budgets that a block's pool belongs to: its budget's first step, or
+    /// the pool itself for an account in no budget.
+    public func budgetRow(_ subject: Block.Subject) -> Pool? {
+        guard let pool = pool(subject) else { return nil }
+        return pool.budget.flatMap { lead in pools.first { $0.id == lead } } ?? pool
+    }
+
     public var busyAccount: Account? {
         accounts.first { $0.id == busy }
     }
