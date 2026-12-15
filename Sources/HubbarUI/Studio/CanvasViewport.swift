@@ -167,8 +167,9 @@ public struct CanvasInputRouter: Equatable, Sendable {
 }
 
 /// Captures macOS middle-mouse drag (always pans the canvas, even over cards or controls) and
-/// scroll wheel events (Ctrl/Cmd+scroll zooms at the pointer; plain scroll pans) scoped to the
-/// canvas viewport bounds.
+/// scroll wheel events (Ctrl/Cmd+scroll zooms at the pointer; plain scroll pans, unless it lands on
+/// a scroll area whose content overflows, which then scrolls alone) scoped to the canvas viewport
+/// bounds.
 struct CanvasEventMonitor: NSViewRepresentable {
     var onPan: (CGSize) -> Void
     var onZoom: (CGFloat, CGPoint) -> Void
@@ -196,6 +197,8 @@ struct CanvasEventMonitor: NSViewRepresentable {
         private var monitor: Any?
         private var router = CanvasInputRouter()
         private var cursorPushed = false
+        /// Whether the scroll gesture under way belongs to a scroll area rather than the canvas.
+        private var scrollBelongsToArea = false
 
         override var isFlipped: Bool { true }
 
@@ -233,7 +236,7 @@ struct CanvasEventMonitor: NSViewRepresentable {
             }
         }
 
-        private func handle(_ event: NSEvent) -> NSEvent? {
+        func handle(_ event: NSEvent) -> NSEvent? {
             guard let window, event.window === window else { return event }
             let point = convert(event.locationInWindow, from: nil)
             let action: CanvasInputRouter.Action
@@ -255,11 +258,22 @@ struct CanvasEventMonitor: NSViewRepresentable {
                 }
             case .scrollWheel:
                 let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let zoomModifierHeld = flags.contains(.control) || flags.contains(.command)
+                // A plain scroll over a scroll area on the canvas (an open editor, a list) belongs to
+                // that area alone; panning too would move the page under it. A trackpad swipe keeps
+                // the owner it began with through its momentum, so a pan that slides an editor under
+                // the pointer goes on panning; a mouse wheel's clicks carry no phase and each decide.
+                if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
+                    scrollBelongsToArea = !zoomModifierHeld && bounds.contains(point) && scrollAreaCanScroll(at: event.locationInWindow, in: window)
+                }
+                if scrollBelongsToArea {
+                    return event
+                }
                 action = router.handleScroll(
                     deltaX: event.scrollingDeltaX,
                     deltaY: event.scrollingDeltaY,
                     precise: event.hasPreciseScrollingDeltas,
-                    zoomModifierHeld: flags.contains(.control) || flags.contains(.command),
+                    zoomModifierHeld: zoomModifierHeld,
                     at: point,
                     in: bounds
                 )
@@ -277,6 +291,26 @@ struct CanvasEventMonitor: NSViewRepresentable {
                 onZoom?(factor, anchor)
                 return nil
             }
+        }
+
+        /// Whether `location` lies over a scroll area whose content is taller or wider than the area,
+        /// so the scroll would move something there. SwiftUI answers AppKit's hit test with its
+        /// hosting view, so this looks for the scroll areas themselves, which are real scroll views
+        /// (a SwiftUI ScrollView is one on macOS; the studio scroll film fails if that changes).
+        private func scrollAreaCanScroll(at location: CGPoint, in window: NSWindow) -> Bool {
+            func search(_ view: NSView) -> Bool {
+                if view.isHidden { return false }
+                if let scrollView = view as? NSScrollView,
+                   let document = scrollView.documentView,
+                   scrollView.convert(scrollView.bounds, to: nil).contains(location) {
+                    let visible = scrollView.contentView.bounds.size
+                    if document.frame.height > visible.height + 1 || document.frame.width > visible.width + 1 {
+                        return true
+                    }
+                }
+                return view.subviews.contains(where: search)
+            }
+            return window.contentView.map(search) ?? false
         }
     }
 }
