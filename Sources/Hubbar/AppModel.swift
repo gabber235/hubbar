@@ -565,7 +565,7 @@ final class AppModel {
     func rename(_ pool: Pool, name: String, short: String) {
         guard sample == nil else { return }
         let renamed = Config.Budget.saving(pool, name: name, short: short.isEmpty ? nil : short, in: budgets)
-        poolProblem = saveBudgets(renamed, failure: "Could not save the pool's name")
+        poolProblem = saveBudgets(renamed, failure: "Could not save the budget's name")
     }
 
     /// Tries a source once as the editor holds it, with a typed secret or the saved one.
@@ -684,7 +684,7 @@ final class AppModel {
             poolOrder = ids
             poolProblem = nil
         } catch {
-            poolProblem = "Could not save pool order: \(error.localizedDescription)"
+            poolProblem = "Could not save budget order: \(error.localizedDescription)"
         }
     }
 

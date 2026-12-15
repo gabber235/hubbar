@@ -16,6 +16,7 @@ extension InfiniteCanvasStudio {
                 activeTarget: $activeTarget,
                 content: content.with(layout),
                 budgets: document.budgets,
+                editBudgets: editBudgets,
                 actions: actions,
                 links: wires,
                 unlink: unlink,

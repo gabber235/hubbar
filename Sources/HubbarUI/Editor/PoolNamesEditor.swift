@@ -16,15 +16,15 @@ public struct PoolNamesEditor: View {
         Form {
             Section {
                 if pools.isEmpty {
-                    Text("Pools show up here once hubbar reaches the hub.").foregroundStyle(.secondary)
+                    Text("Budgets show up here once hubbar reaches the hub.").foregroundStyle(.secondary)
                 }
                 ForEach(pools) { pool in
                     PoolNameRow(pool: pool, rename: rename)
                 }
             } header: {
-                Text("Pools")
+                Text("Budgets")
             } footer: {
-                Text("The short name stands for the pool where room is tight, like the menu bar. Leave it empty to use the name's first letters.")
+                Text("The short name stands for the budget where room is tight, like the menu bar. Leave it empty to use the name's first letters.")
             }
         }
         .formStyle(.grouped)

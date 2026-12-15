@@ -158,7 +158,7 @@ public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         id: String = UUID().uuidString,
-        name: String = "Pool details",
+        name: String = "Budget details",
         trigger: Trigger = .pool,
         width: Double = 300,
         blocks: [Block] = []
@@ -208,7 +208,7 @@ public struct Layout: Codable, Equatable, Sendable {
             ),
         ]
         self.hoverPanels = [
-            HoverPanelLayout(id: "pool-default", name: "Pool details", trigger: .pool, width: 300, blocks: hover),
+            HoverPanelLayout(id: "pool-default", name: "Budget details", trigger: .pool, width: 300, blocks: hover),
         ]
         self.canvas = CanvasLayout()
     }
@@ -237,7 +237,7 @@ public struct Layout: Codable, Equatable, Sendable {
         get { hoverPanels.first?.blocks ?? [] }
         set {
             if hoverPanels.isEmpty {
-                hoverPanels = [HoverPanelLayout(id: "pool-default", name: "Pool details", trigger: .pool, blocks: newValue)]
+                hoverPanels = [HoverPanelLayout(id: "pool-default", name: "Budget details", trigger: .pool, blocks: newValue)]
             } else {
                 hoverPanels[0].blocks = newValue
             }

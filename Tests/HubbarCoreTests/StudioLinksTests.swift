@@ -64,7 +64,7 @@ struct StudioLinksTests {
             Issue.record("accounts were pulled out of the pool a person put them in")
             return
         }
-        #expect(refusal.message.contains("already in other pools"))
+        #expect(refusal.message.contains("already in other budgets"))
     }
 
     @Test func aPoolOnlyGathersAccountsOfItsOwnProvider() throws {
@@ -246,9 +246,9 @@ struct StudioLinksTests {
             Issue.record("a source joined a pool of another provider")
             return
         }
-        #expect(otherProvider.message.contains("this pool's provider"))
+        #expect(otherProvider.message.contains("this budget's provider"))
 
-        #expect(refusal(.pool("main"), .pool("gone")) == "That pool no longer exists.")
+        #expect(refusal(.pool("main"), .pool("gone")) == "That budget no longer exists.")
         #expect(refusal(.pool("main"), .item("gone")) == "That menu bar item no longer exists.")
         #expect(refusal(.item("gone"), .hover("h")) == "That menu bar item no longer exists.")
         let missingItem = StudioLink(from: .pool("main"), to: .item("gone"), kind: .shows)
@@ -261,7 +261,7 @@ struct StudioLinksTests {
 
     @Test func wiresThatMakeNoSenseAreRefusedWithAReason() {
         #expect(refusal(.source("mac"), .pool("main"))?.contains("no quota accounts") == true)
-        #expect(refusal(.source("hub"), .item("bar"))?.contains("through a pool") == true)
+        #expect(refusal(.source("hub"), .item("bar"))?.contains("through a budget") == true)
         #expect(refusal(.pool("main"), .pool("main")) != nil)
         #expect(refusal(.hover("h"), .item("bar")) != nil)
         #expect(refusal(.pool("main"), .source("hub")) != nil)
@@ -273,7 +273,7 @@ struct StudioLinksTests {
         var doc = document
         doc.layout.items[0].columns[0].blocks = [Block(kind: .pools, width: .wide)]
         let wire = try #require(link(.pool("main"), .item("bar"), in: doc))
-        #expect(wire.locked?.contains("All pools") == true)
+        #expect(wire.locked?.contains("All budgets") == true)
         #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: doc, world: world).get() }
     }
 

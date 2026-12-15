@@ -9,8 +9,10 @@ struct StudioInspector: View {
     @Binding var selection: StudioSelection?
     @Binding var activeTarget: SurfaceTarget?
     let content: MenuContent
-    /// The budgets as the studio edits them, for the pool panel to save into.
+    /// The budgets as the studio edits them, to tell a lone account from a budget.
     let budgets: [Config.Budget]
+    /// Saves an edit of the budgets as an undo step of its own.
+    let editBudgets: (([Config.Budget]) -> [Config.Budget]) -> Void
     let actions: StudioActions
     let links: [StudioLink]
     let unlink: (StudioLink) -> Void
@@ -106,9 +108,10 @@ struct StudioInspector: View {
             }
 
         case let .pool(id):
-            // A budget opens in place on its card; only a lone account's pool edits here.
+            // A budget opens in place on its card; only an account in no budget opens a panel
+            // here, to make it a budget.
             if budgets.budget(id) == nil, let pool = content.pools.first(where: { $0.id == id }) {
-                PoolInspectorView(pool: pool, content: content, budgets: budgets, actions: actions)
+                PoolInspectorView(pool: pool) { editBudgets { $0.creatingBudget(for: pool) } }
                 .id(id)
             } else {
                 EmptyView()
@@ -594,59 +597,24 @@ private struct SourceInspectorView: View {
 
 // MARK: Pool Inspector
 
-/// A lone account's pool: hubbar made it because the account is in no budget. Naming it saves it
-/// as a budget of that one account, which then opens in place on its card.
+/// A lone account's pool: hubbar made it because the account is in no budget. Its one action is to
+/// make a budget of that account, which keeps the pool's id and so opens in place on its card,
+/// where it is named and gets steps like any other budget.
 private struct PoolInspectorView: View {
     let pool: Pool
-    let content: MenuContent
-    let budgets: [Config.Budget]
-    let actions: StudioActions
-
-    /// Why the last save did not happen.
-    @State private var problem: String?
-    @State private var name = ""
-    @State private var short = ""
+    let createBudget: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Pool").font(.title3.weight(.semibold))
-                TextField("Name", text: $name).textFieldStyle(.roundedBorder)
-                TextField("Short name (menu bar)", text: $short).textFieldStyle(.roundedBorder)
-                Text("Naming this account's pool makes it a budget you can add steps to.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Button("Save Pool") { problem = save() }
-                    .buttonStyle(.borderedProminent)
-                if let problem {
-                    Label(problem, systemImage: "exclamationmark.circle")
-                        .font(.caption)
-                        .foregroundStyle(Palette.out)
-                }
-
-                if let reorderPools = actions.reorderPools, content.pools.count > 1 {
-                    Divider()
-                    OrderListSection(
-                        title: "Pool order",
-                        entries: content.pools.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
-                        onReorder: reorderPools,
-                        onReset: { reorderPools([]) }
-                    )
-                }
-            }
-            .padding(18)
+        VStack(alignment: .leading, spacing: 18) {
+            Text(pool.name).font(.title3.weight(.semibold))
+            Text("This account is in no budget yet, so hubbar shows it on its own.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Create Budget", action: createBudget)
+                .buttonStyle(.borderedProminent)
         }
-        .onAppear {
-            name = pool.name
-            short = pool.short
-        }
-    }
-
-    /// Saves the names as a budget of this one account. Returns why it could not, or nil.
-    private func save() -> String? {
-        let saved = Config.Budget.saving(pool, name: name.isEmpty ? pool.name : name, short: short.isEmpty ? nil : String(short.prefix(3)), in: budgets)
-        return actions.replaceBudgets?(saved)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -807,7 +775,7 @@ private struct HoverPanelInspectorView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Trigger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Picker("Trigger", selection: $panel.trigger) {
-                        Text("Pool Row").tag(HoverPanelLayout.Trigger.pool)
+                        Text("Budget Row").tag(HoverPanelLayout.Trigger.pool)
                         Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
                         Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)
                         Text("Custom Block").tag(HoverPanelLayout.Trigger.custom)

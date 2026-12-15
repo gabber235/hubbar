@@ -634,12 +634,12 @@ struct BlockInspector: View {
                     InspectorSection("About") {
                         let follows = current.subject == .inUse
                         Gallery(columns: 2) {
-                            ChoiceTile(label: "Pool in use", selected: follows) {
+                            ChoiceTile(label: "Budget in use", selected: follows) {
                                 SubjectFace(symbol: "arrow.triangle.2.circlepath", detail: content.pool(.inUse).map { "now \($0.name)" } ?? "follows the hub")
                             } action: {
                                 update { $0.subject = .inUse }
                             }
-                            ChoiceTile(label: "One pool", selected: !follows) {
+                            ChoiceTile(label: "One budget", selected: !follows) {
                                 SubjectFace(symbol: "pin", detail: follows ? "always the same" : content.pool(current.subject)?.name ?? "choose one")
                             } action: {
                                 guard follows, let pool = content.pool(.inUse) ?? content.pools.first else { return }
@@ -763,8 +763,8 @@ struct BlockInspector: View {
 
                 if let reorderPools, block.kind == .pools, content.pools.count > 1 {
                     OrderListSection(
-                        title: "Pool order",
-                        note: "Applies everywhere pools are listed.",
+                        title: "Budget order",
+                        note: "Applies everywhere budgets are listed.",
                         entries: content.pools.map { ReorderEntry(id: $0.id, title: $0.name, detail: $0.short) },
                         onReorder: reorderPools,
                         onReset: { reorderPools([]) }
@@ -782,7 +782,7 @@ struct BlockInspector: View {
                 }
 
                 if let rename, !named.isEmpty {
-                    InspectorSection(named.count == 1 ? "Pool name" : "Pool names", note: "The short name stands in where room is tight, like the menu bar.") {
+                    InspectorSection(named.count == 1 ? "Budget name" : "Budget names", note: "The short name stands in where room is tight, like the menu bar.") {
                         RowGroup(rows: named) { pool in
                             PoolNameRow(pool: pool, rename: rename).id("\(pool.id)/\(pool.name)/\(pool.short)")
                         }
