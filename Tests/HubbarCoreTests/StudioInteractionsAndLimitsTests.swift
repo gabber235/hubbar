@@ -388,13 +388,14 @@ struct StudioInteractionsAndLimitsTests {
         var pans: [CGSize] = []
         monitor.onPan = { pans.append($0) }
         root.addSubview(monitor)
-        func scrollArea(x: CGFloat, contentHeight: CGFloat) {
+        func scrollArea(x: CGFloat, contentHeight: CGFloat) -> NSScrollView {
             let area = NSScrollView(frame: CGRect(x: x, y: 100, width: 200, height: 300))
             area.documentView = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: contentHeight))
             root.addSubview(area)
+            return area
         }
-        scrollArea(x: 500, contentHeight: 900) // an open editor taller than its frame
-        scrollArea(x: 100, contentHeight: 120) // a list that fits
+        let editor = scrollArea(x: 500, contentHeight: 900) // an open editor taller than its frame
+        _ = scrollArea(x: 100, contentHeight: 120) // a list that fits
         defer { monitor.teardown() }
 
         func scroll(at point: CGPoint, flags: NSEvent.ModifierFlags = [], phase: NSEvent.Phase = []) throws -> NSEvent? {
@@ -406,10 +407,16 @@ struct StudioInteractionsAndLimitsTests {
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -12)
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            return monitor.handle(try #require(NSEvent(cgEvent: event)))
+            let scroll = try #require(NSEvent(cgEvent: event))
+            last = "pointer at \(scroll.locationInWindow), phase \(scroll.phase.rawValue), momentum \(scroll.momentumPhase.rawValue)"
+            return monitor.handle(scroll)
+        }
+        var last = ""
+        func scene() -> String {
+            "\(last); editor at \(editor.convert(editor.bounds, to: nil)), content \(editor.documentView?.frame ?? .zero), shown \(editor.contentView.bounds)"
         }
 
-        #expect(try scroll(at: CGPoint(x: 600, y: 250)) != nil)
+        #expect(try scroll(at: CGPoint(x: 600, y: 250)) != nil, "\(scene())")
         #expect(pans.isEmpty, "the canvas stays still under an overflowing scroll area")
 
         #expect(try scroll(at: CGPoint(x: 200, y: 250)) == nil)
