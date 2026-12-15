@@ -224,6 +224,27 @@ final class StudioRig {
         NSApplication.shared.postEvent(event, atStart: false)
     }
 
+    /// A trackpad scroll over `point`, `lines` steps of `step` points each, queued like a real one.
+    /// Negative `step` scrolls the content up, as a swipe up on a trackpad does.
+    func scroll(at point: CGPoint, step: Int32 = -12, lines: Int = 20) async throws {
+        for _ in 0 ..< lines {
+            // A mouse move made for the film's window carries that window; turned into a scroll it
+            // still does, where a scroll made from scratch goes to whatever window is in front.
+            let cg = NSEvent.mouseEvent(
+                with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            )!.cgEvent!
+            cg.type = .scrollWheel
+            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            cg.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(step))
+            cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(step.signum()))
+            PlayWatchdog.mark("scroll at \(Int(point.x)), \(Int(point.y))")
+            NSApplication.shared.postEvent(NSEvent(cgEvent: cg)!, atStart: false)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
     func drag(from start: CGPoint, to end: CGPoint, hold: Duration = .milliseconds(700)) async throws {
         mouse(.leftMouseDown, start)
         try await Task.sleep(for: .milliseconds(60))
@@ -343,7 +364,7 @@ func playStudio(to folder: URL) async throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     PlayKeys.install()
     NSApplication.shared.setActivationPolicy(.accessory)
-    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioAddHere(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder) + playStudioErrors(to: folder)
+    let failures = try await playStudioWires(to: folder) + playStudioAreas(to: folder) + playStudioBudget(to: folder) + playStudioMenu(to: folder) + playStudioFind(to: folder) + playStudioAddHere(to: folder) + playStudioStart(to: folder) + playStudioAlerts(to: folder) + playStudioErrors(to: folder) + playStudioScroll(to: folder)
     if !failures.isEmpty {
         throw CocoaError(.featureUnsupported, userInfo: [NSLocalizedDescriptionKey: "\(failures.count) studio checks failed"])
     }
