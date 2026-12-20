@@ -287,6 +287,36 @@ struct StudioInteractionsAndLimitsTests {
         #expect(shortCapped.height < 260)
     }
 
+    /// The live popover offers the menu more height than it needs. A menu with columns must still
+    /// keep its own height, or the popover shows the middle of a taller layout, cut off at the top.
+    @Test func menuWithColumnsKeepsItsOwnHeightWhenOfferedMore() {
+        let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "a@example.com", status: .active, requestsServed: 10, recentRequests: [], sourceID: "hub")
+        let entry = MenuBarEntry(
+            id: "main",
+            name: "Main",
+            columns: [
+                MenuColumn(id: "c1", width: 320, blocks: [Block(kind: .outlook, width: .wide), Block(kind: .used, width: .wide)]),
+                MenuColumn(id: "c2", width: 320, blocks: [Block(kind: .accounts, width: .wide)]),
+            ],
+            presentation: .columns
+        )
+        let content = MenuContent(
+            connection: .live,
+            accounts: [a],
+            busy: a.id,
+            quotas: [a.id: [QuotaWindow(length: .weekly, usedPercent: 40, resetsAt: now.addingTimeInterval(3 * 86_400))]],
+            now: now,
+            pools: [Pool(id: "p", name: "Pool", accounts: [a.id])],
+            layout: Layout(menuBar: [], menu: [], hover: [])
+        )
+
+        let menu = NSHostingController(rootView: MenuView(content: content, entry: entry, maxHeight: 1000) {})
+        let natural = menu.view.fittingSize
+        let offered = menu.sizeThatFits(in: CGSize(width: natural.width, height: 2000))
+        #expect(natural.height < 600)
+        #expect(offered.height == natural.height, "natural \(natural) offered \(offered)")
+    }
+
     // MARK: 7. Anthropic credit key validation & upstream JSON error extraction
 
     @Test func anthropicRejectsStandardAPIKeyAndParsesUpstreamErrorJSON() async throws {

@@ -74,7 +74,6 @@ public struct MenuView: View {
             .padding(.bottom, 14)
         }
         .frame(width: paneWidth)
-        .frame(maxHeight: maxHeight)
     }
 
     private func scrollableBody(_ cols: [MenuColumn]) -> some View {
