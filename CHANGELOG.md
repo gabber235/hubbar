@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/gabber235/hubbar/compare/v0.4.0...v0.4.1) (2026-12-20)
+
+
+### Bug fixes
+
+* keep the menu popover whole, close it on outside clicks, and keep the app running when the studio closes ([#54](https://github.com/gabber235/hubbar/issues/54)) ([e4d0544](https://github.com/gabber235/hubbar/commit/e4d0544c4587862eabb583263da875079f8fa14b))
+
 ## [0.4.0](https://github.com/gabber235/hubbar/compare/v0.3.0...v0.4.0) (2026-12-15)
 
 
