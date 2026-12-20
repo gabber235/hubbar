@@ -13,6 +13,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     private var entries: [String: ItemHost] = [:]
     private var observationTask: Task<Void, Never>?
     private var appearanceObservation: NSKeyValueObservation?
+    /// Watches clicks in other apps while a popover is open; see `popoverWillShow`.
+    private var outsideClickMonitor: Any?
 
     init(model: AppModel, openStudioWindow: @escaping () -> Void) {
         self.model = model
@@ -58,6 +60,37 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             NSStatusBar.system.removeStatusItem(host.statusItem)
         }
         entries = [:]
+        stopWatchingOutsideClicks()
+    }
+
+    // A transient popover closes on clicks outside it only while this app is active, and a menu
+    // bar app often is not: the system may refuse `NSApp.activate()`, and another app can take
+    // over without this app ever resigning. So while a popover is open, a click anywhere in
+    // another app (or the menu bar) closes it too. Global mouse monitors need no permission.
+    func popoverWillShow(_ notification: Notification) {
+        guard outsideClickMonitor == nil else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            Task { @MainActor in self?.closeAllPopovers() }
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if !entries.values.contains(where: { $0.popover.isShown }) {
+            stopWatchingOutsideClicks()
+        }
+    }
+
+    private func closeAllPopovers() {
+        for host in entries.values where host.popover.isShown {
+            host.popover.performClose(nil)
+        }
+    }
+
+    private func stopWatchingOutsideClicks() {
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+        }
+        outsideClickMonitor = nil
     }
 
     func sync() {
@@ -129,10 +162,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             return
         }
 
-        // Close any other open menu bar popovers first.
-        for other in entries.values where other.id != id && other.popover.isShown {
-            other.popover.performClose(nil)
-        }
+        // Close any other open menu bar popover first.
+        closeAllPopovers()
 
         let view = makePopoverView(entry: entry, content: model.content, button: sender)
         let controller = NSHostingController(rootView: view)
@@ -153,9 +184,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         AnyView(
             MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button)) { [weak self] in
                 guard let self else { return }
-                for host in self.entries.values where host.popover.isShown {
-                    host.popover.performClose(nil)
-                }
+                self.closeAllPopovers()
                 self.openStudioWindow()
             }
         )

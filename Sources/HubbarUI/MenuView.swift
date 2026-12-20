@@ -51,14 +51,12 @@ public struct MenuView: View {
             Group {
                 if let maxHeight {
                     let bodyLimit = max(160, maxHeight - footerReserve)
-                    ViewThatFits(in: .vertical) {
+                    ScrollView(.vertical) {
                         scrollableBody(cols)
-                        ScrollView(.vertical) {
-                            scrollableBody(cols)
-                        }
-                        .frame(height: bodyLimit)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: bodyLimit)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     scrollableBody(cols)
                 }
@@ -76,7 +74,6 @@ public struct MenuView: View {
             .padding(.bottom, 14)
         }
         .frame(width: paneWidth)
-        .frame(maxHeight: maxHeight)
     }
 
     private func scrollableBody(_ cols: [MenuColumn]) -> some View {
@@ -131,6 +128,10 @@ public struct MenuView: View {
                 .frame(width: max(220, CGFloat(column.width) - 36), alignment: .leading)
             }
         }
+        // The dividers between columns stretch to any height they are offered. Without this the
+        // row takes the whole height the popover offers, so it reports the wrong size and the
+        // popover shows the middle of a taller layout, cut off at the top and the footer.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func pagedBody(_ cols: [MenuColumn]) -> some View {
