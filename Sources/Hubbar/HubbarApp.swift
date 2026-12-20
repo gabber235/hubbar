@@ -61,6 +61,12 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
         statusBar = controller
     }
 
+    /// The app lives in the menu bar, so closing the studio must not quit it. SwiftUI otherwise
+    /// quits an app whose only scene is a single `Window` once that window closes.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func presentStudioWindow() {
         NSApp.activate()
         if let existing = NSApp.windows.first(where: {
