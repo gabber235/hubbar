@@ -256,6 +256,9 @@ MainActor.assumeIsolated {
                 presentation: .columns
             )
             try still(MenuView(content: live, entry: wideEntry), appearance: appearance, to: folder.appending(path: "menu-multi-column.png"))
+            // The same columns under the screen height cap the live popover passes, where the
+            // menu must still fit its content: all of it, from the top, with the footer.
+            try still(MenuView(content: live, entry: wideEntry, maxHeight: 1000) {}, appearance: appearance, to: folder.appending(path: "menu-multi-column-capped.png"))
 
             // Swipeable pages mode for the same multi-column entry.
             var pagedEntry = wideEntry
