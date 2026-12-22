@@ -120,6 +120,19 @@ struct StudioKeyTests {
         #expect(keys.stage.budgets[0].name == "Work")
     }
 
+    /// A menu row shown in the studio opens there, whether the studio was open or not, and once.
+    @Test(arguments: [true, false]) func whatAMenuAsksForOpens(studioIsOpen: Bool) async throws {
+        let stage = StudioStage()
+        if !studioIsOpen { stage.goingTo = .pool("claude-spare") }
+        let keys = Keys(stage)
+        try await keys.screen.settle()
+        if studioIsOpen { stage.goingTo = .pool("claude-spare") }
+        try await keys.screen.settle()
+        #expect(keys.picked.contains("pool:claude-spare"))
+        #expect(keys.screen.find("pool:claude-spare")?.first(.words("Alerts")) != nil)
+        #expect(stage.goingTo == nil)
+    }
+
     // MARK: Picking several
 
     @Test func shiftAndTheArrowsPickMore() async throws {

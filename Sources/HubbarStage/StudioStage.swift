@@ -21,6 +21,8 @@ public final class StudioStage {
     /// What the editor's Test connection answers, and how many times it was asked.
     public var testAnswer = SourceCheck(ok: true, words: "Connected.")
     public private(set) var tests = 0
+    /// The box a menu asked the studio to go to. The studio takes it once it has gone there.
+    public var goingTo: StudioSelection?
     /// How many times every source was read again.
     public fileprivate(set) var refreshes = 0
 
@@ -92,6 +94,7 @@ private struct StudioStageView: View {
                 },
                 testSource: { _, _ in stage.test() }
             ),
+            goingTo: $stage.goingTo,
             thisMac: "Mac Studio"
         )
     }
