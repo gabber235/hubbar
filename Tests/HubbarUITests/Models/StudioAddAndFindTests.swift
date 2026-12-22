@@ -192,7 +192,7 @@ struct StudioAddAndFindTests {
         for (add, find, words) in [(true, false, ["Menu bar item", "Hover panel", "Note"]), (false, true, ["Go to", "Claude, Account", "Add an area"])] {
             try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: preview, selection: .menuItem(layout.items[0].id), addMenuPlace: add ? .toolbar : nil, commandsOpen: find), 1100, 760, says: words)
         }
-        try await draw(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, choosingSource: true), 1100, 760, says: ["CLIProxy", "OpenRouter"])
+        try await draw(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, page: .sources), 1100, 760, says: ["CLIProxy", "OpenRouter"])
         let nothing = StudioCommand(id: "x", title: "Arrange", detail: "Tidy", symbol: "circle", group: .act) {}
         try await draw(StudioCommandPalette(commands: [nothing], close: {}, query: "zzz"), 1100, 760, says: ["Nothing fits \"zzz\""])
         try await draw(StudioLiveMenuBar(items: layout.items, content: preview, selectedItemID: layout.items[0].id, open: { _ in }), 1100, 48, says: ["Empty bar"])

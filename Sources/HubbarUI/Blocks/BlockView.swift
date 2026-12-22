@@ -44,7 +44,7 @@ private struct MetricView: View {
         let (width, number) = (use.block.width, use.isOn(.number))
         if use.info?.place == .name, let name = readings.first {
             HStack(alignment: .firstTextBaseline) {
-                Text(name.value).font(width == .wide ? Scale.compact : Scale.body.weight(.semibold)).lineLimit(1)
+                CutText(name.value).font(width == .wide ? Scale.compact : Scale.body.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Scale.gap)
                 if let caption = name.caption {
@@ -206,7 +206,7 @@ struct ListRow: View {
 
     private func title(detail: Bool, badges shown: (RowContent.Item) -> Bool) -> some View {
         HStack(spacing: 6) {
-            Text(entity.name).fontWeight(.medium).lineLimit(1)
+            CutText(entity.name).fontWeight(.medium)
             // Limits under their accounts say it at the account.
             if isBusy, Set(row.limits.flatMap(\.readings).map(\.account)).count < 2 { WorkingDot() }
             if detail, let member { Text(member).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1) }

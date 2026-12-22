@@ -56,6 +56,8 @@ enum PlayKeys {
                 return nil
             }
             guard let window, event.windowNumber == window.windowNumber else { return event }
+            // The studio sees every key before the window does; here it may be second in line.
+            if event.type == .keyDown { KeyboardReach.shared.note(event, in: window) }
             let pans = event.keyCode == Player.Key.space.code && !Shortcut.isTyping(in: window) && !KeyboardReach.holdsControl(in: window)
             let studioTakesIt = pans || Shortcut.pressed(event, in: window, at: .studio) != nil
             guard !studioTakesIt else { return event }

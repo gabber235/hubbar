@@ -46,9 +46,9 @@ public final class StudioStage {
         return content
     }
 
-    /// The studio over this state, at the size every test, play and still of it uses.
-    public func screen(animated: Bool = false, window: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) -> Screen {
-        Screen(StudioStageView(stage: self), size: Self.size, dark: true, animated: animated, window: window)
+    /// The studio over this state, at the size tests, plays and stills of it use unless they say otherwise.
+    public func screen(animated: Bool = false, size: CGSize = StudioStage.size, window: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) -> Screen {
+        Screen(StudioStageView(stage: self), size: size, dark: true, animated: animated, window: window)
     }
 
     public static let size = CGSize(width: 1200, height: 800)

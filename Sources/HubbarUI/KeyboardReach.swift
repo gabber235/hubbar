@@ -5,7 +5,7 @@ import SwiftUI
 /// setting says: Tab goes from one to the next, Space or Return presses it, the arrows change it.
 @MainActor @Observable
 public final class KeyboardReach {
-    static let shared = KeyboardReach()
+    public static let shared = KeyboardReach()
 
     /// Whether the last thing done was done with the keyboard. Only then is the control that has it
     /// outlined; a click needs no outline.
@@ -18,8 +18,13 @@ public final class KeyboardReach {
     }
 
     /// Gives the keyboard to the next control or field of what is open, or the one before.
+    ///
+    /// AppKit gives a new window's first control the keyboard without a sign of it. The first step
+    /// then shows that one, rather than going past it.
     static func step(back: Bool = false, in window: NSWindow) {
+        let unseen = !shared.visible && holdsControl(in: window)
         shared.visible = true
+        if unseen { return }
         if back { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }
     }
 
@@ -32,6 +37,8 @@ public final class KeyboardReach {
     /// Where the keyboard goes in what opens.
     enum Place {
         case firstControl
+        /// The first control after this many in the header, such as the one that closes it.
+        case controlAfter(Int)
         /// The first text field, which is the name in every editor.
         case name
         /// The first text field after the name: the address, or whatever else a source needs first.
@@ -41,6 +48,8 @@ public final class KeyboardReach {
     }
 
     @ObservationIgnored private var entry: Entry?
+    /// What a key just pressed does, once SwiftUI is done with that key.
+    @ObservationIgnored private var pressed: [() -> Void] = []
     /// Takes every key while the person picks keys for a shortcut.
     @ObservationIgnored var recorder: ((NSEvent) -> Void)?
     /// The window the last key was pressed in.
@@ -57,21 +66,36 @@ public final class KeyboardReach {
         RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { shared.arrive() } }
     }
 
+    /// Runs what a control does when its key is pressed. While SwiftUI hands out a key it keeps
+    /// every change to the state for later, so an action that changes something twice would start
+    /// from the old state again and lose its first change. It runs right after, and before the next
+    /// key in any case.
+    fileprivate func press(_ action: @escaping () -> Void) {
+        pressed.append(action)
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { Self.shared.runPressed() } }
+    }
+
+    private func runPressed() {
+        while !pressed.isEmpty { pressed.removeFirst()() }
+    }
+
     private func arrive() {
         guard let entry, let window = entry.window else { return }
         self.entry = nil
         window.contentView?.layoutSubtreeIfNeeded()
         // A field that takes the keyboard by itself as it appears has it already.
-        if entry.place == .name, window.firstResponder is NSText { return }
+        if case .name = entry.place, window.firstResponder is NSText { return }
         Self.leave(window)
         let fields = window.contentView.map(Self.fields) ?? []
         let field = switch entry.place {
-        case .firstControl: nil as NSView?
+        case .firstControl, .controlAfter: nil as NSView?
         case .name: fields.first
         case .firstSetting: fields.dropFirst().first ?? fields.first
         case .key: fields.first { $0 is NSSecureTextField } ?? fields.first
         }
-        if let field { window.makeFirstResponder(field) } else { Self.step(in: window) }
+        if let field { window.makeFirstResponder(field); return }
+        let skipped = if case let .controlAfter(count) = entry.place { count } else { 0 }
+        for _ in 0 ... skipped { Self.step(in: window) }
     }
 
     /// Every field and text that can be typed in, from the top down.
@@ -92,14 +116,20 @@ public final class KeyboardReach {
         if window.firstResponder !== window { window.makeFirstResponder(nil) }
     }
 
-    /// Sees every key and press before anything acts on it.
-    func note(_ event: NSEvent, in window: NSWindow) {
+    /// Outlines nothing until the next key.
+    func hide() {
+        if visible { visible = false }
+    }
+
+    /// Sees every key and press before anything acts on it. Seeing one twice changes nothing.
+    public func note(_ event: NSEvent, in window: NSWindow) {
         if event.type == .keyDown {
             self.window = window
+            runPressed()
             if entry?.window === window { arrive() }
         } else {
             entry = nil
-            if visible { visible = false }
+            hide()
         }
     }
 }
@@ -144,7 +174,7 @@ private struct Reachable: ViewModifier {
                 switch key.key {
                 case .space, .return:
                     guard let press else { return .ignored }
-                    press()
+                    KeyboardReach.shared.press(press)
                 case .upArrow: go(-1, times: across)
                 case .downArrow: go(1, times: across)
                 case .leftArrow: go(-1, times: 1)
@@ -158,7 +188,7 @@ private struct Reachable: ViewModifier {
 private extension Reachable {
     /// Changes what this controls, or goes on to another control in a list of them.
     func go(_ step: Int, times: Int) {
-        if let turn { return turn(step) }
+        if let turn { return KeyboardReach.shared.press { turn(step) } }
         guard across > 0, let window = KeyboardReach.shared.window else { return }
         for _ in 0 ..< times { KeyboardReach.step(back: step < 0, in: window) }
     }

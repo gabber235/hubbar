@@ -177,7 +177,7 @@ public struct MenuView: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     if let title = column.title, !title.isEmpty {
-                        Text(title).font(Scale.body.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                        CutText(title).font(Scale.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     }
                     BlockStack(blocks: column.blocks, content: content)
                 }

@@ -34,6 +34,44 @@ struct StudioScene {
         self.budgets = budgets
         self.sizes = sizes
         pools = StudioCanvas.cardPools(content.pools, budgets: budgets)
+        unplaced = freeSpots()
+    }
+
+    /// Where the boxes go that have no spot of their own yet, such as an account a removed budget
+    /// let go: their usual spot, or under what is in the way there. A drag leaves them where they
+    /// are, so nothing moves aside while something passes over it.
+    private var unplaced: [StudioNode: CanvasPoint] = [:]
+
+    private func freeSpots() -> [StudioNode: CanvasPoint] {
+        let gap = 28.0
+        var taken = nodes.compactMap { node in layout.canvas[node].map { frame(node, at: $0) } }
+        guard !taken.isEmpty else { return [:] }
+        var spots: [StudioNode: CanvasPoint] = [:]
+        for node in nodes where layout.canvas[node] == nil {
+            var box = frame(node, at: usualSpot(node))
+            // Each step goes past at least one box for good, so this ends.
+            while let bottom = taken.filter({ $0.intersects(box) }).map(\.maxY).max() { box.origin.y = bottom + gap }
+            spots[node] = CanvasPoint(x: box.minX, y: box.minY)
+            taken.append(box)
+        }
+        return spots
+    }
+
+    /// A box at a spot, at the size it has while closed.
+    private func frame(_ node: StudioNode, at spot: CanvasPoint) -> CGRect {
+        let measured = sizes[node]?.height
+        let size = if case let .pool(id) = node {
+            CGSize(width: BudgetCanvasCard.closedWidth, height: pools.first { $0.id == id }.map { StudioGraph.cardHeight(of: $0, budgets: budgets) } ?? 100)
+        } else {
+            CGSize(width: estimatedWidth(node), height: measured ?? 100)
+        }
+        return CGRect(origin: CGPoint(x: spot.x, y: spot.y), size: size)
+    }
+
+    private func usualSpot(_ node: StudioNode) -> CanvasPoint {
+        StudioGraph.defaultPosition(
+            for: node, sources: content.sources, pools: pools, budgets: budgets, items: layout.items, hoverPanels: layout.hoverPanels
+        )
     }
 
     /// The scene with the canvas a drag shows, if there is one.
@@ -51,9 +89,7 @@ struct StudioScene {
     }
 
     func position(_ node: StudioNode) -> CanvasPoint {
-        layout.canvas[node] ?? StudioGraph.defaultPosition(
-            for: node, sources: content.sources, pools: pools, budgets: budgets, items: layout.items, hoverPanels: layout.hoverPanels
-        )
+        layout.canvas[node] ?? unplaced[node] ?? usualSpot(node)
     }
 
     func origin(_ node: StudioNode) -> CGPoint {

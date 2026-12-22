@@ -214,7 +214,7 @@ struct MenuItemCanvasCard: View {
     private func columnHeader(_ index: Int, _ column: MenuColumn) -> some View {
         HStack(spacing: 6) {
             if entry.columns.count > 1 || column.title?.isEmpty == false {
-                Text(column.shownTitle(at: index)).font(Scale.body.weight(.semibold)).lineLimit(1)
+                CutText(column.shownTitle(at: index)).font(Scale.body.weight(.semibold))
             }
             if let topic = topicLabel(column.topic) {
                 Text(topic).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)

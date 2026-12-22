@@ -18,6 +18,8 @@ struct BudgetCanvasCard: View {
     /// Saves an edit as one undo step. The edit is applied to the budgets as the studio holds them
     /// when it lands, so a late edit never writes back a budget that went meanwhile.
     let edit: (@escaping ([Config.Budget]) -> [Config.Budget]) -> Void
+    /// Opens the kinds of source to add, when no account is left for a budget.
+    var addSource: () -> Void = {}
     let wire: WirePort
 
     @State private var name = ""
@@ -342,7 +344,7 @@ struct BudgetCanvasCard: View {
     /// One of the accounts a step uses together.
     private func account(_ id: String, step: Int) -> some View {
         HStack(spacing: 4) {
-            Text(content.accountName(id)).font(Scale.body).lineLimit(1)
+            CutText(content.accountName(id)).font(Scale.body)
             Spacer(minLength: 4)
             IconButton("xmark", "Take \(content.accountName(id)) out of this step", size: 20) {
                 edit { $0.removingAccount(id, fromStep: step, in: budget.id) }
@@ -374,7 +376,8 @@ struct BudgetCanvasCard: View {
                 AddRow(id: id, name: budgets.budget(id)?.name ?? id, symbol: "arrow.turn.down.right")
             }) { id in { $0.addingBudget(id, to: budget.id) } }
             if additions == StackAdditions() {
-                Note("Nothing more can join this budget.")
+                Note("No account is left to add. A new source brings more.")
+                Button("Add a source", action: addSource).buttonStyle(.studio())
             }
         }
     }
@@ -390,7 +393,7 @@ struct BudgetCanvasCard: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: row.symbol).frame(width: 18).foregroundStyle(Palette.caption)
-                        Text(row.name).lineLimit(1)
+                        CutText(row.name)
                         Spacer(minLength: 6)
                         if let detail = row.detail {
                             Text(detail).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)

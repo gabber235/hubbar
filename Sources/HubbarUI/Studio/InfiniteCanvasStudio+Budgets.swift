@@ -17,6 +17,7 @@ extension InfiniteCanvasStudio {
                 portY: StudioScene.portY(node),
                 onSelect: { click(.pool(pool.id)) },
                 edit: editBudgets,
+                addSource: { openAddMenu(on: .sources) },
                 wire: wirePort(for: node)
             )
         } else {
@@ -33,10 +34,12 @@ extension InfiniteCanvasStudio {
 
     /// Once undo or redo put a step back, an open budget card stays open while its budget is still
     /// there, so its edits can be undone one by one. Any other editor closes, since it may hold
-    /// drafts of what was just taken back; what is picked stays picked.
-    func keepAfterHistoryStep() {
+    /// drafts of what was just taken back. What came back is picked, so the arrows go on from
+    /// there; when nothing did, what is picked stays picked.
+    func keepAfterHistoryStep(from before: StudioDocument) {
         if case let .pool(id) = selection, document.budgets.budget(id) != nil { return }
-        pick = .several(pick.items)
+        let back = document.back(since: before)
+        pick = .several(back.isEmpty ? pick.items : back)
     }
 
     /// Saves an edit of the budgets, made on them as they are now, as an undo step of its own.
@@ -47,5 +50,27 @@ extension InfiniteCanvasStudio {
         let next = change(current.budgets)
         guard editor.applyAlone(.success(current.with(budgets: next, world: world)), over: current, write: write) != nil else { return }
         if case let .pool(id) = selection, current.budgets.budget(id) != nil, next.budget(id) == nil { selection = nil }
+    }
+}
+
+private extension StudioDocument {
+    /// What is in it and not in `before`: boxes, or blocks when no box came back. A block that came
+    /// along with its card is not picked beside it.
+    func back(since before: StudioDocument) -> [StudioSelection] {
+        func new(_ all: (StudioDocument) -> [StudioSelection]) -> [StudioSelection] {
+            let had = Set(all(before))
+            return all(self).filter { !had.contains($0) }
+        }
+        let boxes = new(\.boxes)
+        return boxes.isEmpty ? new(\.blocks) : boxes
+    }
+
+    private var boxes: [StudioSelection] {
+        sources.map { .source($0.id) } + budgets.map { .pool($0.id) } + layout.items.map { .menuItem($0.id) }
+            + layout.hoverPanels.map { .hoverPanel($0.id) } + layout.canvas.areas.map { .area($0.id) } + layout.canvas.notes.map { .note($0.id) }
+    }
+
+    private var blocks: [StudioSelection] {
+        (layout.items.flatMap { $0.menuBar + $0.columns.flatMap(\.blocks) } + layout.hoverPanels.flatMap(\.blocks)).map { .block($0.id) }
     }
 }

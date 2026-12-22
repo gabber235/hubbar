@@ -102,4 +102,17 @@ struct ArrangeTests {
         let height = size(of: card, offered: CGSize(width: 400, height: 600)).height
         #expect(scene.origin(.pool("next")).y >= scene.origin(.pool("long")).y + height)
     }
+
+    /// An account a removed budget lets go has no spot yet, and must not land on a card that has.
+    @Test func aBoxWithoutASpotCoversNoOther() {
+        let content = Sample.live
+        let budgets = [Config.Budget(id: "claude-spare", name: "Claude spare", steps: [.accounts(["a"])])]
+        let freed = MenuContent(connection: .live, accounts: content.accounts, busy: nil, quotas: [:], now: now, pools: Pool.resolve(budgets: budgets, accounts: content.accounts), layout: Sample.studioLayout, sources: content.sources)
+        let scene = StudioScene(layout: Sample.studioLayout, content: freed, budgets: budgets)
+        #expect(scene.pools.contains { $0.id == "b" })
+        let boxes = scene.nodes.map { CGRect(origin: scene.origin($0), size: CGSize(width: 200, height: 90)) }
+        for (index, box) in boxes.enumerated() {
+            #expect(!boxes.dropFirst(index + 1).contains { $0.intersects(box) })
+        }
+    }
 }

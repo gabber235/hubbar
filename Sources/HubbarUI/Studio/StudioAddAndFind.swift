@@ -11,39 +11,41 @@ struct StudioAddMenu: View {
     var onCanvas: [StudioAction] = []
     let close: () -> Void
 
-    @State var choosingSource = false
-    @State var choosingItem = false
+    enum Page { case everything, sources, menuBarItems }
+
+    @State var page = Page.everything
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                if choosingSource || choosingItem {
-                    IconButton("chevron.left", "Back to everything you can add") { choose(source: false, item: false) }
+                if page != .everything {
+                    IconButton("chevron.left", "Back to everything you can add") { turn(to: .everything) }
                 }
-                Text(choosingSource ? "Add a source" : choosingItem ? "Add a menu bar item" : "Add")
+                Text(page.title)
                     .font(Scale.compact)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 IconButton("xmark", "Close", .close, action: close)
             }
-            .padding(.leading, choosingSource || choosingItem ? 2 : 8)
+            .padding(.leading, page == .everything ? 8 : 2)
             .padding([.trailing, .top], 2)
             .padding(.bottom, 4)
 
-            if choosingSource {
+            switch page {
+            case .sources:
                 ForEach(StudioSourceChoice.allCases) { choice in
                     StudioMenuRow(title: choice.title, summary: choice.summary, symbol: choice.symbol) { addSource(choice) }
                 }
-            } else if choosingItem {
+            case .menuBarItems:
                 ForEach(StudioItemChoice.allCases) { choice in
                     StudioMenuRow(title: choice.title, summary: choice.summary, symbol: choice.symbol) { addItem(choice) }
                 }
-            } else {
+            case .everything:
                 ForEach(StudioAddKind.allCases) { kind in
                     StudioMenuRow(title: kind.title, summary: kind.summary, symbol: kind.symbol, more: kind == .source || kind == .menuBarItem) {
                         switch kind {
-                        case .source: choose(source: true, item: false)
-                        case .menuBarItem: choose(source: false, item: true)
+                        case .source: turn(to: .sources)
+                        case .menuBarItem: turn(to: .menuBarItems)
                         default: add(kind)
                         }
                     }
@@ -71,10 +73,23 @@ struct StudioAddMenu: View {
     @State private var window: NSWindow?
 
     /// Shows the kinds of one thing, or everything again. The keyboard goes along to the new rows.
-    private func choose(source: Bool, item: Bool) {
-        (choosingSource, choosingItem) = (source, item)
-        if KeyboardReach.shared.visible { KeyboardReach.enter(in: window) }
+    private func turn(to page: Page) {
+        self.page = page
+        if KeyboardReach.shared.visible { KeyboardReach.enter(page.firstRow, in: window) }
     }
+}
+
+extension StudioAddMenu.Page {
+    var title: String {
+        switch self {
+        case .everything: "Add"
+        case .sources: "Add a source"
+        case .menuBarItems: "Add a menu bar item"
+        }
+    }
+
+    /// Where the keyboard goes: past the buttons in the header, one to close and one to go back.
+    var firstRow: KeyboardReach.Place { .controlAfter(self == .everything ? 1 : 2) }
 }
 
 /// Tells a view which window it is in.

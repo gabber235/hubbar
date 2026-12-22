@@ -126,7 +126,7 @@ public enum StudioGraph {
     private static let menuX = 344 + Double(BudgetCanvasCard.closedWidth) + wireGap
 
     /// About how tall a budget's card is before it is measured.
-    private static func cardHeight(of pool: Pool, budgets: [Config.Budget]) -> Double {
+    static func cardHeight(of pool: Pool, budgets: [Config.Budget]) -> Double {
         let steps = budgets.budget(pool.id)?.steps.count ?? 1
         return steps > 1 ? 56 + Double(steps) * 44 : 100
     }

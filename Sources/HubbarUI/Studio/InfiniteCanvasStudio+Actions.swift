@@ -306,7 +306,7 @@ extension InfiniteCanvasStudio {
             if let link = StudioCanvas.links(in: current, world: world).first(where: { $0.id == id }) { unlink(link) }
             return
         }
-        var next = current, stays: String?
+        var next = current, stays: String?, lastItem = false
         for item in pick.items {
             switch item {
             case let .source(id):
@@ -320,7 +320,7 @@ extension InfiniteCanvasStudio {
                 next = next.with(budgets: next.budgets.deletingBudget(id), world: world)
             case let .menuItem(id):
                 next.layout.removeMenuBarItem(id)
-                if next.layout.items.contains(where: { $0.id == id }) { stays = "hubbar needs one menu bar item. Add another first." }
+                if next.layout.items.contains(where: { $0.id == id }) { lastItem = true }
             case let .hoverPanel(id): next.layout.removeHoverPanel(id)
             case let .block(id): next.layout.remove(id)
             case let .area(id): next.layout.canvas.removeArea(id)
@@ -334,7 +334,11 @@ extension InfiniteCanvasStudio {
             guard editor.applyAlone(.success(next), over: current, write: write) != nil else { return }
             pick = following ?? .nothing
         }
-        if let stays { editor.notice = stays }
+        if lastItem {
+            editor.refuse("hubbar needs one menu bar item. Add another first.", untilAdding: .menuBarItems)
+        } else if let stays {
+            editor.notice = stays
+        }
     }
 
     private func blockAfterRemoval() -> StudioPick? {

@@ -16,10 +16,11 @@ struct CanvasViewsStrip: View {
     let remove: (String) -> Void
 
     @Binding var renaming: String?
-    @State private var draft = ""
 
     var body: some View {
         if folded {
+            // The menu holds no field, so the name being changed stands beside it.
+            if let view = views.first(where: { $0.id == renaming }) { nameField(view) }
             Menu {
                 Button("Everything") { open(everything) }
                 ForEach(views) { view in Button(view.name) { open(view.camera) } }
@@ -34,16 +35,11 @@ struct CanvasViewsStrip: View {
                 segment("Everything", spot: everything)
                 ForEach(views) { view in
                     if renaming == view.id {
-                        KeyboardField(prompt: "View name", text: $draft, font: .systemFont(ofSize: 13, weight: .medium)) { _ in finishRename(view.id) }
-                            .frame(width: 96)
-                            .fieldFace()
+                        nameField(view)
                     } else {
                         segment(view.name, spot: view.camera)
                             .contextMenu {
-                                Button("Rename") {
-                                    draft = view.name
-                                    renaming = view.id
-                                }
+                                Button("Rename") { renaming = view.id }
                                 Button("Delete", role: .destructive) { remove(view.id) }
                             }
                     }
@@ -75,10 +71,28 @@ struct CanvasViewsStrip: View {
         }
     }
 
-    private func finishRename(_ id: String) {
-        guard renaming == id else { return }
-        rename(id, draft)
-        renaming = nil
+    private func nameField(_ view: CanvasView) -> some View {
+        NameField(draft: view.name) { name in
+            guard renaming == view.id else { return }
+            renaming = nil
+            if let name { rename(view.id, name) }
+        }
+        .id(view.id)
+    }
+
+    /// The name of a view while it is typed. It starts as the name it has, whoever asked for it.
+    private struct NameField: View {
+        @State var draft: String
+        /// Gets the new name, or nil when Escape leaves it as it was.
+        let done: (String?) -> Void
+
+        var body: some View {
+            KeyboardField(prompt: "View name", text: $draft, font: .systemFont(ofSize: 13, weight: .medium)) { ending in
+                done(ending == .cancelled ? nil : draft)
+            }
+            .frame(width: 96)
+            .fieldFace()
+        }
     }
 
     /// Whether two cameras look at the same place, within a fraction of a point.

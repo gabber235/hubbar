@@ -8,14 +8,30 @@ extension InfiniteCanvasStudio {
         withAnimation(.snappy(duration: 0.2)) {
             commandsOpen = false
             addMenuPlace = addMenuPlace == nil ? .toolbar : nil
+            addMenuPage = .everything
         }
-        if addMenuPlace != nil { KeyboardReach.enter(in: keeper.window) }
+        if addMenuPlace != nil { KeyboardReach.enter(addMenuPage.firstRow, in: keeper.window) }
+    }
+
+    /// Opens the Add menu on the kinds of one thing, for what says that thing is missing.
+    func openAddMenu(on page: StudioAddMenu.Page) {
+        editor.notice = nil
+        closePalette()
+        // Closed first, so it opens on that page even when it stood open on another.
+        closeAddMenu()
+        withAnimation(.snappy(duration: 0.2)) {
+            commandsOpen = false
+            addMenuPage = page
+            addMenuPlace = .toolbar
+        }
+        KeyboardReach.enter(page.firstRow, in: keeper.window)
     }
 
     /// A right click on empty canvas: the Add menu opens at the pointer, for that spot.
     func openAddMenu(at click: CGPoint) {
         withAnimation(.snappy(duration: 0.2)) {
             commandsOpen = false
+            addMenuPage = .everything
             addMenuPlace = .spot(StudioAddSpot(click: click, viewport: camera.viewport))
         }
     }
@@ -42,7 +58,8 @@ extension InfiniteCanvasStudio {
                 StudioAction(title: "Arrange", symbol: "rectangle.3.group", shortcut: .arrange, run: arrange),
                 StudioAction(title: "Show everything", symbol: "arrow.up.left.and.arrow.down.right", shortcut: .everything, run: showEverything),
             ],
-            close: closeAddMenu
+            close: closeAddMenu,
+            page: addMenuPage
         )
         .environment(\.keyboardReach, true)
         .transition(.opacity)

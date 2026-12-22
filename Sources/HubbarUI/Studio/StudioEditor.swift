@@ -28,8 +28,13 @@ final class StudioEditor {
     private(set) var history = StudioHistory()
     /// Why the last edit could not happen, shown until the next canvas action.
     var notice: String? {
-        didSet { if notice != nil { word = nil } }
+        didSet {
+            if notice != nil { word = nil }
+            nextPage = nil
+        }
     }
+    /// What to add first when that is what the notice asks for.
+    private(set) var nextPage: StudioAddMenu.Page?
     /// What just happened, shown for a few seconds or until something else happens.
     private(set) var word: StudioWord?
     @ObservationIgnored private var wordTask: Task<Void, Never>?
@@ -89,6 +94,12 @@ final class StudioEditor {
             try? await Task.sleep(for: .seconds(7))
             if !Task.isCancelled { self?.word = nil }
         }
+    }
+
+    /// Says why an edit can't happen before something else is added, and offers to add it.
+    func refuse(_ why: String, untilAdding page: StudioAddMenu.Page) {
+        notice = why
+        nextPage = page
     }
 
     func hush() { word = nil }

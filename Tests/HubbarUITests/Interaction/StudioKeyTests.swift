@@ -15,12 +15,13 @@ struct StudioKeyTests {
         let stage: StudioStage
         let screen: Screen
 
-        init(_ stage: StudioStage? = nil) {
+        init(_ stage: StudioStage? = nil, width: Double = StudioStage.size.width) {
             let stage = stage ?? StudioStage(sources: Sample.live.sources)
             self.stage = stage
-            let screen = stage.screen(window: KeyedWindow.init(content:))
+            let screen = stage.screen(size: CGSize(width: width, height: StudioStage.size.height), window: KeyedWindow.init(content:))
             screen.window.showFarAway()
             self.screen = screen
+            KeyboardReach.shared.hide()
         }
 
         /// Sends the keys of `shortcut`, as a keyboard would.
@@ -37,6 +38,16 @@ struct StudioKeyTests {
 
         func type(_ text: String) async throws {
             for letter in text { try send(KeyChord(.character(letter), [])) }
+            try await screen.settle()
+        }
+
+        func rightClick(_ id: String) async throws {
+            let frame = try await screen.element(.id(id)).frame
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: CGPoint(x: frame.minX + 30, y: frame.maxY - 10), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: screen.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            _ = screen.window.contentView?.descendant(CanvasSurfaceView.self)?.handle(event)
             try await screen.settle()
         }
 
@@ -220,6 +231,57 @@ struct StudioKeyTests {
         try await keys.press(.delete)
         #expect(keys.stage.layout.items.count == 1)
         #expect(keys.screen.texts.contains { $0.contains("needs one menu bar item") })
+        // It offers what it asks for, and the keyboard goes along.
+        try await keys.screen.press(.words("Add a menu bar item"), inside: "notice")
+        try await keys.press(.open)
+        #expect(keys.stage.layout.items.count == 2)
+    }
+
+    /// The first start: Tab to a starting point, Return, and the source it made is open.
+    @Test func anEmptyStudioIsSetUpWithKeys() async throws {
+        let keys = Keys(StudioStage(layout: .standard, budgets: [], sources: []))
+        try await keys.press(.stepIn)
+        try await keys.press(.open)
+        #expect(keys.stage.sources?.map(\.kind) == [.cliProxy])
+        #expect(keys.screen.shows("editor"))
+    }
+
+    /// Starting empty leads on to what can be added.
+    @Test func anEmptyStartOpensTheAddMenu() async throws {
+        let keys = Keys(StudioStage(layout: .standard, budgets: [], sources: []))
+        for _ in 0 ..< 4 { try await keys.press(.stepIn) }
+        try await keys.press(.open)
+        #expect(keys.screen.shows("add-menu"))
+    }
+
+    /// Each thing has its own right click menu, and what a line in it does is one step to undo.
+    @Test func everyRightClickMenuActsOnWhatItIsOver() async throws {
+        var layout = Sample.studioLayout
+        let area = layout.canvas.addArea(around: 40, 680, width: 240, height: 100)
+        let note = layout.canvas.addNote(centeredOn: CanvasPoint(x: 480, y: 660))
+        let keys = Keys(StudioStage(layout: layout, sources: Sample.live.sources)), stage = keys.stage
+        let block = try #require(layout.items.first?.columns.first?.blocks.first?.id)
+        let real = StudioMenu.show
+        defer { StudioMenu.show = real }
+        var open: NSMenu?
+        StudioMenu.show = { menu, _, _ in open = menu }
+        for (id, line) in [
+            ("source:hub", "Turn off"), ("source:hub", "Remove"), ("pool:claude", "Duplicate"), ("pool:claude", "Remove"), ("item:main", "Add a column"),
+            ("item:main", "Duplicate"), ("block:\(block)", "Move down"), ("block:\(block)", "Remove"), ("area:\(area)", "Remove"), ("note:\(note)", "Duplicate"),
+        ] {
+            let before = (stage.layout, stage.budgets, stage.sources)
+            try await keys.rightClick(id)
+            let menu = try #require(open, "no menu over \(id)")
+            open = nil
+            let index = menu.indexOfItem(withTitle: line)
+            try #require(index >= 0, "\(id) has \(menu.items.map(\.title))")
+            menu.performActionForItem(at: index)
+            try await keys.screen.settle()
+            #expect((stage.layout, stage.budgets, stage.sources) != before, "\(line) on \(id) did nothing")
+            try await keys.press(.undo)
+            #expect((stage.layout, stage.budgets, stage.sources) == before, "one undo does not take back \(line) on \(id)")
+            if line == "Remove" { #expect(keys.picked == [id], "what came back is not picked: \(id), but \(keys.picked)") }
+        }
     }
 
     @Test func linkingAndUnlinkingNeedNoMouse() async throws {
@@ -266,10 +328,37 @@ struct StudioKeyTests {
         try await keys.press(.add)
         #expect(keys.screen.shows("add-menu"))
         try await keys.press(.goDown)
-        try await keys.press(.goDown)
         try await keys.press(.open)
         #expect(!keys.screen.shows("add-menu"))
         #expect(keys.stage.budgets.count == 3, "budgets \(keys.stage.budgets.map(\.name)), items \(keys.stage.layout.items.count)")
+    }
+
+    /// Source asks which kind next, and the keyboard goes along to the first of those.
+    @Test func aSourceIsAddedWithReturnAlone() async throws {
+        let keys = Keys()
+        let before = keys.stage.content.sources.count
+        for shortcut in [Shortcut.add, .open, .open] { try await keys.press(shortcut) }
+        #expect(!keys.screen.shows("add-menu"))
+        #expect(keys.stage.content.sources.count == before + 1)
+    }
+
+    /// Find renames a saved view too: its name is there to change, also where the views are folded
+    /// into a menu, and Escape leaves it.
+    @Test(arguments: [1300.0, 760])
+    func aSavedViewIsRenamedFromFind(width: Double) async throws {
+        var layout = Sample.studioLayout
+        _ = layout.canvas.saveView(CanvasCamera(x: 0, y: 0, zoom: 1))
+        let old = try #require(layout.canvas.views.first?.name)
+        let keys = Keys(StudioStage(layout: layout), width: width)
+        for (ending, name) in [(Shortcut.close, old), (.open, old + " too")] {
+            try await keys.press(.find)
+            try await keys.type("rename view")
+            try await keys.press(.open)
+            try await keys.press(KeyChord(.right, []))
+            try await keys.type(" too")
+            try await keys.press(ending)
+            #expect(keys.stage.layout.canvas.views.first?.name == name)
+        }
     }
 
     @Test func aBlockIsFoundAndAddedWithKeys() async throws {

@@ -26,6 +26,8 @@ public struct InfiniteCanvasStudio: View {
     @State var palettePlace: StudioBlockPalettePlace?
     /// Where the Add menu is open, if it is, and whether the Find or do anything palette is.
     @State var addMenuPlace: StudioAddMenuPlace?
+    /// What the Add menu opens on.
+    @State var addMenuPage = StudioAddMenu.Page.everything
     @State var commandsOpen = false
     /// The box Find offers links for, when it was opened to link one.
     @State var linking: StudioNode?
@@ -121,6 +123,7 @@ public struct InfiniteCanvasStudio: View {
                     CanvasGrid().background(Ground.canvas)
                     StudioStartView(thisMac: thisMac, setUp: { start($0) }, startEmpty: {
                         withAnimation(.snappy(duration: 0.2)) { startDismissed = true }
+                        openAddMenu(on: .everything)
                     })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.keyboardReach, true)
@@ -208,6 +211,9 @@ public struct InfiniteCanvasStudio: View {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Palette.out)
                     Text(notice).font(Scale.body).fixedSize(horizontal: false, vertical: true)
+                    if let next = editor.nextPage {
+                        Button(next.title) { openAddMenu(on: next) }.buttonStyle(.studio())
+                    }
                     IconButton("xmark", "Close") { editor.notice = nil }
                 }
                 .padding(.leading, 14)
@@ -216,6 +222,7 @@ public struct InfiniteCanvasStudio: View {
                 .frame(maxWidth: 520)
                 .fixedSize(horizontal: false, vertical: true)
                 .studioPanel(corner: Corner.group)
+                .findable("notice")
                 .transition(.opacity)
             }
             if let word = editor.word, editor.notice == nil { wordLine(word) }
@@ -337,11 +344,13 @@ public struct InfiniteCanvasStudio: View {
     }
 
     func undoStep() {
-        if editor.undo(from: document, write: write) { keepAfterHistoryStep() }
+        let before = document
+        if editor.undo(from: before, write: write) { keepAfterHistoryStep(from: before) }
     }
 
     func redoStep() {
-        if editor.redo(from: document, write: write) { keepAfterHistoryStep() }
+        let before = document
+        if editor.redo(from: before, write: write) { keepAfterHistoryStep(from: before) }
     }
 
     // MARK: Clicks
