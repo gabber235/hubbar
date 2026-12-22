@@ -194,7 +194,9 @@ struct StudioCommandPalette: View {
         .findable("find")
         .fixedSize(horizontal: false, vertical: true)
         .studioPanel()
-        .onAppear { focused = true }
+        // Not as it appears: the field is not in the window yet then, and an open editor's name field
+        // gets the keyboard instead.
+        .task { focused = true }
         .onChange(of: query) { highlighted = 0 }
     }
 
