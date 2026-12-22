@@ -72,19 +72,30 @@ public final class FilmRecording {
         }
     }
 
-    /// Checks that `file` is a film that plays and is about as long as what was `filmed`. The
-    /// system leaves a still end off, so a film may be shorter, but never by half.
+    /// Checks that `file` is a film that plays and has all of what was `filmed`.
     public static func check(_ file: URL, filmed: Duration) async throws {
         guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { throw StageError("no file was written") }
-        let length: Duration
+        let length: Double
         do {
             let film = AVURLAsset(url: file)
             guard try await !film.loadTracks(withMediaType: .video).isEmpty else { throw StageError("it has no pictures") }
-            length = try await .seconds(film.load(.duration).seconds)
+            length = try await film.load(.duration).seconds
         } catch {
             throw StageError("the file does not play: \(error)")
         }
-        guard length > .zero, length >= filmed / 2 else { throw StageError("the film has \(length) of the \(filmed) that were filmed") }
+        try check(length: length, filmed: filmed)
+    }
+
+    /// Checks a film's length in seconds. It is no `Duration`, since a broken file can say it has no
+    /// number of seconds at all, or endless ones, and making a `Duration` of that crashes.
+    ///
+    /// A film misses a little: the system starts it at its first frame and leaves a still end off.
+    /// Films of whole plays on CI's Macs were at most 3.25 s shorter than the play, with setting up
+    /// and closing its window counted in. A short film may never miss half.
+    public nonisolated static func check(length: Double, filmed: Duration) throws {
+        let filmed = filmed / .seconds(1)
+        guard length.isFinite, length > 0 else { throw StageError("the film has no length: \(length) s") }
+        guard filmed - length <= min(3.5, filmed / 2) else { throw StageError("the film has \(length) s of the \(filmed) s that were filmed") }
     }
 }
 

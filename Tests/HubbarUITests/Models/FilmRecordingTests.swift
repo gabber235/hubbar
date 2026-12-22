@@ -52,9 +52,25 @@ struct FilmRecordingTests {
         try Data().write(to: empty)
 
         try await FilmRecording.check(film, filmed: .seconds(2.5))
-        #expect(await message { try await FilmRecording.check(film, filmed: .seconds(10)) }.contains("that were filmed"))
         for broken in [cut, empty] { #expect(await message { try await FilmRecording.check(broken, filmed: .seconds(2)) }.contains("does not play")) }
         #expect(await message { try await FilmRecording.check(folder.appending(path: "none.mp4"), filmed: .seconds(2)) }.contains("no file"))
+    }
+
+    /// A film that plays but lacks its end fails, however long it is.
+    @Test(arguments: [(6, 10), (25, 40), (1, 3)]) func aPlayableFilmWithoutItsEndFails(seconds: Int, filmed: Int) async throws {
+        let film = FileManager.default.temporaryDirectory.appending(path: "film-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: film) }
+        try await makeFilm(film, seconds: seconds)
+        try await FilmRecording.check(film, filmed: .seconds(seconds))
+        #expect(await message { try await FilmRecording.check(film, filmed: .seconds(filmed)) }.contains("that were filmed"))
+    }
+
+    /// What CI's films lack passes, and a length that is no number fails instead of crashing.
+    @Test func theLengthOfAFilm() async throws {
+        for (length, filmed) in [(9.2, 10.2), (26.95, 30.2), (9.56, 12.8)] { try FilmRecording.check(length: length, filmed: .seconds(filmed)) }
+        for length in [Double.nan, .infinity, -.infinity, 0, -1] {
+            #expect(await message { try FilmRecording.check(length: length, filmed: .seconds(10)) }.contains("no length"))
+        }
     }
 
     private func makeFilm(_ file: URL, seconds: Int) async throws {
