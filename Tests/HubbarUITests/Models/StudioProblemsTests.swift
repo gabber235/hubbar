@@ -23,11 +23,6 @@ struct StudioProblemsTests {
         #expect(content.troubles == [SourceTrouble(id: "mac-studio", name: "Mac Studio", message: "offline")])
         #expect(content.staleWords(for: "mac-studio") == "Numbers from 12 min ago")
         #expect(content.staleWords(for: "hub") == nil)
-
-        let other = SourceTrouble(id: "hub", name: "CLIProxy Hub", message: "x")
-        #expect(StudioProblemLine.words([]) == "")
-        #expect(StudioProblemLine.words(content.troubles) == "Can't read Mac Studio")
-        #expect(StudioProblemLine.words(content.troubles + [other]) == "Can't read Mac Studio, and 1 more")
     }
 
     @Test func aSourceThatCantBeReadSaysSoOnItsCardInTheLiveBarAndInItsEditor() async throws {

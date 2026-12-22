@@ -145,8 +145,8 @@ struct AlertTests {
             }
         }
         let more = alerts + [StudioAlert(id: "x", subject: .machine("m"), title: "Mac is busy", detail: "CPU")]
-        for (shown, words) in [(alerts, "1 alert on"), (more, "2 alerts on")] {
-            try await draw(StudioLiveMenuBar(items: content.layout.items, content: content, selectedItemID: nil, alerts: shown, open: { _ in }), 1100, 48, says: [words])
+        for (shown, words) in [(alerts, []), (more, ["and 1 more"])] {
+            try await draw(StudioLiveMenuBar(items: content.layout.items, content: content, selectedItemID: nil, alerts: shown, open: { _ in }), 1100, 48, says: ["Claude may run out before the reset"] + words)
         }
     }
 }

@@ -18,57 +18,65 @@ struct StudioBlockPalette: View {
     let close: () -> Void
 
     @State private var search = ""
+    /// The tile under the pointer, which the panel explains.
+    @State private var pointed: Block?
 
     static let width: CGFloat = 560
-    static let maxHeight: CGFloat = 360
+    static let maxHeight: CGFloat = 400
 
     var body: some View {
         let target = insertAt?.target ?? insertTarget
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Add a block").font(.headline)
-                    Text(insertAt == nil
-                        ? "Drag one onto a column, menu bar or hover panel. A click adds it to \(targetLabel(target))."
-                        : "A click adds it here, in \(targetLabel(target)).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            HStack(spacing: 8) {
+                Text("Add a block").font(Scale.compact).accessibilityAddTraits(.isHeader)
+                Text("to \(targetLabel(target))").font(Scale.body).foregroundStyle(Palette.caption).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Palette.caption)
                     TextField("Search blocks", text: $search)
-                        .textFieldStyle(.plain)
                 }
-                .font(.callout)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .fieldFace()
                 .frame(width: 170)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Close (Escape)")
+                IconButton("xmark", "Close (Escape)", action: close)
             }
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(shown(for: target)) { template in
-                        tile(template, into: target)
+                VStack(alignment: .leading, spacing: 14) {
+                    let shown = shown(for: target)
+                    if shown.isEmpty {
+                        Text(search.isEmpty ? "No block fits here" : "Nothing fits \"\(search)\"").font(Scale.body).foregroundStyle(Palette.caption)
+                    } else if search.isEmpty {
+                        ForEach(Block.Topic.allCases, id: \.self) { topic in
+                            let own = shown.filter { $0.subject.topic == topic }
+                            if !own.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(topic.listTitle).font(Scale.small.weight(.medium)).foregroundStyle(Palette.caption).accessibilityAddTraits(.isHeader)
+                                    grid(own, into: target) { $0.isList ? "All in a list" : $0.face.title }
+                                }
+                            }
+                        }
+                    } else {
+                        grid(shown, into: target, title: Self.title)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
             .scrollDisabled(dragging != nil)
+            Text(pointed?.face.summary ?? "Click to add, or drag it where you want it.")
+                .font(Scale.small)
+                .foregroundStyle(Palette.caption)
+                .lineLimit(1)
         }
         .padding(14)
         .frame(width: Self.width)
         .frame(maxHeight: Self.maxHeight)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+        .studioPanel()
+    }
+
+    private func grid(_ blocks: [Block], into target: SurfaceTarget, title: @escaping (Block) -> String) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(blocks) { tile($0, title: title($0), into: target) }
+        }
     }
 
     /// One of each kind of block, by what it is about: a list, then each metric.
@@ -89,27 +97,23 @@ struct StudioBlockPalette: View {
         return "\(topic.noun.split(separator: " ")[0].capitalized) \(template.face.title)"
     }
 
-    private func tile(_ template: Block, into target: SurfaceTarget) -> some View {
+    private func tile(_ template: Block, title: String, into target: SurfaceTarget) -> some View {
         let face = template.face
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: face.symbol).foregroundStyle(Palette.used)
-                Text(Self.title(template))
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-            }
-            Text(face.summary)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
+        let shape = Corner.shape(8)
+        return HStack(spacing: 8) {
+            Image(systemName: face.symbol).font(Scale.body).foregroundStyle(Palette.caption).frame(width: 18)
+            Text(title).font(Scale.body.weight(.medium)).lineLimit(1)
+            Spacer(minLength: 0)
         }
-        .padding(9)
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, minHeight: 34)
+        .background(pointed == template ? AnyShapeStyle(Ground.tint) : AnyShapeStyle(Ground.well), in: shape)
+        .overlay(shape.strokeBorder(pointed == template ? Ground.control : Ground.edge))
         .opacity(dragging == template ? 0.45 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .contentShape(shape)
+        .onHover { inside in
+            if inside { pointed = template } else if pointed == template { pointed = nil }
+        }
         .onTapGesture {
             if let id = layout.insert(template.placed(on: target.surface, id: UUID().uuidString), into: target, at: insertAt?.index ?? layout[target].count) {
                 selection = .block(id)
@@ -117,8 +121,10 @@ struct StudioBlockPalette: View {
             if insertAt != nil { close() }
         }
         .studioBlockDrag(.palette(template), space: rootSpace, callbacks: dragCallbacks)
-        .help(face.summary)
-        .findable("tile:\(template.id)")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(face.summary)
+        .accessibilityIdentifier("tile:\(template.id)")
     }
 
     /// Where a click adds a block: the surface last edited, else the first item's first column.
@@ -137,7 +143,7 @@ struct StudioBlockPalette: View {
         case let .column(itemID, columnID):
             columnLabel(itemID: itemID, columnID: columnID)
         case let .hover(panelID):
-            "the hover panel \(layout.hoverPanels.first { $0.id == panelID }?.name ?? panelID)"
+            "\(layout.hoverPanels.first { $0.id == panelID }?.name ?? panelID)"
         }
     }
 

@@ -1,14 +1,15 @@
 import HubbarCore
 import SwiftUI
 
-/// The saved views as a segmented strip: "Everything", each saved view by name, and a button that
-/// saves the current camera. The segment whose camera the canvas shows right now is highlighted.
+/// Places on the canvas to go to: everything, each saved view by name, and a button that saves where
+/// it looks now. The one the canvas shows right now is lit.
 struct CanvasViewsStrip: View {
     let views: [CanvasView]
-    /// Read where it rests, so a moving canvas does not draw this again.
     let camera: StudioCamera
     /// The camera that fits all content, which "Everything" goes to.
     let everything: CanvasCamera
+    /// Whether they fold into one menu.
+    var folded = false
     let open: (CanvasCamera) -> Void
     let save: () -> Void
     let rename: (String, String) -> Void
@@ -18,51 +19,60 @@ struct CanvasViewsStrip: View {
     @State private var draft = ""
 
     var body: some View {
-        HStack(spacing: 2) {
-            segment("Everything", spot: everything)
-            ForEach(views) { view in
-                if renaming == view.id {
-                    KeyboardField(prompt: "View name", text: $draft, font: .preferredFont(.callout, weight: .medium)) { _ in finishRename(view.id) }
-                        .frame(width: 96)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
-                } else {
-                    segment(view.name, spot: view.camera)
-                        .contextMenu {
-                            Button("Rename") {
-                                draft = view.name
-                                renaming = view.id
+        if folded {
+            Menu {
+                Button("Everything") { open(everything) }
+                ForEach(views) { view in Button(view.name) { open(view.camera) } }
+                Divider()
+                Button("Save view", action: save)
+            } label: { Label("Views", systemImage: "eye") }
+                .menuStyle(.button)
+                .buttonStyle(.studio(.quiet))
+                .fixedSize()
+        } else {
+            HStack(spacing: 0) {
+                segment("Everything", spot: everything)
+                ForEach(views) { view in
+                    if renaming == view.id {
+                        KeyboardField(prompt: "View name", text: $draft, font: .systemFont(ofSize: 13, weight: .medium)) { _ in finishRename(view.id) }
+                            .frame(width: 96)
+                            .fieldFace()
+                    } else {
+                        segment(view.name, spot: view.camera)
+                            .contextMenu {
+                                Button("Rename") {
+                                    draft = view.name
+                                    renaming = view.id
+                                }
+                                Button("Delete", role: .destructive) { remove(view.id) }
                             }
-                            Button("Delete", role: .destructive) { remove(view.id) }
-                        }
+                    }
                 }
+                Button(action: save) { Label("Save view", systemImage: "bookmark").foregroundStyle(Palette.caption) }
+                    .buttonStyle(.studio(.quiet))
+                    .help("Keep where the canvas looks now as a view")
             }
-            Button(action: save) {
-                Label("Save view", systemImage: "plus")
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Save where the canvas looks now as a view")
         }
-        .font(.callout.weight(.medium))
     }
 
     private func segment(_ name: String, spot: CanvasCamera) -> some View {
-        let active = Self.same(spot, camera.resting.camera)
-        return Button { open(spot) } label: {
-            Text(name)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(active ? Color.primary.opacity(0.12) : .clear))
-                .contentShape(Capsule())
+        Segment(name: name, spot: spot, camera: camera) { open(spot) }
+    }
+
+    /// One place to go. It reads where the camera rests itself, so the rest of the dock does not.
+    private struct Segment: View {
+        let name: String
+        let spot: CanvasCamera
+        let camera: StudioCamera
+        let open: () -> Void
+
+        var body: some View {
+            let active = CanvasViewsStrip.same(spot, camera.resting.camera)
+            Button(action: open) { Text(name).foregroundStyle(active ? Color.primary : Palette.caption) }
+                .buttonStyle(.studio(.quiet))
+                .background { if active { Corner.shape(Corner.control).fill(Ground.tint) } }
+                .accessibilityAddTraits(active ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(active ? .primary : .secondary)
     }
 
     private func finishRename(_ id: String) {

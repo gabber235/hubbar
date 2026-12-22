@@ -27,56 +27,35 @@ struct StudioInspector: View {
                 let destinations = compatibleTargets(for: block)
                 VStack(spacing: 0) {
                     if count > 1 || destinations.count > 1 {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             if destinations.count > 1 {
-                                Menu {
-                                    ForEach(destinations, id: \.self) { dest in
-                                        Button {
-                                            layout.move(id, to: dest, at: layout[dest].count)
-                                            activeTarget = dest
-                                        } label: {
-                                            if dest == located.target {
-                                                Label(targetLabel(dest), systemImage: "checkmark")
-                                            } else {
-                                                Text(targetLabel(dest))
-                                            }
-                                        }
+                                Choices("Where it is", selection: Binding(
+                                    get: { located.target },
+                                    set: { dest in
+                                        guard dest != located.target else { return }
+                                        layout.move(id, to: dest, at: layout[dest].count)
+                                        activeTarget = dest
                                     }
-                                } label: {
-                                    Label(targetLabel(located.target), systemImage: "arrow.left.arrow.right")
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
-                                }
-                                .menuStyle(.borderlessButton)
-                                .help("Move block to another column, menu bar, or hover panel")
+                                ), destinations.map { ($0, targetLabel($0)) })
                             } else {
-                                Text("Order").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                Text(targetLabel(located.target)).font(Scale.body).foregroundStyle(Palette.caption).lineLimit(1)
+                                Spacer(minLength: 0)
                             }
-                            Spacer()
                             if count > 1 {
-                                Button {
-                                    layout.move(id, to: located.target, at: max(0, located.index - 1))
-                                } label: {
-                                    Label("Up", systemImage: "arrow.up").labelStyle(.iconOnly)
+                                HStack(spacing: 0) {
+                                    IconButton("arrow.up", "Move block earlier", size: 26) {
+                                        layout.move(id, to: located.target, at: max(0, located.index - 1))
+                                    }
+                                    .disabled(located.index == 0)
+                                    IconButton("arrow.down", "Move block later", size: 26) {
+                                        layout.move(id, to: located.target, at: min(count, located.index + 2))
+                                    }
+                                    .disabled(located.index >= count - 1)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-                                .disabled(located.index == 0)
-                                .help("Move block earlier")
-
-                                Button {
-                                    layout.move(id, to: located.target, at: min(count, located.index + 2))
-                                } label: {
-                                    Label("Down", systemImage: "arrow.down").labelStyle(.iconOnly)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
-                                .disabled(located.index >= count - 1)
-                                .help("Move block later")
                             }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 10)
                         Divider()
                     }
                     BlockInspector(
@@ -177,15 +156,13 @@ struct StudioInspector: View {
     private func targetLabel(_ target: SurfaceTarget) -> String {
         switch target {
         case let .menuBar(itemID):
-            let name = layout.items.first(where: { $0.id == itemID })?.name ?? itemID
-            return "\(name) · Menu Bar"
+            return "\(layout.items.first { $0.id == itemID }?.name ?? itemID), in the menu bar"
         case let .column(itemID, columnID):
-            let item = layout.items.first(where: { $0.id == itemID })
-            let col = item?.columns.first(where: { $0.id == columnID })
-            return "\(item?.name ?? itemID) · \(col?.title ?? "Menu")"
+            guard let item = layout.items.first(where: { $0.id == itemID }) else { return itemID }
+            guard item.columns.count > 1, let index = item.columns.firstIndex(where: { $0.id == columnID }) else { return "\(item.name), in the menu" }
+            return "\(item.name), \(item.columns[index].shownTitle(at: index))"
         case let .hover(panelID):
-            let name = layout.hoverPanels.first(where: { $0.id == panelID })?.name ?? panelID
-            return "Hover · \(name)"
+            return layout.hoverPanels.first { $0.id == panelID }?.name ?? panelID
         }
     }
 }
@@ -199,38 +176,31 @@ private struct LinkInspectorView: View {
     let unlink: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Link").font(.title3.weight(.semibold))
-            Text(meaning)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(meaning).font(Scale.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             if let locked = link.locked {
-                Label(locked, systemImage: "lock")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Label { Text(locked).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "lock.fill") }
+                    .font(Scale.body)
+                    .foregroundStyle(Palette.caption)
             } else {
-                Button(role: .destructive, action: unlink) {
-                    Label("Unlink", systemImage: "scissors")
-                        .frame(maxWidth: .infinity)
-                }
-                .controlSize(.large)
-                Text("Or press Delete. Undo with Command Z.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Button(action: unlink) { Label("Unlink", systemImage: "scissors") }
+                    .buttonStyle(.studio(.danger, fills: true))
+                    .help("Take this wire away (Delete)")
             }
         }
-        .padding(18)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var meaning: String {
         let from = name(link.from)
         let to = name(link.to)
         return switch link.kind {
-        case .members: "The accounts of \(from) count toward the budget \(to)."
+        case .members: "\(to) uses the accounts of \(from)."
+        case .credits: "When \(to) runs out, \(from) pays."
         case .overflow: "When \(from) runs out, \(to) takes over."
-        case .shows: "The menu bar item \(to) shows \(from)."
-        case .hover: "Hovering a row in \(from) opens the panel \(to)."
+        case .shows: "\(to) shows \(from)."
+        case .hover: "Pointing at a row in \(from) opens \(to)."
         }
     }
 }
@@ -268,194 +238,128 @@ private struct SourceInspectorView: View {
     ]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.displayName).font(.title3.weight(.semibold))
-                        Text(source.kind.rawValue).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("Enabled", isOn: $enabled).labelsHidden().toggleStyle(.switch)
-                }
+        EditorPane(.symbol(source.kind.symbol), source.displayName, kind: source.kind.word, remove: ("Remove source", remove)) {
+            if case let .failed(message) = health, enabled { problem(message) }
 
-                if case let .failed(msg) = health {
-                    Label(msg, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Palette.out)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.out.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                }
+            Field("Name", $name, prompt: source.displayName)
+            settings
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Configuration").font(.subheadline.weight(.semibold))
-                    TextField("Display name", text: $name)
-                        .textFieldStyle(.roundedBorder)
+            if let error { problem(error) }
 
-                    switch source.kind {
-                    case .cliProxy:
-                        TextField("Hub URL (https://...)", text: $url).textFieldStyle(.roundedBorder)
-                        SecureField("Management key (Keychain)", text: $secretPrimary).textFieldStyle(.roundedBorder)
-                        TextField("Usage Keeper URL (optional)", text: $keeperURL).textFieldStyle(.roundedBorder)
-                        SecureField("Usage Keeper password (Keychain)", text: $secretSecondary).textFieldStyle(.roundedBorder)
-
-                    case .antigravity:
-                        TextField("agy CLI path (auto-detected if empty)", text: $cliPath).textFieldStyle(.roundedBorder)
-                        TextField("Poll interval seconds (default 120)", text: $pollSeconds).textFieldStyle(.roundedBorder)
-                        if let found = AntigravityCLI.discoverExecutable(configuredPath: cliPath) {
-                            Label("Detected: \(found)", systemImage: "checkmark.circle.fill")
-                                .font(.caption).foregroundStyle(Palette.used)
-                        } else {
-                            Label("agy binary not found on PATH", systemImage: "exclamationmark.triangle")
-                                .font(.caption).foregroundStyle(Palette.tight)
-                        }
-
-                    case .machine:
-                        TextField("Agent URL (http://host:9410)", text: $url).textFieldStyle(.roundedBorder)
-                        SecureField("Bearer token (Keychain)", text: $secretPrimary).textFieldStyle(.roundedBorder)
-                        TextField("Poll interval seconds (default 10)", text: $pollSeconds).textFieldStyle(.roundedBorder)
-                        Divider()
-                        Text("Alerts").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            TextField("CPU above (%)", text: $alertCPU).textFieldStyle(.roundedBorder)
-                            TextField("Memory above (%)", text: $alertMemory).textFieldStyle(.roundedBorder)
-                            TextField("Disk above (%)", text: $alertDisk).textFieldStyle(.roundedBorder)
-                        }
-                        Text("Tells you once when CPU or memory stays above this for 10 minutes, or a disk fills past it. Leave empty for no alert.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                    case .cloudCredits:
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Provider").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            Picker("Provider", selection: $providerName) {
-                                Text("Anthropic").tag("anthropic")
-                                Text("OpenAI").tag("openai")
-                                Text("Google").tag("google")
-                                Text("OpenCode").tag("opencode")
-                                Text("OpenRouter").tag("openrouter")
-                                Text("Claude").tag("claude")
-                            }
-                            .labelsHidden()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .onChange(of: providerName) { _, next in
-                                if Self.defaultProviderNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                                    name = CreditProvider(rawValue: next).displayName
-                                }
-                            }
-                        }
-                        TextField("API Base URL (optional)", text: $url).textFieldStyle(.roundedBorder)
-                        SecureField(creditKeyPlaceholder, text: $secretPrimary).textFieldStyle(.roundedBorder)
-                        if let guidance = creditProviderGuidance {
-                            Text(guidance)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Divider()
-                        Text("Credit Top-Up Ledger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                TextField("Amount ($)", text: $topUpDollars).textFieldStyle(.roundedBorder)
-                                Button("Add") {
-                                    guard let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 else {
-                                        error = "Enter a non-zero dollar amount."
-                                        return
-                                    }
-                                    if let problem = actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote) {
-                                        error = problem
-                                    } else {
-                                        error = nil
-                                        topUpDollars = ""
-                                        topUpNote = ""
-                                    }
-                                }
-                            }
-                            TextField("Note (optional)", text: $topUpNote).textFieldStyle(.roundedBorder)
-                        }
-
-                    default:
-                        TextField("Endpoint URL", text: $url).textFieldStyle(.roundedBorder)
-                        SecureField("Token", text: $secretPrimary).textFieldStyle(.roundedBorder)
-                    }
-                }
-
-                if let error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(Palette.out)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if savedBanner {
-                    Label("Saved & reconnecting…", systemImage: "checkmark.circle.fill")
-                        .font(.caption).foregroundStyle(Palette.used)
-                }
-
-                HStack {
-                    Button("Save Source") { save() }
-                        .buttonStyle(.borderedProminent)
-                    if let testSource = actions.testSource {
-                        Button {
-                            test(testSource)
-                        } label: {
-                            if testing {
-                                HStack(spacing: 6) {
-                                    ProgressView().controlSize(.small)
-                                    Text("Testing")
-                                }
-                            } else {
-                                Text("Test connection")
-                            }
-                        }
+            HStack(spacing: 8) {
+                Button("Save") { save() }.buttonStyle(.studio(.primary)).accessibilityLabel("Save source")
+                if let testSource = actions.testSource {
+                    Button(testing ? "Testing" : "Test connection") { test(testSource) }
+                        .buttonStyle(.studio())
                         .disabled(testing)
                         .help("Try these settings once, without saving them")
-                    }
-                    if let syncNow = actions.syncNow {
-                        Button("Sync Now", action: syncNow)
-                    }
                 }
-                if let check {
-                    SourceCheckLabel(check: check)
+                if let syncNow = actions.syncNow {
+                    Button("Sync now", action: syncNow).buttonStyle(.studio(.quiet))
                 }
-
-                Divider()
-
-                Button(role: .destructive) {
-                    remove()
-                } label: {
-                    Label("Remove Source", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .foregroundStyle(Palette.out)
-                        .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
             }
-            .padding(18)
+            if savedBanner {
+                Label("Saved", systemImage: "checkmark.circle.fill").font(Scale.body).foregroundStyle(Palette.used)
+            }
+            if let check { SourceCheckLabel(check: check) }
+        } trailing: {
+            Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).help(enabled ? "On" : "Off")
         }
         .onAppear { load() }
     }
 
-    private var creditKeyPlaceholder: String {
-        switch providerName {
-        case "anthropic": "Admin API key (sk-ant-admin...)"
-        case "openai": "Organization Admin API key (Keychain)"
-        case "openrouter": "OpenRouter API key (Keychain)"
-        default: "API key (Keychain)"
+    private func problem(_ message: String) -> some View {
+        Label { Text(message).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            .font(Scale.body)
+            .foregroundStyle(Palette.out)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.out.opacity(0.10), in: Corner.shape(8))
+    }
+
+    /// What this kind of source needs, each field named.
+    @ViewBuilder
+    private var settings: some View {
+        switch source.kind {
+        case .cliProxy:
+            Field("Address", $url, prompt: "https://hub.example.net")
+            Field("Management key", $secretPrimary, prompt: Self.kept, secret: true)
+            Field("Usage Keeper address", $keeperURL, prompt: "Optional", note: "Keeps the history the forecast learns from.")
+            if !keeperURL.isEmpty {
+                Field("Usage Keeper password", $secretSecondary, prompt: Self.kept, secret: true)
+            }
+
+        case .antigravity:
+            let found = AntigravityCLI.discoverExecutable(configuredPath: cliPath)
+            Field("Where agy is", $cliPath, prompt: found ?? "/usr/local/bin/agy")
+            if found == nil {
+                Label("agy is not on this Mac", systemImage: "exclamationmark.triangle.fill").font(Scale.body).foregroundStyle(Palette.tightText)
+            }
+            Field("Look every", $pollSeconds, prompt: "120", unit: "seconds")
+
+        case .machine:
+            Field("Address", $url, prompt: "http://host:9410")
+            Field("Token", $secretPrimary, prompt: Self.kept, secret: true)
+            Field("Look every", $pollSeconds, prompt: "10", unit: "seconds")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tell me above").font(Scale.body.weight(.semibold))
+                HStack(spacing: 8) {
+                    Field("CPU", $alertCPU, prompt: "Off", unit: "%")
+                    Field("Memory", $alertMemory, prompt: "Off", unit: "%")
+                    Field("Disk", $alertDisk, prompt: "Off", unit: "%")
+                }
+                Note("CPU and memory count after 10 minutes.")
+            }
+
+        case .cloudCredits:
+            Setting("Provider") {
+                Choices("Provider", selection: $providerName, [
+                    ("anthropic", "Anthropic"), ("openai", "OpenAI"), ("google", "Google"),
+                    ("opencode", "OpenCode"), ("openrouter", "OpenRouter"), ("claude", "Claude"),
+                ])
+                .onChange(of: providerName) { _, next in
+                    if Self.defaultProviderNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                        name = CreditProvider(rawValue: next).displayName
+                    }
+                }
+            }
+            Field(creditKeyTitle, $secretPrimary, prompt: providerName == "anthropic" ? "sk-ant-admin..." : Self.kept, secret: true, note: creditProviderGuidance)
+            Field("Address", $url, prompt: "Only for your own server")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Add money you paid in").font(Scale.body.weight(.semibold))
+                HStack(alignment: .bottom, spacing: 8) {
+                    Field("Dollars", $topUpDollars, prompt: "50").frame(width: 80)
+                    Field("Note", $topUpNote, prompt: "Optional")
+                    Button("Add", action: topUp).buttonStyle(.studio())
+                }
+            }
+
+        default:
+            Field("Address", $url, prompt: "https://")
+            Field("Token", $secretPrimary, prompt: Self.kept, secret: true)
         }
+    }
+
+    private static let kept = "Kept in the Keychain"
+
+    private func topUp() {
+        guard let amount = Double(topUpDollars.trimmingCharacters(in: .whitespaces)), amount != 0 else {
+            error = "Enter an amount in dollars."
+            return
+        }
+        error = actions.addCreditTopUp?(source.id, amount, topUpNote.isEmpty ? nil : topUpNote)
+        if error == nil { (topUpDollars, topUpNote) = ("", "") }
+    }
+
+    private var creditKeyTitle: String {
+        ["anthropic", "openai"].contains(providerName) ? "Admin API key" : "API key"
     }
 
     private var creditProviderGuidance: String? {
         switch providerName {
-        case "anthropic":
-            "Anthropic Cost Reports require an Admin API key (sk-ant-admin...) from Console > Organization > Admin Keys. Standard sk-ant-api keys are rejected. Add purchased credit amounts in the top-up ledger to track remaining balance."
-        case "openai":
-            "OpenAI Organization Costs requires an Admin key with api.usage.read scope. Add purchased credits in the top-up ledger to forecast runway."
-        default:
-            nil
+        case "anthropic": "Make one in Console, Organization, Admin Keys. Other keys are refused."
+        case "openai": "It needs the api.usage.read scope."
+        default: nil
         }
     }
 
@@ -485,23 +389,23 @@ private struct SourceInspectorView: View {
 
         if source.kind == .cliProxy || source.kind == .machine {
             guard Self.isValidHTTPURL(cleanURL) else {
-                error = "Enter a valid http:// or https:// URL."
+                error = "The address starts with http:// or https://."
                 savedBanner = false
                 return nil
             }
         } else if !cleanURL.isEmpty, !Self.isValidHTTPURL(cleanURL) {
-            error = "API base URL must be a valid http:// or https:// URL."
+            error = "The address starts with http:// or https://."
             savedBanner = false
             return nil
         }
         if !cleanKeeper.isEmpty, !Self.isValidHTTPURL(cleanKeeper) {
-            error = "Usage Keeper URL must be a valid http:// or https:// URL."
+            error = "The Usage Keeper address starts with http:// or https://."
             savedBanner = false
             return nil
         }
         if !cleanPoll.isEmpty {
             guard let seconds = Double(cleanPoll), seconds >= 1 else {
-                error = "Poll interval must be at least 1 second."
+                error = "Look every 1 second or more."
                 savedBanner = false
                 return nil
             }
@@ -518,7 +422,7 @@ private struct SourceInspectorView: View {
         let cleanDisk = alertDisk.trimmingCharacters(in: .whitespaces)
         for value in [cleanCPU, cleanMemory, cleanDisk] where !value.isEmpty {
             guard let percent = Double(value), percent > 0, percent <= 100 else {
-                error = "An alert is a percent from 1 to 100, or empty for none."
+                error = "An alert is a percent from 1 to 100, or empty for off."
                 savedBanner = false
                 return nil
             }
@@ -592,16 +496,13 @@ private struct PoolInspectorView: View {
     let createBudget: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(pool.name).font(.title3.weight(.semibold))
-            Text("This account is in no budget yet, so hubbar shows it on its own.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("Create Budget", action: createBudget)
-                .buttonStyle(.borderedProminent)
+        EditorPane(.letters(pool.short), pool.name, kind: "Account") {
+            Text("Make it a budget to name it, add a next step and get alerts.")
+                .font(Scale.body)
+                .foregroundStyle(Palette.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Create budget", action: createBudget).buttonStyle(.studio(.primary, fills: true))
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -614,132 +515,63 @@ private struct MenuItemInspectorView: View {
     let onDelete: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Menu Bar Item").font(.title3.weight(.semibold))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Name").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    TextField("Item Name", text: $entry.name).textFieldStyle(.roundedBorder)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Multi-Column Mode").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Multi-Column Mode", selection: $entry.presentation) {
-                        Text("Side-by-Side").tag(MenuBarEntry.Presentation.columns)
-                        Text("Swipeable Pages").tag(MenuBarEntry.Presentation.pages)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: .infinity)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Default Hover Panel").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Default Hover Panel", selection: Binding(
-                        get: { entry.defaultHoverID ?? "" },
-                        set: { entry.defaultHoverID = $0.isEmpty ? nil : $0 }
-                    )) {
-                        Text("Automatic").tag("")
-                        ForEach(hoverPanels) { panel in
-                            Text(panel.name).tag(panel.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(entry.presentation == .columns ? "Columns" : "Pages").font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Button("Add") {
-                            let idx = entry.columns.count + 1
-                            entry.columns.append(MenuColumn(title: entry.presentation == .columns ? "Column \(idx)" : "Page \(idx)"))
-                        }
-                        .controlSize(.small)
-                    }
-                    ForEach(Array(entry.columns.enumerated()), id: \.element.id) { idx, col in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                TextField("Title", text: Binding(
-                                    get: { entry.columns[safeIndex: idx]?.title ?? "" },
-                                    set: {
-                                        guard entry.columns.indices.contains(idx) else { return }
-                                        entry.columns[idx].title = $0.isEmpty ? nil : $0
-                                    }
-                                ))
-                                .textFieldStyle(.roundedBorder)
-
-                                if entry.columns.count > 1 {
-                                    Button {
-                                        entry.columns.swapAt(idx, idx - 1)
-                                    } label: {
-                                        Image(systemName: "chevron.up")
-                                            .font(.caption2.weight(.semibold))
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .disabled(idx == 0)
-                                    .help("Move column earlier")
-
-                                    Button {
-                                        entry.columns.swapAt(idx, idx + 1)
-                                    } label: {
-                                        Image(systemName: "chevron.down")
-                                            .font(.caption2.weight(.semibold))
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .disabled(idx >= entry.columns.count - 1)
-                                    .help("Move column later")
-
-                                    Button(role: .destructive) {
-                                        entry.columns.removeAll { $0.id == col.id }
-                                    } label: {
-                                        Image(systemName: "minus.circle")
-                                    }
-                                    .buttonStyle(.plain)
-                                    .foregroundStyle(Palette.out)
-                                    .help("Remove column")
-                                }
-                            }
-                            HStack {
-                                Text("Width: \(Int(col.width))pt")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                    .frame(width: 82, alignment: .leading)
-                                Slider(
-                                    value: Binding(
-                                        get: { entry.columns[safeIndex: idx]?.width ?? 320 },
-                                        set: {
-                                            guard entry.columns.indices.contains(idx) else { return }
-                                            entry.columns[idx].width = $0
-                                        }
-                                    ),
-                                    in: 240 ... 480,
-                                    step: 20
-                                )
-                            }
-                        }
-                        .padding(10)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-
-                if canDelete {
-                    Divider()
-                    Button(role: .destructive, action: onDelete) {
-                        Label("Remove Menu Bar Item", systemImage: "trash")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(Palette.out)
-                            .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
+        EditorPane(.symbol("menubar.rectangle"), entry.name, kind: "Menu bar item", remove: canDelete ? ("Remove menu bar item", onDelete) : nil) {
+            Field("Name", $entry.name, prompt: "Name")
+            if !hoverPanels.isEmpty {
+                Setting("Pointing at a row opens") {
+                    Choices("Pointing at a row opens", selection: $entry.defaultHoverID, [(nil, "The panel for that row")] + hoverPanels.map { ($0.id, $0.name) })
                 }
             }
-            .padding(18)
+            if entry.columns.count > 1 || entry.presentation == .pages {
+                Setting("Show columns") {
+                    Segments("Show columns", selection: $entry.presentation, [(.columns, "Side by side"), (.pages, "One at a time")])
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(entry.presentation == .columns ? "Columns" : "Pages").font(Scale.body.weight(.semibold))
+                ForEach(Array(entry.columns.enumerated()), id: \.element.id) { index, column in
+                    self.column(index, column)
+                }
+                Button {
+                    entry.columns.append(MenuColumn())
+                } label: {
+                    Label(entry.presentation == .columns ? "Add column" : "Add page", systemImage: "plus")
+                }
+                .buttonStyle(.studio())
+            }
         }
+    }
+
+    private func column(_ index: Int, _ column: MenuColumn) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                TextField("Title", text: Binding(
+                    get: { entry.columns[safeIndex: index]?.title ?? "" },
+                    set: {
+                        guard entry.columns.indices.contains(index) else { return }
+                        entry.columns[index].title = $0.isEmpty ? nil : $0
+                    }
+                ), prompt: Text(column.shownTitle(at: index)))
+                .labelsHidden()
+                .fieldFace()
+                if entry.columns.count > 1 {
+                    HStack(spacing: 0) {
+                        IconButton("chevron.up", "Move column earlier") { entry.columns.swapAt(index, index - 1) }.disabled(index == 0)
+                        IconButton("chevron.down", "Move column later") { entry.columns.swapAt(index, index + 1) }.disabled(index >= entry.columns.count - 1)
+                        IconButton("xmark", "Remove column") { entry.columns.removeAll { $0.id == column.id } }
+                    }
+                }
+            }
+            WidthSlider(width: Binding(
+                get: { entry.columns[safeIndex: index]?.width ?? 320 },
+                set: {
+                    guard entry.columns.indices.contains(index) else { return }
+                    entry.columns[index].width = $0
+                }
+            ), range: 240 ... 480)
+        }
+        .padding(8)
+        .background(Ground.tint, in: Corner.shape(Corner.group))
     }
 }
 
@@ -750,43 +582,14 @@ private struct HoverPanelInspectorView: View {
     let onDelete: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Hover Submenu Panel").font(.title3.weight(.semibold))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Name").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    TextField("Panel Name", text: $panel.name).textFieldStyle(.roundedBorder)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Trigger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Trigger", selection: Binding(get: { panel.trigger }, set: { panel.open(over: $0) })) {
-                        Text("Budget Row").tag(HoverPanelLayout.Trigger.pool)
-                        Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
-                        Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)
-                        Text("Custom Block").tag(HoverPanelLayout.Trigger.custom)
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Width: \(Int(panel.width))pt").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    Slider(value: $panel.width, in: 240 ... 460, step: 20)
-                }
-
-                Divider()
-                Button(role: .destructive, action: onDelete) {
-                    Label("Remove Hover Panel", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .foregroundStyle(Palette.out)
-                        .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
+        EditorPane(.symbol("rectangle.on.rectangle"), panel.name, kind: "Hover panel", remove: ("Remove hover panel", onDelete)) {
+            Field("Name", $panel.name, prompt: "Name")
+            Setting("Opens over") {
+                Choices("Opens over", selection: Binding(get: { panel.trigger }, set: { panel.open(over: $0) }), [
+                    (.pool, "A budget"), (.machine, "A machine"), (.creditAccount, "Credits"), (.custom, "Only where you pick it"),
+                ])
             }
-            .padding(18)
+            Setting("Width") { WidthSlider(width: $panel.width, range: 240 ... 460) }
         }
     }
 }
@@ -803,7 +606,7 @@ struct SourceCheckLabel: View {
 
     var body: some View {
         Label(check.words, systemImage: check.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-            .font(.caption)
+            .font(Scale.body)
             .foregroundStyle(check.ok ? Palette.used : Palette.out)
             .fixedSize(horizontal: false, vertical: true)
     }

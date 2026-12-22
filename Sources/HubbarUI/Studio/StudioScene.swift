@@ -50,7 +50,7 @@ struct StudioScene {
 
     func position(_ node: StudioNode) -> CanvasPoint {
         layout.canvas[node] ?? StudioGraph.defaultPosition(
-            for: node, sources: content.sources, pools: pools, items: layout.items, hoverPanels: layout.hoverPanels
+            for: node, sources: content.sources, pools: pools, budgets: budgets, items: layout.items, hoverPanels: layout.hoverPanels
         )
     }
 
@@ -65,8 +65,8 @@ struct StudioScene {
 
     private func estimatedWidth(_ node: StudioNode) -> CGFloat {
         switch node {
-        case .source, .pool:
-            return 244
+        case .source: return 244
+        case .pool: return BudgetCanvasCard.closedWidth
         case let .item(id):
             guard let entry = layout.items.first(where: { $0.id == id }) else { return 348 }
             let columns = entry.presentation == .columns ? max(1, entry.columns.count) : 1
@@ -79,10 +79,8 @@ struct StudioScene {
     }
 
     /// Fixed distance from the top of each card to the center of its input and output dots, shared
-    /// by the cards' `CanvasPort`s and the ends of the wires.
-    static func portY(_ node: StudioNode) -> CGFloat {
-        if case .item = node { 58 } else { 44 }
-    }
+    /// by the cards' `CanvasPort`s and the ends of the wires: the middle of the card's header.
+    static func portY(_ node: StudioNode) -> CGFloat { 30 }
 
     func outputPort(_ node: StudioNode) -> CGPoint {
         let frame = frame(node)
@@ -116,12 +114,20 @@ struct StudioScene {
         return frames.dropFirst().reduce(frames.first ?? .zero) { $0.union($1) }
     }
 
-    /// The top left of the open editor, or nil when the selection opens none: just right of the box
-    /// it edits (or that holds the block it edits), or under the middle of a wire.
+    /// The top left of the open editor, or nil when the selection opens none: beside the box it
+    /// edits (or that holds the block it edits), on the side where it covers least, or under the
+    /// middle of a wire.
     func editorSpot(for selection: StudioSelection?, wires: [StudioLink], width: CGFloat) -> CGPoint? {
         func beside(_ node: StudioNode) -> CGPoint {
-            let frame = frame(node)
-            return CGPoint(x: frame.maxX + 18, y: frame.minY)
+            let box = frame(node)
+            let others = nodes.filter { $0 != node }.map(frame)
+            /// By about how tall an editor is, so it stays on its side while it grows and shrinks.
+            func covered(_ x: CGFloat) -> CGFloat {
+                let spot = CGRect(x: x, y: box.minY, width: width, height: width * 1.4)
+                return others.reduce(0) { $0 + $1.intersection(spot).area }
+            }
+            let right = box.maxX + 18, left = box.minX - 18 - width
+            return CGPoint(x: covered(left) < covered(right) ? left : right, y: box.minY)
         }
         switch selection {
         case let .pool(id): return budgets.budget(id) == nil ? beside(.pool(id)) : nil
@@ -133,8 +139,9 @@ struct StudioScene {
             }
         case let .link(id):
             return wires.first { $0.id == id }.map { link in
-                let start = outputPort(link.from), end = inputPort(link.to)
-                return CGPoint(x: (start.x + end.x) / 2 - width / 2, y: (start.y + end.y) / 2 + 18)
+                // Under the whole wire, so it can still be followed from end to end.
+                let route = route(link)
+                return CGPoint(x: route.middle.x - width / 2, y: route.line.boundingBoxOfPath.maxY + 18)
             }
         case .area, .note, nil: return nil
         case .source, .menuItem, .hoverPanel: return selection?.node.map(beside)
@@ -161,4 +168,9 @@ struct StudioScene {
     private static func frame(_ note: CanvasNote) -> CGRect {
         CGRect(x: note.x, y: note.y, width: note.width, height: CanvasNoteView.estimatedHeight)
     }
+}
+
+private extension CGRect {
+    /// Nothing for rectangles that do not meet.
+    var area: CGFloat { isNull ? 0 : width * height }
 }

@@ -91,6 +91,7 @@ public enum StudioGraph {
         for node: StudioNode,
         sources: [SourceConfig],
         pools: [Pool],
+        budgets: [Config.Budget] = [],
         items: [MenuBarEntry],
         hoverPanels: [HoverPanelLayout]
     ) -> CanvasPoint {
@@ -100,16 +101,29 @@ public enum StudioGraph {
             return CanvasPoint(x: 40, y: 40 + Double(index) * 140)
         case let .pool(id):
             let index = pools.firstIndex { $0.id == id } ?? 0
-            return CanvasPoint(x: 344, y: 40 + Double(index) * 130)
+            let above = pools.prefix(index).reduce(0) { $0 + cardHeight(of: $1, budgets: budgets) + 28 }
+            return CanvasPoint(x: 344, y: 40 + above)
         case let .item(id):
             let index = items.firstIndex { $0.id == id } ?? 0
-            return CanvasPoint(x: 650, y: 40 + Double(index) * 520)
+            return CanvasPoint(x: menuX, y: 40 + Double(index) * 520)
         case let .hover(id):
             let index = hoverPanels.firstIndex { $0.id == id } ?? 0
             let maxCols = items.map { $0.presentation == .columns ? $0.columns.count : 1 }.max() ?? 1
             let ghost = items.contains { $0.presentation == .columns } ? Double(MenuItemCanvasCard.ghostSpace) : 0
-            return CanvasPoint(x: 650 + Double(maxCols) * 355 + ghost + 75, y: 40 + Double(index) * 430)
+            return CanvasPoint(x: menuX + Double(maxCols) * 355 + ghost + editorGap - 20, y: 40 + Double(index) * 430)
         }
+    }
+
+    /// Room for the wires that end at a menu bar item, which come from every budget.
+    private static let wireGap: Double = 150
+    /// Room for an editor between a menu bar item and the panels it opens, so it covers neither.
+    private static let editorGap: Double = 396
+    private static let menuX = 344 + Double(BudgetCanvasCard.closedWidth) + wireGap
+
+    /// About how tall a budget's card is before it is measured.
+    private static func cardHeight(of pool: Pool, budgets: [Config.Budget]) -> Double {
+        let steps = budgets.budget(pool.id)?.steps.count ?? 1
+        return steps > 1 ? 56 + Double(steps) * 44 : 100
     }
 
     /// Computes a balanced left-to-right layout across Sources, Pools, Menu Bar Items, and Hover
@@ -118,6 +132,7 @@ public enum StudioGraph {
     public static func arrangedPositions(
         sources: [SourceConfig],
         pools: [Pool],
+        budgets: [Config.Budget] = [],
         items: [MenuBarEntry],
         hoverPanels: [HoverPanelLayout],
         links: [StudioLink],
@@ -134,7 +149,9 @@ public enum StudioGraph {
             }
             switch node {
             case .source: return CGSize(width: 244, height: 104)
-            case .pool: return CGSize(width: 244, height: 96)
+            case let .pool(id):
+                let height = pools.first { $0.id == id }.map { cardHeight(of: $0, budgets: budgets) } ?? 100
+                return CGSize(width: Double(BudgetCanvasCard.closedWidth), height: height)
             case let .item(id):
                 if let entry = items.first(where: { $0.id == id }) {
                     let visibleCols = entry.presentation == .columns ? entry.columns : Array(entry.columns.prefix(1))
@@ -160,7 +177,6 @@ public enum StudioGraph {
         }
 
         let verticalGap: Double = 28
-        let horizontalGap: Double = 96
 
         let layers: [[StudioNode]] = [sourceIDs, poolIDs, itemIDs, hoverIDs].filter { !$0.isEmpty }
         guard !layers.isEmpty else { return ([:], .zero) }
@@ -281,7 +297,7 @@ public enum StudioGraph {
             for id in layer {
                 xPos[id] = cursorX
             }
-            cursorX += maxW + horizontalGap
+            cursorX += maxW + (layer == poolIDs ? wireGap : layer == itemIDs ? editorGap : 100)
         }
 
         // Normalize Y so the topmost node starts cleanly at y = 60.

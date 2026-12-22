@@ -14,29 +14,19 @@ struct StudioAddMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
+            HStack(spacing: 6) {
                 if choosingSource || choosingItem {
-                    Button {
-                        (choosingSource, choosingItem) = (false, false)
-                    } label: {
-                        Label(choosingSource ? "Add a source" : "Add a menu bar item", systemImage: "chevron.left")
-                    }
-                    .buttonStyle(.plain)
-                    .font(.headline)
-                    .help("Back to everything you can add")
-                } else {
-                    Text("Add to the studio").font(.headline)
+                    IconButton("chevron.left", "Back to everything you can add") { (choosingSource, choosingItem) = (false, false) }
                 }
+                Text(choosingSource ? "Add a source" : choosingItem ? "Add a menu bar item" : "Add")
+                    .font(Scale.compact)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Close (Escape)")
+                IconButton("xmark", "Close (Escape)", action: close)
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
+            .padding(.leading, choosingSource || choosingItem ? 2 : 8)
+            .padding([.trailing, .top], 2)
+            .padding(.bottom, 4)
 
             if choosingSource {
                 ForEach(StudioSourceChoice.allCases) { choice in
@@ -65,46 +55,49 @@ struct StudioAddMenu: View {
     }
 }
 
-/// A row of the Add menu or the command palette: an icon, a title and a line under it.
+/// A row of the Add menu or of Find: an icon, a title, and what it is. The Add menu explains each
+/// under its title; Find, which is scanned by name, says it in a word at the end of the line.
 struct StudioMenuRow: View {
     let title: String
     let summary: String
     let symbol: String
     var more = false
+    /// Whether it is one line high.
+    var dense = false
     var highlighted = false
     let action: () -> Void
 
     @State private var hovered = false
 
     var body: some View {
+        let shape = Corner.shape(Corner.control)
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .frame(width: 22)
-                    .foregroundStyle(highlighted ? Color.white : Palette.used)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.callout.weight(.medium))
-                    Text(summary)
-                        .font(.caption)
-                        .foregroundStyle(highlighted ? Color.white.opacity(0.85) : Color.secondary)
-                        .lineLimit(1)
+                Tile(face: .symbol(symbol), size: dense ? 22 : 30)
+                if dense {
+                    Text(title).font(Scale.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 12)
+                    Text(summary).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1).layoutPriority(-1)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(Scale.body.weight(.medium))
+                        Text(summary).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
                 }
-                Spacer(minLength: 4)
                 if more {
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(Scale.small.weight(.semibold)).foregroundStyle(Palette.caption)
                 }
             }
-            .foregroundStyle(highlighted ? Color.white : Color.primary)
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                highlighted ? Color.accentColor : hovered ? Color.primary.opacity(0.06) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.vertical, 5)
+            .background(highlighted ? Color.accentColor.opacity(0.2) : hovered ? Color.primary.opacity(0.06) : Color.clear, in: shape)
+            .overlay { if highlighted { shape.strokeBorder(Color.accentColor.opacity(0.6)) } }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("row:\(title)")
+        .accessibilityAddTraits(highlighted ? .isSelected : [])
         .onHover { hovered = $0 }
     }
 }
@@ -125,7 +118,7 @@ struct StudioCommandPalette: View {
         let found = found
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").font(Scale.compact).foregroundStyle(Palette.caption)
                 KeyboardField(prompt: "Find or do anything", text: typing, font: .preferredFont(forTextStyle: .title3)) { step in
                     highlighted = min(max(highlighted + step, 0), max(0, self.found.count - 1))
                 } ended: { ending in
@@ -135,19 +128,13 @@ struct StudioCommandPalette: View {
                     case .left: break
                     }
                 }
-                Text("esc")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.2)))
             }
             .padding(12)
             Divider()
             if found.isEmpty {
                 Text("Nothing fits \"\(query)\"")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Scale.body)
+                    .foregroundStyle(Palette.caption)
                     .padding(16)
             } else {
                 ScrollViewReader { reader in
@@ -156,12 +143,13 @@ struct StudioCommandPalette: View {
                             ForEach(Array(found.enumerated()), id: \.element.id) { index, command in
                                 if index == 0 || found[index - 1].group != command.group {
                                     Text(command.group.rawValue)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
+                                        .font(Scale.small.weight(.medium))
+                                        .foregroundStyle(Palette.caption)
                                         .padding(.horizontal, 8)
-                                        .padding(.top, index == 0 ? 2 : 8)
+                                        .padding(.top, index == 0 ? 2 : 10)
+                                        .padding(.bottom, 2)
                                 }
-                                StudioMenuRow(title: command.title, summary: command.detail, symbol: command.symbol, highlighted: index == highlighted) {
+                                StudioMenuRow(title: command.title, summary: command.detail, symbol: command.symbol, dense: true, highlighted: index == highlighted) {
                                     close()
                                     command.run()
                                 }
@@ -170,18 +158,12 @@ struct StudioCommandPalette: View {
                         }
                         .padding(6)
                     }
-                    .frame(maxHeight: 340)
+                    .frame(maxHeight: 380)
                     .onChange(of: highlighted) { _, index in
                         if found.indices.contains(index) { reader.scrollTo(found[index].id) }
                     }
                 }
             }
-            Divider()
-            Text("↑↓ to move   ↩ to run   esc to close")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
         }
         .frame(width: 520)
         .findable("find")
@@ -219,74 +201,67 @@ struct StudioLiveMenuBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("Your menu bar, live")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 2) {
-                if items.isEmpty {
-                    Text("Nothing here yet")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                }
-                ForEach(items) { item in
-                    Button {
-                        open(item.id)
-                    } label: {
-                        itemLabel(item)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(
-                                selectedItemID == item.id ? Color.white.opacity(0.22) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Open \(item.name) on the canvas")
-                    .accessibilityIdentifier("live:\(item.id)")
-                }
+            Text("Your menu bar").font(Scale.body).foregroundStyle(Palette.caption).fixedSize()
+            ViewThatFits(in: .horizontal) {
+                strip
+                ScrollView(.horizontal) { strip }.scrollIndicators(.never)
             }
-            .padding(3)
-            .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .environment(\.colorScheme, .dark)
-            if !items.isEmpty {
-                Text("Click an item to edit it")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer()
+            Spacer(minLength: 0)
             StudioProblemLine(troubles: troubles, open: openTrouble)
             StudioAlertLine(alerts: alerts, open: openAlert)
         }
         .padding(.horizontal, 16)
         .frame(height: InfiniteCanvasStudio.liveBarHeight)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .bottom) { Divider() }
+        .background(Ground.raised)
+        .overlay(alignment: .bottom) { Rectangle().fill(Ground.edge).frame(height: 1) }
+    }
+
+    private var strip: some View {
+        HStack(spacing: 2) {
+            if items.isEmpty {
+                Text("Nothing here yet").font(MenuBarItem.font).padding(.horizontal, 8).padding(.vertical, 3)
+            }
+            ForEach(items) { item in
+                Button { open(item.id) } label: { itemLabel(item) }
+                    .buttonStyle(LiveItemStyle(selected: selectedItemID == item.id))
+                    .help("Edit \(item.name)")
+                    .accessibilityIdentifier("live:\(item.id)")
+            }
+        }
+        .fixedSize()
+        .padding(3)
+        .background(Color(white: 0.09), in: Corner.shape(8))
+        .overlay(Corner.shape(8).strokeBorder(Color.white.opacity(0.14)))
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder
     private func itemLabel(_ item: MenuBarEntry) -> some View {
-        let shown = item.menuBar.filter { BlockView.shows($0, content, on: .menuBar) }
-        if shown.isEmpty {
-            Text(item.name).font(.system(size: 13, weight: .medium))
+        if MenuBarStrip.shows(blocks: item.menuBar, content: content) {
+            MenuBarStrip(blocks: item.menuBar, content: content)
         } else {
-            HStack(spacing: 8) {
-                ForEach(shown) { block in
-                    MenuBarItem(block: block, content: content)
-                }
-            }
-            .font(.system(size: 13, weight: .medium))
-            .monospacedDigit()
+            Text(item.name).font(MenuBarItem.font)
         }
     }
 }
 
-extension View {
-    /// The look of a panel floating over the studio canvas.
-    func studioPanel() -> some View {
-        background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-            .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
+private struct LiveItemStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View { Face(selected: selected, configuration: configuration) }
+
+    private struct Face: View {
+        let selected: Bool
+        let configuration: Configuration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(selected ? 0.24 : hovering ? 0.12 : 0), in: Corner.shape(6))
+                .contentShape(Corner.shape(6))
+                .onHover { hovering = $0 }
+        }
     }
 }

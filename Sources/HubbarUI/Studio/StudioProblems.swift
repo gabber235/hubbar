@@ -31,29 +31,9 @@ struct StudioProblemLine: View {
 
     var body: some View {
         if let first = troubles.first {
-            Button {
-                open(first)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.caption)
-                    Text(Self.words(troubles)).lineLimit(1)
-                }
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Palette.out)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Palette.out.opacity(0.12), in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(first.message)
-            .accessibilityIdentifier("live-problem")
+            LiveNotice(symbol: "exclamationmark.triangle.fill", text: "Can't read \(first.name)", more: troubles.count - 1, tone: .out) { open(first) }
+                .help(first.message)
+                .accessibilityIdentifier("live-problem")
         }
-    }
-
-    static func words(_ troubles: [SourceTrouble]) -> String {
-        guard let first = troubles.first else { return "" }
-        let more = troubles.count - 1
-        return more == 0 ? "Can't read \(first.name)" : "Can't read \(first.name), and \(more) more"
     }
 }

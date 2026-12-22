@@ -4,7 +4,7 @@ import SwiftUI
 /// One budget on the studio canvas: its steps in order, each with what the forecast says. Selected,
 /// the same card opens in place into the budget's editor, so the stack is changed where it is seen.
 struct BudgetCanvasCard: View {
-    static let closedWidth: CGFloat = 280
+    nonisolated static let closedWidth: CGFloat = 280
     static let openWidth: CGFloat = 400
 
     let budget: Config.Budget
@@ -39,24 +39,13 @@ struct BudgetCanvasCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if open { editor } else { summary }
         }
         .frame(width: open ? Self.openWidth : Self.closedWidth, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: shape)
-        .overlay(shape.strokeBorder(open ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: open ? 1.5 : 1))
-        .background(shape.stroke(Color.accentColor.opacity(open ? 0.16 : 0), lineWidth: 6))
-        .compositingGroup()
-        .shadow(color: .black.opacity(open ? 0.18 : 0.07), radius: open ? 24 : 8, y: open ? 12 : 4)
-        .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
-        }
-        .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.tight, wire: wire).offset(x: 5, y: portY - 5)
-        }
-        .wireTarget(wire)
-        .contentShape(shape)
+        .cardFace(selected: open)
+        .modifier(ReadableWhenOpen(open: open))
+        .ports(in: Palette.used, out: Palette.used, at: portY, wire)
         .onTapGesture { if !open { onSelect() } }
         .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: open)
         .onChange(of: open, initial: true) { _, isOpen in
@@ -78,96 +67,103 @@ struct BudgetCanvasCard: View {
 
     // MARK: Closed
 
+    /// The one step of a budget that has no order to show.
+    private var onlyPool: Pool? {
+        guard budget.steps.count == 1, budget.steps[0].isAccounts, !budget.accountIDs.isEmpty else { return nil }
+        return pool(ofStep: 0)
+    }
+
+    private func pool(ofStep index: Int) -> Pool? {
+        content.pools.first { $0.id == Pool.stepID(budget: budget.id, index: index) }
+    }
+
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            header
-            ForEach(Array(budget.steps.enumerated()), id: \.offset) { index, step in
-                stepLine(index: index, step: step)
+        VStack(alignment: .leading, spacing: 10) {
+            CardHeader(.letters(letters), budget.name, caption: caption, open: onSelect) {
+                if let activeAlert { AlertBadge(alert: activeAlert) }
+            }
+            if let onlyPool {
+                PoolLine(pool: onlyPool, content: content)
+            } else {
+                ForEach(Array(budget.steps.enumerated()), id: \.offset) { index, step in
+                    stepLine(index: index, step: step)
+                }
             }
         }
         .padding(14)
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            badge
-            Text(budget.name)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            if let activeAlert { AlertBadge(alert: activeAlert) }
-            Spacer(minLength: 6)
-            Text(budget.usedTogether ? "Used together" : "Used in order")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
+    private var letters: String {
+        budget.short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) } ?? Pool.initials(budget.name)
     }
 
-    private var badge: some View {
-        Text(budget.short.flatMap { $0.isEmpty ? nil : String($0.prefix(3)) } ?? Pool.initials(budget.name))
-            .font(.caption.weight(.bold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Palette.used.opacity(0.15), in: Capsule())
-            .foregroundStyle(Palette.used)
+    /// Whose accounts it holds when no step says so, or how its accounts are used.
+    private var caption: Text? {
+        if onlyPool != nil {
+            let names = budget.accountIDs.map(content.accountName).joined(separator: ", ")
+            return names == budget.name ? nil : Text(verbatim: names)
+        }
+        guard budget.accountIDs.count > 1 else { return nil }
+        return Text(budget.usedTogether ? "Used together" : "Used in order")
     }
 
     private func stepLine(index: Int, step: Config.Budget.Step) -> some View {
         let words = words(for: index, step: step)
-        return HStack(spacing: 8) {
-            number(index)
-            Text(words.title)
-                .font(.callout.weight(.medium))
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                number(index)
+                Text(words.title).font(Scale.body).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                value(words)
+            }
+            if step.isAccounts, let pool = pool(ofStep: index) {
+                PoolMeter(pool: pool, content: content).padding(.leading, 26)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func value(_ words: StepWords) -> some View {
+        if let value = words.value {
+            Text(verbatim: value)
+                .font(Scale.body.weight(.semibold))
+                .foregroundStyle(words.tone.text)
                 .lineLimit(1)
-            if let detail = words.detail {
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            if let value = words.value {
-                Text(verbatim: value)
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(words.warn ? Palette.out : .primary)
-            }
+                .fixedSize()
         }
     }
 
     private func number(_ index: Int) -> some View {
         Text("\(index + 1)")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .font(Scale.small.weight(.semibold))
+            .foregroundStyle(Palette.caption)
             .frame(width: 18, height: 18)
-            .background(Color.primary.opacity(0.07), in: Circle())
+            .background(Ground.tint, in: Circle())
     }
 
     // MARK: Open
 
     private var editor: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
+                Tile(face: .letters(letters))
                 TextField("Name", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.headline)
+                    .fieldFace()
+                    .fontWeight(.semibold)
                     .accessibilityIdentifier("budget-name")
                     .focused($focus, equals: .name)
                     .onSubmit { focus = nil }
-                TextField("Short", text: $short)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 64)
+                TextField("Short", text: $short, prompt: Text(Pool.initials(name)))
+                    .fieldFace()
+                    .frame(width: 58)
                     .focused($focus, equals: .short)
                     .onSubmit { focus = nil }
                     .help("One to three letters for the menu bar")
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
-            HStack(spacing: 6) {
-                Text(budget.usedTogether ? "Used together" : "Used in order")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 if let activeAlert { AlertBadge(alert: activeAlert) }
             }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
-            tabs
+            Segments("Part of the budget", selection: Binding(get: { tab }, set: { next in
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.15)) { tab = next }
+            }), [(.stack, "Stack"), (.forecast, "Forecast"), (.alerts, "Alerts"), (.notes, "Notes")])
             switch tab {
             case .stack: stack
             case .forecast: BudgetForecastPane(budget: budget, budgets: budgets, content: content)
@@ -177,39 +173,11 @@ struct BudgetCanvasCard: View {
             Divider()
             footer
         }
-    }
-
-    private var tabs: some View {
-        HStack(spacing: 16) {
-            tabButton("Stack", .stack)
-            tabButton("Forecast", .forecast)
-            tabButton("Alerts", .alerts)
-            tabButton("Notes", .notes)
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .overlay(alignment: .bottom) { Divider() }
-        .padding(.bottom, 10)
-    }
-
-    private func tabButton(_ title: String, _ value: Tab) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.15)) { tab = value }
-        } label: {
-            Text(title)
-                .font(.callout.weight(tab == value ? .semibold : .regular))
-                .foregroundStyle(tab == value ? .primary : .secondary)
-                .padding(.vertical, 6)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(tab == value ? Color.primary : .clear).frame(height: 2)
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .padding(14)
     }
 
     private var stack: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(budget.steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { handOver }
@@ -217,7 +185,6 @@ struct BudgetCanvasCard: View {
                         .findable("step:\(index)")
                 }
             }
-            .padding(.horizontal, 10)
 
             HStack(spacing: 8) {
                 Button {
@@ -225,35 +192,22 @@ struct BudgetCanvasCard: View {
                 } label: {
                     Label("Add to the stack", systemImage: adding ? "chevron.down" : "plus")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                Spacer()
+                .buttonStyle(.studio())
+                Spacer(minLength: 0)
                 if budget.accountIDs.count > 1 {
-                    Picker("Use", selection: Binding(
+                    Segments("Use", selection: Binding(
                         get: { budget.usedTogether },
                         set: { together in edit { together ? $0.usingTogether(budget.id) : $0.usingInOrder(budget.id) } }
-                    )) {
-                        Text("In order").tag(false)
-                        Text("Together").tag(true)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 160)
+                    ), fills: false, [(false, "In order"), (true, "Together")])
                 }
             }
-            .font(.callout.weight(.medium))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
 
             if adding { addList.transition(.opacity) }
 
-            Divider()
             Text(forecast.sentence(for: budget))
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(Scale.body)
+                .foregroundStyle(Palette.caption)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
         }
     }
 
@@ -261,182 +215,138 @@ struct BudgetCanvasCard: View {
     /// on alert now.
     private var alertPane: some View {
         let alert = budget.shownAlert
-        let chances: [Double] = [0.2, 0.5, 0.8]
-        return VStack(alignment: .leading, spacing: 10) {
-            Toggle("Tell me when it may run out before the reset", isOn: Binding(
+        let own = [0.2, 0.5, 0.8].contains(alert.chance) ? [] : [alert.chance]
+        return VStack(alignment: .leading, spacing: 14) {
+            SwitchRow("Tell me before it runs out", id: "alert-switch", isOn: Binding(
                 get: { alert.enabled },
                 set: { on in edit { $0.settingAlert(Config.Budget.Alert(enabled: on, chance: alert.chance), in: budget.id) } }
             ))
-            .toggleStyle(.switch)
-            .accessibilityIdentifier("alert-switch")
-            .font(.callout)
-            Picker("How likely", selection: Binding(
-                get: { alert.chance },
-                set: { chance in edit { $0.settingAlert(Config.Budget.Alert(enabled: alert.enabled, chance: chance), in: budget.id) } }
-            )) {
-                Text("Any real chance (20%)").tag(0.2)
-                Text("Likely (50%)").tag(0.5)
-                Text("Very likely (80%)").tag(0.8)
-                if !chances.contains(alert.chance) {
-                    Text("\(Int((alert.chance * 100).rounded()))%").tag(alert.chance)
+            if alert.enabled {
+                Setting("When running out is at least this likely", note: "One notification, then quiet until the forecast clears.") {
+                    Segments("How likely", selection: Binding(
+                        get: { alert.chance },
+                        set: { chance in edit { $0.settingAlert(Config.Budget.Alert(enabled: alert.enabled, chance: chance), in: budget.id) } }
+                    ), ([0.2, 0.5, 0.8] + own).sorted().map { ($0, "\(Int(($0 * 100).rounded()))%") })
                 }
             }
-            .disabled(!alert.enabled)
-            .font(.callout)
             if let activeAlert {
-                Label(activeAlert.detail, systemImage: "bell.badge.fill")
-                    .font(.callout)
-                    .foregroundStyle(Palette.tight)
-            } else {
-                Text(alert.enabled ? "Not on alert now." : "Off. Nothing tells you when it runs low.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Label(activeAlert.detail, systemImage: "bell.fill")
+                    .font(Scale.body)
+                    .foregroundStyle(Palette.tightText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if alert.enabled {
+                Text("Not on alert now.").font(Scale.body).foregroundStyle(Palette.caption)
             }
-            Text("hubbar tells you once with a notification, and again only after the forecast clears.")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
     }
 
     /// The budget's note, typed in place and saved when typing ends.
     private var notePane: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The hidden copy of the text sizes the editor, which grows with the note rather than
-            // scrolling: the canvas takes every scroll to pan.
-            Text(note + "\n")
-                .font(.callout)
-                .padding(.horizontal, 5)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
-                .hidden()
-                .overlay {
-                    TextEditor(text: $note)
-                        .font(.callout)
-                        .scrollContentBackground(.hidden)
-                        .scrollDisabled(true)
-                        .focused($focus, equals: .note)
-                        .accessibilityIdentifier("budget-note")
+        // The hidden copy of the text sizes the editor, which grows with the note rather than
+        // scrolling: the canvas takes every scroll to pan.
+        Text(note + "\n")
+            .padding(.horizontal, 5)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+            .hidden()
+            .overlay {
+                TextEditor(text: $note)
+                    .scrollContentBackground(.hidden)
+                    .scrollDisabled(true)
+                    .focused($focus, equals: .note)
+                    .accessibilityIdentifier("budget-note")
+            }
+            .overlay(alignment: .topLeading) {
+                if note.isEmpty {
+                    Text("What it is for, who shares it, when it renews")
+                        .foregroundStyle(Palette.caption)
+                        .padding(.horizontal, 5)
+                        .allowsHitTesting(false)
                 }
-                .padding(6)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-            Text("Anything worth keeping with this budget: what it is for, who shares it, when it renews.")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+            }
+            .fieldFace()
     }
 
     private var footer: some View {
-            HStack {
-                Toggle("Local logs", isOn: Binding(
-                    get: { budget.localLogs ?? false },
-                    set: { on in edit { $0.settingLocalLogs(on, in: budget.id) } }
-                ))
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .help("This Mac's Claude Code and Codex logs are this budget's history")
-                Spacer()
-                Button(role: .destructive) {
-                    // Drafts are dropped first, so nothing writes the budget back once it went.
-                    editing = false
-                    focus = nil
-                    edit { $0.deletingBudget(budget.id) }
-                } label: {
-                    Label("Delete budget", systemImage: "trash")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.out)
-                .font(.caption.weight(.medium))
+        HStack {
+            Toggle("Count this Mac's logs", isOn: Binding(
+                get: { budget.localLogs ?? false },
+                set: { on in edit { $0.settingLocalLogs(on, in: budget.id) } }
+            ))
+            .toggleStyle(.checkbox)
+            .font(Scale.body)
+            .help("This Mac's Claude Code and Codex logs are this budget's history")
+            Spacer()
+            Button {
+                // Drafts are dropped first, so nothing writes the budget back once it went.
+                editing = false
+                focus = nil
+                edit { $0.deletingBudget(budget.id) }
+            } label: {
+                Label("Delete budget", systemImage: "trash").foregroundStyle(Palette.out)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .buttonStyle(.studio(.quiet))
+        }
     }
 
     private var handOver: some View {
         HStack(spacing: 8) {
-            Rectangle().fill(Color.primary.opacity(0.15)).frame(width: 1.5, height: 16)
-            Text("when it runs out").font(.caption).foregroundStyle(.tertiary)
+            Capsule().fill(Ground.control).frame(width: 2, height: 14)
+            Text("then").font(Scale.small).foregroundStyle(Palette.caption)
         }
         .padding(.leading, 18)
+        .padding(.vertical, 1)
+        .accessibilityHidden(true)
     }
 
     private func stepEditor(index: Int, step: Config.Budget.Step) -> some View {
         let words = words(for: index, step: step)
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 number(index)
-                Text(words.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(words.title).font(Scale.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                 if let detail = words.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if let value = words.value {
-                    Text(verbatim: value)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(words.warn ? Palette.out : .primary)
-                }
-                if step.isAccounts {
-                    iconButton("chevron.up", help: "Use earlier", enabled: canMove(index, by: -1)) {
-                        edit { $0.movingStep(index, by: -1, in: budget.id) }
+                value(words)
+                HStack(spacing: 0) {
+                    if step.isAccounts, budget.steps.filter(\.isAccounts).count > 1 {
+                        IconButton("chevron.up", "Use earlier", size: 20) {
+                            edit { $0.movingStep(index, by: -1, in: budget.id) }
+                        }
+                        .disabled(!canMove(index, by: -1))
+                        IconButton("chevron.down", "Use later", size: 20) {
+                            edit { $0.movingStep(index, by: 1, in: budget.id) }
+                        }
+                        .disabled(!canMove(index, by: 1))
                     }
-                    iconButton("chevron.down", help: "Use later", enabled: canMove(index, by: 1)) {
-                        edit { $0.movingStep(index, by: 1, in: budget.id) }
+                    IconButton("xmark", "Remove this step", size: 20) {
+                        edit { $0.removingStep(index, from: budget.id) }
                     }
-                }
-                iconButton("xmark", help: "Remove this step", enabled: true) {
-                    edit { $0.removingStep(index, from: budget.id) }
                 }
             }
-            if case let .accounts(ids) = step, ids.count > 1 || budget.usedTogether {
-                HStack(spacing: 6) {
-                    ForEach(ids, id: \.self) { id in
-                        chip(id, step: index)
-                    }
-                }
-                .padding(.leading, 26)
+            if case let .accounts(ids) = step, ids.count > 1 {
+                ForEach(ids, id: \.self) { account($0, step: index) }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.10), style: StrokeStyle(lineWidth: 1, dash: step.isAccounts ? [] : [4, 3])))
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 7)
+        .background(Ground.well, in: Corner.shape(Corner.group))
+        .overlay(Corner.shape(Corner.group).strokeBorder(Ground.edge))
     }
 
-    private func chip(_ account: String, step: Int) -> some View {
+    /// One of the accounts a step uses together.
+    private func account(_ id: String, step: Int) -> some View {
         HStack(spacing: 4) {
-            Text(content.accountName(account)).font(.caption)
-            Button {
-                edit { $0.removingAccount(account, fromStep: step, in: budget.id) }
-            } label: {
-                Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+            Text(content.accountName(id)).font(Scale.body).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            IconButton("xmark", "Take \(content.accountName(id)) out of this step", size: 20) {
+                edit { $0.removingAccount(id, fromStep: step, in: budget.id) }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Take \(content.accountName(account)) out of this step")
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color.primary.opacity(0.06), in: Capsule())
-    }
-
-    private func iconButton(_ symbol: String, help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.3)
-        .help(help)
+        .padding(.leading, 26)
     }
 
     private func canMove(_ index: Int, by offset: Int) -> Bool {
@@ -451,7 +361,7 @@ struct BudgetCanvasCard: View {
             accounts: content.accounts.map(\.id.rawValue),
             creditSources: content.sources.filter { $0.kind == .cloudCredits }.map(\.id)
         )
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 1) {
             addSection("Accounts", additions.accounts.map { id in
                 AddRow(id: id, name: content.accountName(id), detail: budgets.owner(ofAccount: id).map { "moves from \($0.name)" }, symbol: "person")
             }) { id in { $0.addingAccounts([id], to: budget.id) } }
@@ -462,37 +372,31 @@ struct BudgetCanvasCard: View {
                 AddRow(id: id, name: budgets.budget(id)?.name ?? id, symbol: "arrow.turn.down.right")
             }) { id in { $0.addingBudget(id, to: budget.id) } }
             if additions == StackAdditions() {
-                Text("Nothing more can join this budget.").font(.caption).foregroundStyle(.secondary)
+                Note("Nothing more can join this budget.")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 10)
     }
 
     @ViewBuilder
     private func addSection(_ title: String, _ rows: [AddRow], change: @escaping (String) -> ([Config.Budget]) -> [Config.Budget]) -> some View {
         if !rows.isEmpty {
-            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+            Text(title).font(Scale.small.weight(.medium)).foregroundStyle(Palette.caption).padding(.top, 6).padding(.leading, 8)
             ForEach(rows, id: \.id) { row in
                 Button {
                     adding = false
                     edit(change(row.id))
                 } label: {
-                    HStack(spacing: 6) {
-                        Label(row.name, systemImage: row.symbol)
+                    HStack(spacing: 8) {
+                        Image(systemName: row.symbol).frame(width: 18).foregroundStyle(Palette.caption)
+                        Text(row.name).lineLimit(1)
+                        Spacer(minLength: 6)
                         if let detail = row.detail {
-                            Text(detail).font(.caption).foregroundStyle(.secondary)
+                            Text(detail).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.studio(.quiet, fills: true))
                 .accessibilityIdentifier("add:\(row.id)")
-                .font(.callout)
             }
         }
     }
@@ -510,21 +414,21 @@ struct BudgetCanvasCard: View {
         var title: String
         var detail: String?
         var value: String?
-        var warn = false
+        var tone = Reading.Tone.plain
     }
 
     private func words(for index: Int, step: Config.Budget.Step) -> StepWords {
         switch step {
         case .accounts:
-            let pool = content.pools.first { $0.id == Pool.stepID(budget: budget.id, index: index) }
             let title = content.stepTitle(step, budgets: budgets)
-            let answer = pool.map { content.answer($0) }
-            let out = pool.flatMap { content.outlooks[$0.id]?.runsOutAt } != nil
-            return StepWords(title: title, value: answer, warn: out)
+            guard let pool = pool(ofStep: index) else { return StepWords(title: title) }
+            return StepWords(title: title, value: content.answer(pool), tone: content.answerTone(pool))
         case .credits:
             let cost = forecast.cost(ofStep: index, in: budget)
-            return StepWords(title: content.stepTitle(step, budgets: budgets), detail: "pay as you go", value: cost.map { "about \(BudgetForecast.dollars($0))" })
+            return StepWords(title: content.stepTitle(step, budgets: budgets), detail: open ? "pay as you go" : nil, value: cost.map { "about \(BudgetForecast.dollars($0))" })
         case .budget:
+            // The open card says "then" between its steps.
+            if case let .budget(next) = step, open { return StepWords(title: budgets.budget(next)?.name ?? next) }
             return StepWords(title: content.stepTitle(step, budgets: budgets))
         }
     }
@@ -607,5 +511,15 @@ extension MenuContent {
             now: now,
             calendar: calendar
         )
+    }
+}
+
+/// Keeps the open card readable, and only then follows the zoom the canvas rests at.
+private struct ReadableWhenOpen: ViewModifier {
+    let open: Bool
+    @Environment(StudioDrags.self) private var drags: StudioDrags?
+
+    func body(content: Content) -> some View {
+        content.readable(at: open ? drags?.camera.restingZoom ?? 1 : 1)
     }
 }

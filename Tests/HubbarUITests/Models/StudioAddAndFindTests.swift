@@ -173,9 +173,9 @@ struct StudioAddAndFindTests {
         let card = try #require(studio.scene.frame(of: .source(content.sources[0].id)))
         tap(CGPoint(x: card.midX, y: card.midY))
         let close = studio.camera.viewport
-        #expect(close == CanvasViewport.fit(bounds: card, in: studio.camera.size, closest: 1))
+        #expect(close == CanvasViewport.fit(bounds: card, in: studio.camera.room, closest: 1))
         tap(CGPoint(x: card.midX, y: card.midY))
-        #expect(studio.camera.viewport == CanvasViewport.fit(bounds: studio.scene.bounds, in: studio.camera.size))
+        #expect(studio.camera.viewport == CanvasViewport.fit(bounds: studio.scene.bounds, in: studio.camera.room))
         // On nothing at all it shows everything too.
         studio.camera.zoom(to: 2)
         tap(CGPoint(x: -5000, y: -5000))
@@ -189,7 +189,7 @@ struct StudioAddAndFindTests {
         var layout = content.layout
         _ = layout.addMenuBarItem(name: "Empty bar")
         let preview = content.with(layout)
-        for (add, find, words) in [(true, false, ["Menu bar item", "Hover panel", "Note"]), (false, true, ["Go to", "Claude, Budget"])] {
+        for (add, find, words) in [(true, false, ["Menu bar item", "Hover panel", "Note"]), (false, true, ["Go to", "Claude, Account", "Add an area"])] {
             try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: preview, selection: .menuItem(layout.items[0].id), addMenuPlace: add ? .toolbar : nil, commandsOpen: find), 1100, 760, says: words)
         }
         try await draw(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, choosingSource: true), 1100, 760, says: ["CLIProxy", "OpenRouter"])

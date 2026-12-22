@@ -21,13 +21,13 @@ enum StudioAddKind: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .source: "Where usage comes from: a hub, a CLI, a machine or credits"
-        case .budget: "Accounts and credits used together or in order"
-        case .menuBarItem: "Something to click in the menu bar, with its menu"
-        case .hoverPanel: "Details that open when you hover a row"
-        case .block: "A reading to show in a menu bar, menu or hover panel"
-        case .area: "A named space that keeps boxes together"
-        case .note: "A sticky note to explain something"
+        case .source: "Where numbers come from"
+        case .budget: "Accounts and credits, used in order"
+        case .menuBarItem: "A number in your menu bar, with its menu"
+        case .hoverPanel: "Details that open over a row"
+        case .block: "One thing to show in a menu"
+        case .area: "Keeps boxes together"
+        case .note: "A few words for yourself"
         }
     }
 
@@ -63,10 +63,10 @@ enum StudioItemChoice: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .budgets: "What is left of the budget in use, and every budget"
-        case .machines: "CPU and memory of every machine, with details"
-        case .credits: "Every credit balance, with what they cost"
-        case .empty: "Nothing yet, to fill with blocks yourself"
+        case .budgets: "What is left, and every budget"
+        case .machines: "CPU and memory of every machine"
+        case .credits: "Every balance and what it costs"
+        case .empty: "Fill it yourself"
         }
     }
 
@@ -99,28 +99,21 @@ enum StudioSourceChoice: CaseIterable, Identifiable, Sendable {
         switch self {
         case .cliProxy: "CLIProxy hub"
         case .antigravity: "Antigravity CLI"
-        case .machine: "Machine agent"
-        case .cloudCredits: "Cloud credits"
+        case .machine: "Machine"
+        case .cloudCredits: "Credits"
         }
     }
 
     var summary: String {
         switch self {
         case .cliProxy: "Accounts and quotas from a CLIProxy server"
-        case .antigravity: "The local agy CLI's own bookkeeping"
-        case .machine: "CPU, memory and disk from hubbar-node"
-        case .cloudCredits: "A credit balance, such as OpenRouter's"
+        case .antigravity: "Usage on this Mac"
+        case .machine: "CPU, memory and disk"
+        case .cloudCredits: "A balance, such as OpenRouter's"
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .cliProxy: "server.rack"
-        case .antigravity: "terminal"
-        case .machine: "desktopcomputer"
-        case .cloudCredits: "creditcard"
-        }
-    }
+    var symbol: String { kind.symbol }
 }
 
 /// One thing the command palette offers: a box to go to, or an action to run.

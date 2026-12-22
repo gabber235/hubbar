@@ -39,8 +39,8 @@ struct StudioDrawingTests {
     }
 
     @Test(arguments: [
-        (StudioSelection.source("hub"), "Save Source"), (.source("mac-studio"), "Save Source"), (.source("openrouter"), "Save Source"),
-        (.menuItem("main"), "Default Hover Panel"), (.hoverPanel("pool-default"), "Hover Panel"),
+        (StudioSelection.source("hub"), "Management key"), (.source("mac-studio"), "Tell me above"), (.source("openrouter"), "Add money you paid in"),
+        (.menuItem("main"), "Pointing at a row opens"), (.hoverPanel("pool-default"), "Opens over"),
     ]) func selectingABoxOpensItsSettings(_ selection: StudioSelection, says words: String) async throws {
         let screen = try await draw(
             InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: selection), 1100, 760, says: [words]
@@ -58,6 +58,45 @@ struct StudioDrawingTests {
         }
     }
 
+    /// Zoomed out, an editor still shows at nearly its own size.
+    @Test func anEditorStaysReadableOnACanvasZoomedOut() async throws {
+        let screen = try await draw(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .source("hub")), 1100, 760, says: []
+        )
+        let editor = try await screen.element("editor")
+        #expect(editor.frame.width >= 300, "\(editor.frame)")
+    }
+
+    /// A menu bar item about every budget is longer than its choice's tile, and must end in it.
+    @Test func aLongMenuBarPreviewStaysInItsTile() throws {
+        let block = Block(each: .budget)
+        let tile = CGSize(width: 120, height: 40)
+        let screen = Screen(
+            TilePreview(block: block, surface: .menuBar, content: Sample.live)
+                .frame(width: tile.width, height: tile.height).padding(.trailing, 280),
+            size: CGSize(width: 400, height: tile.height)
+        )
+        let picture = try #require(NSBitmapImageRep(data: screen.picture()))
+        let edge = Int(tile.width / 400 * CGFloat(picture.pixelsWide)) + 1
+        func ink(_ columns: Range<Int>) -> Set<NSColor> {
+            Set(columns.flatMap { x in (0 ..< picture.pixelsHigh).compactMap { picture.colorAt(x: x, y: $0) } })
+        }
+        #expect(ink(0 ..< edge).count > 1, "the preview draws")
+        #expect(ink(edge ..< picture.pixelsWide).count == 1, "nothing is drawn past the tile")
+    }
+
+    /// Saved resets show nothing in a menu while there are none, so the studio says why.
+    @Test func savedResetsSayWhenThereAreNone() async throws {
+        var layout = layout
+        let block = Block(id: "resets", .savedResets, about: .pool("claude"))
+        layout.hoverPanels[0].blocks = [block]
+        let screen = try await draw(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .block("resets")), 1100, 760, says: ["None saved now"]
+        )
+        let editor = try await screen.element("editor")
+        #expect(editor.all.contains { $0.words == "None saved now" })
+    }
+
     @Test func aWireThatCantBeUnlinkedSaysWhy() async throws {
         let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: "claude")
         let links = StudioLinks.links(in: StudioDocument(budgets: budgets, layout: layout), world: world)
@@ -73,7 +112,7 @@ struct StudioDrawingTests {
         content.accounts.append(lone)
         content.pools.append(Pool(id: "c", name: "codex", accounts: [lone.id]))
         let actions = StudioActions(renamePool: { _, _, _ in }, replaceBudgets: { _ in nil }, reorderPools: { _ in })
-        try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, actions: actions, selection: .pool("c")), 1100, 760, says: ["codex", "Create Budget"])
+        try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, actions: actions, selection: .pool("c")), 1100, 760, says: ["codex", "Create budget"])
     }
 
     /// The library opens from the toolbar and from a plus line of the column being edited.
@@ -139,7 +178,7 @@ struct StudioDrawingTests {
                     wire: wire,
                     columnMenu: menu
                 )
-                try await draw(card.coordinateSpace(name: "root"), 2000, 800, says: ["Main", "Claude", "Drag or click blocks to add to menu bar"] + (presentation == .columns ? ["Remove column", "72%", "$42.50"] : []))
+                try await draw(card.coordinateSpace(name: "root"), 2000, 800, says: ["Main", "Claude", "Add to the menu bar"] + (presentation == .columns ? ["Remove column", "72%", "$42.50"] : []))
             }
         }
     }

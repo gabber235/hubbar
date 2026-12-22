@@ -73,9 +73,12 @@ final class Player {
     /// A point of the window counted from its top left, for spots on the bare canvas.
     func bare(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: screen.size.height - y) }
 
-    /// The canvas point under a spot of the window, with the camera the studio opens with.
-    func world(_ point: CGPoint) -> CanvasPoint {
-        CanvasViewport().worldPoint(for: CGPoint(x: point.x, y: screen.size.height - point.y - InfiniteCanvasStudio.liveBarHeight))
+    /// The canvas point under a spot of the window, told from where a box on the canvas shows now.
+    func world(_ point: CGPoint) async throws -> CanvasPoint {
+        let id = "source:hub", zoom = CanvasViewport.defaultZoom
+        let spot = stage.layout.canvas.positions[id] ?? CanvasPoint(x: 0, y: 0)
+        let shown = try await screen.element(.id(id)).frame
+        return CanvasPoint(x: spot.x + (point.x - shown.minX) / zoom, y: spot.y + (shown.maxY - point.y) / zoom)
     }
 
     // MARK: Pointer

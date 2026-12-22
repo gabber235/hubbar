@@ -7,7 +7,7 @@ extension InfiniteCanvasStudio {
         ZStack(alignment: .topLeading) {
             areas(scene)
             StudioWires(links: wires, scene: scene, selection: selection, drags: drags)
-            StudioWireClicks(links: wires, scene: scene) { select(.link($0.id)) }
+            StudioWireClicks(links: wires, scene: scene, drags: drags) { select(.link($0.id)) }
             boxes(scene)
             notes(scene)
             openEditor(scene, wires: wires)
@@ -29,6 +29,7 @@ extension InfiniteCanvasStudio {
                     health: content.sourceHealth[source.id] ?? .idle,
                     accountCount: content.accounts.filter { $0.sourceID == source.id }.count,
                     machine: content.machines.first { $0.id == source.id },
+                    credit: content.credits.first { $0.sourceID == source.id },
                     stale: content.staleWords(for: source.id),
                     selected: selection == .source(source.id),
                     portY: StudioScene.portY(node),
@@ -75,7 +76,8 @@ extension InfiniteCanvasStudio {
                     dragCallbacks: blockDragCallbacks,
                     rootSpace: StudioSpace.world,
                     portY: StudioScene.portY(node),
-                    wire: wirePort(for: node)
+                    wire: wirePort(for: node),
+                    openLibrary: openLibrary
                 )
             }
         }
@@ -152,36 +154,21 @@ extension InfiniteCanvasStudio {
     /// edits stays in view next to it.
     @ViewBuilder
     private func openEditor(_ scene: StudioScene, wires: [StudioLink]) -> some View {
-        let width: CGFloat = 340
-        if let spot = scene.editorSpot(for: selection, wires: wires, width: width) {
-            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-            StudioInspector(
-                layout: $layout,
-                selection: $selection,
-                activeTarget: $activeTarget,
-                content: content.with(layout),
-                budgets: document.budgets,
-                editBudgets: editBudgets,
-                actions: actions,
-                links: wires,
-                unlink: unlink,
-                removeSource: removeSource
-            )
-            .frame(width: width)
-            .frame(maxHeight: 560)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(Color(nsColor: .windowBackgroundColor), in: shape)
-            .overlay(shape.strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1.5))
-            .clipShape(shape)
-            .findable("editor")
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                measures.editor = size
-                reveal(size, at: spot)
+        if scene.editorSpot(for: selection, wires: wires, width: 1) != nil {
+            EditorFrame(scene: scene, wires: wires, selection: selection, camera: camera, measures: measures) {
+                StudioInspector(
+                    layout: $layout,
+                    selection: $selection,
+                    activeTarget: $activeTarget,
+                    content: content.with(layout),
+                    budgets: document.budgets,
+                    editBudgets: editBudgets,
+                    actions: actions,
+                    links: wires,
+                    unlink: unlink,
+                    removeSource: removeSource
+                )
             }
-            .onChange(of: selection) { reveal(measures.editor, at: spot) }
-            .placed(in: scene) { $0.editorSpot(for: selection, wires: wires, width: width) ?? spot }
             // Gone at once: closed by a drag, it would fade along with the drag's spring, and take the
             // clicks of what it covers long after it can be seen.
             .transition(.identity)
@@ -190,9 +177,63 @@ extension InfiniteCanvasStudio {
         }
     }
 
-    /// Slides the camera so the open editor is in view, clear of the toolbar.
-    private func reveal(_ size: CGSize, at spot: CGPoint) {
-        camera.reveal(CGRect(origin: spot, size: size), margin: 24, bottom: 90)
+    func revealEditor() {
+        EditorFrame(scene: scene, wires: links(in: layout), selection: selection, camera: camera, measures: measures) { EmptyView() }.reveal(measures.editor)
+    }
+}
+
+/// Holds the open editor in its place, at a size that can be read. A view of its own, because it
+/// follows the zoom the canvas rests at, and the boxes must not be drawn again for that.
+private struct EditorFrame<Content: View>: View {
+    let scene: StudioScene
+    let wires: [StudioLink]
+    let selection: StudioSelection?
+    let camera: StudioCamera
+    let measures: StudioMeasures
+    @ViewBuilder let content: Content
+
+    private static var margin: CGFloat { 20 }
+
+    var body: some View {
+        let shape = Corner.shape(Corner.card)
+        content
+            .frame(width: width)
+            .frame(maxHeight: height)
+            .fixedSize(horizontal: false, vertical: true)
+            .clipShape(shape)
+            .findable("editor")
+            .studioPanel()
+            .readable(at: camera.restingZoom)
+            // A click beside a control stays in the editor, rather than reaching the canvas.
+            .contentShape(shape)
+            .onTapGesture {}
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                measures.editor = size
+                reveal(size)
+            }
+            .onChange(of: selection) { reveal(measures.editor) }
+            .placed(in: scene) { spot(in: $0) ?? .zero }
+    }
+
+    /// Slides the camera so the editor is in view, clear of the toolbar.
+    func reveal(_ size: CGSize) {
+        guard let spot = spot(in: scene) else { return }
+        camera.reveal(CGRect(origin: spot, size: size), margin: Self.margin)
+    }
+
+    private func spot(in scene: StudioScene) -> CGPoint? {
+        scene.editorSpot(for: selection, wires: wires, width: width * readableScale(at: camera.restingZoom))
+    }
+
+    /// What a wire says is one line, so its editor is small and the wire stays in view.
+    private var width: CGFloat {
+        if case .link = selection { 250 } else { 340 }
+    }
+
+    /// As tall as the canvas shows, so an editor is only cut where the window is.
+    private var height: CGFloat {
+        let shown = (camera.room.height - 2 * Self.margin) / camera.restingZoom / readableScale(at: camera.restingZoom)
+        return min(900, max(360, shown))
     }
 }
 
