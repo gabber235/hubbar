@@ -297,9 +297,11 @@ final class Player {
     func finish() async throws {
         let unhandled = window.unhandledKeys
         if unhandled.isEmpty { pass("every key pressed was handled") } else { fail("nothing handled \(unhandled.joined(separator: ", "))") }
+        defer {
+            PlayKeys.window = nil
+            window.orderOut(nil)
+        }
         try await film?.stop()
-        PlayKeys.window = nil
-        window.orderOut(nil)
     }
 }
 

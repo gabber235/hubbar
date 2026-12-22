@@ -30,7 +30,8 @@ func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
         } catch {
             player.fail("\(error)")
         }
-        try await player.finish()
+        // A film that fails fails its play; the plays after it still run.
+        do { try await player.finish() } catch { player.fail("\(error)") }
         let seconds = String(format: "%.1f", (ContinuousClock.now - began) / .seconds(1))
         print("\(player.failures.isEmpty ? "passed" : "FAILED") \(play.name)  \(seconds) s")
         failed += player.failures.map { "\(play.name): \($0)" }
