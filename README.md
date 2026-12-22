@@ -39,4 +39,29 @@ devenv shell -- build-agent
 HUBBAR_NODE_TOKEN="your-secret" ./agent/target/release/hubbar-node --bind 0.0.0.0:9410
 ```
 
-The pictures in this README come from `HubbarLook`, which draws the app offscreen from fixed sample data; CI renders them on every change.
+## Tests
+
+| What it proves | Where it goes | Run it |
+| --- | --- | --- |
+| Logic without a view: parsing, forecasts, config, layout | `Tests/HubbarCoreTests` | `test` |
+| What the views are fed: settings, wires, drags as math | `Tests/HubbarUITests/Models` | `test` |
+| What a view says and how big it is | `Tests/HubbarUITests/Rendering` | `test` |
+| What pressing something does | `Tests/HubbarUITests/Interaction` | `test` |
+| What only real events prove: drags, scrolls, keys, right clicks | `Sources/HubbarLook/Plays` | `play` |
+| How it looks, for a person to judge | `Sources/HubbarLook/Stills` | `still` |
+
+```sh
+devenv shell -- test                              # every test, in seconds once built
+devenv shell -- test --filter StudioPressTests    # one suite, or one test
+devenv shell -- play                              # every play; `play menu find` for some
+devenv shell -- still studio-canvas               # one still, light and dark, into build/look
+devenv shell -- film menu                         # one play, filmed into build/look
+swift run HubbarLook list                         # the names of all stills and plays
+```
+
+- **Shared data**: `Sample` is the one sample everything draws. `Sample.small` is a second, smaller setup with a failing machine and low credits. `StudioStage` holds a studio's editable state; check that, not pixels.
+- **Finding things**: `Screen` finds elements by identifier, words or tooltip, waits for them with a time limit, and presses them. It needs no window on screen. Name something with `.findable("name")` in the app when its words are not enough.
+- **Adding a still** is one line in `Stills/MenuStills.swift` or `Stills/StudioStills.swift`.
+- **Plays never disturb**: their window stays behind every other one, never takes focus, ignores your pointer and makes no sound. A key nothing handles fails the play. Plays run without filming unless you ask with `film`; CI films them.
+
+`fearlezz run` proves a change with all of this (`fearlezz.toml`). The pictures in this README come from `HubbarLook`; CI draws them on every change.
