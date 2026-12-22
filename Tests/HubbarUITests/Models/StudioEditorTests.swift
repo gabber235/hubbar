@@ -127,6 +127,30 @@ struct StudioEditorTests {
         #expect(!editor.history.canRedo)
     }
 
+    /// Budgets are saved before sources. When the sources are refused the budgets go back, and when
+    /// that fails too it is said, since the budgets are then not what they were.
+    @Test(arguments: [nil, "The disk is full."]) func aRefusedSourcePutsTheBudgetsBackOrSaysItCouldNot(stuck: String?) throws {
+        let target = Target(start), editor = StudioEditor()
+        var saves = 0
+        var write = target.write
+        let save = write.budgets
+        write.budgets = { budgets in
+            saves += 1
+            if saves == 2, let stuck { return stuck }
+            return save(budgets)
+        }
+        write.sources = { _, _ in .failure(StudioRefusal("The Keychain is locked.")) }
+        var next = withPool
+        next.sources = [SourceConfig(id: "hub", kind: .cliProxy)]
+
+        #expect(editor.apply(.success(next), over: start, write: write) == nil)
+        #expect(saves == 2 && target.document.sources.isEmpty)
+        let notice = try #require(editor.notice)
+        #expect(notice.hasPrefix("The Keychain is locked."))
+        #expect(notice.contains("could not be put back: The disk is full.") == (stuck != nil))
+        #expect(target.document.budgets == (stuck == nil ? start : withPool).budgets)
+    }
+
     /// Two sources with one id, one after the other: each undo and redo brings back the key of the
     /// one it brings back, also after a refusal.
     @Test func everyStepBringsBackItsOwnKeys() {

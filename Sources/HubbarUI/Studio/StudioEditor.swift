@@ -169,8 +169,8 @@ final class StudioEditor {
             switch write.sources(next.sources, restoring ?? RemovedSecrets()) {
             case let .success(secrets): went = secrets
             case let .failure(refusal):
-                if next.budgets != current.budgets { _ = write.budgets(current.budgets) }
-                notice = refusal.message
+                let stuck = next.budgets == current.budgets ? nil : write.budgets(current.budgets)
+                notice = refusal.message + (stuck.map { " The budgets changed all the same, and could not be put back: \($0)" } ?? "")
                 return nil
             }
         }
