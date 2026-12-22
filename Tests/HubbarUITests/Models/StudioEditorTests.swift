@@ -200,6 +200,15 @@ struct StudioEditorTests {
         #expect(StudioUndoKey(try key("k", .command)) == .find)
         #expect(StudioUndoKey(try key("n", .command)) == .add)
         #expect(StudioUndoKey(try key("k", [])) == nil)
+        for (typed, flags, meant) in [
+            ("+", [.command, .shift], .zoomIn), ("=", .command, .zoomIn), ("-", .command, .zoomOut),
+            ("0", .command, .fullSize), ("1", .command, .everything), ("2", .command, .selection),
+        ] as [(String, NSEvent.ModifierFlags, StudioUndoKey)] {
+            #expect(StudioUndoKey(try key(typed, flags)) == meant)
+            #expect(StudioUndoKey(try key(typed, [])) == nil)
+        }
+        #expect(StudioUndoKey(try key("\u{7f}", [], code: 51)) == .delete)
+        #expect(StudioUndoKey(try key("\u{7f}", .command, code: 51)) == nil)
         #expect(StudioUndoKey(try key("n", [.command, .shift])) == nil)
     }
 }

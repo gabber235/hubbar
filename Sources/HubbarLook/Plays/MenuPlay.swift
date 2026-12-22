@@ -32,9 +32,6 @@ let menu = Play(name: "menu", stage: menuAlone) { play in
         columns().count == 3 && columns().last?.blocks.map(\.id) == [moved.id] && columns().first?.blocks.contains { $0.id == moved.id } == false
     }
 
-    // The studio loses any click in the first half second or so after a block is dropped, longer
-    // without animation. Take this pause out once it no longer does.
-    try await Task.sleep(for: .seconds(1))
     try await play.click(.help("Move or remove this column"), in: "column:2")
     try await play.click(.words("Remove column"))
     try await play.check("the column menu removes the column with its block") {

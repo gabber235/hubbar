@@ -4,6 +4,7 @@
 //   HubbarLook play [name ...]             plays the studio plays without filming them (Plays/)
 //   HubbarLook studio <folder> [name ...]  plays them and films them into the folder
 //   HubbarLook motion <folder>             films the menu and the pop-up while their data changes
+//   HubbarLook camera-work [folder]        times a pan and a zoom of a large canvas
 //   HubbarLook list                        names every still and play
 
 import AppKit
@@ -27,6 +28,8 @@ func run() async throws {
     case "studio":
         guard let path = rest.first else { throw UsageError() }
         try await runPlays(Array(rest.dropFirst()), filmingInto: folder(path))
+    case "camera-work":
+        try await measureCameraWork(to: rest.first.map(folder))
     case "motion":
         guard let path = rest.first else { throw UsageError() }
         try await filmMotion(to: folder(path))
@@ -38,7 +41,7 @@ func run() async throws {
 }
 
 struct UsageError: Error, CustomStringConvertible {
-    let description = "say what to do: a folder for stills, play, studio <folder>, motion <folder> or list"
+    let description = "say what to do: a folder for stills, play, studio <folder>, motion <folder>, camera-work or list"
 }
 
 struct UnknownName: Error, CustomStringConvertible {

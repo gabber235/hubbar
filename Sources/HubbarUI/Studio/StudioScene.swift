@@ -1,0 +1,164 @@
+import HubbarCore
+import Observation
+import SwiftUI
+
+/// What the views on the canvas measured, in world units.
+@MainActor @Observable
+final class StudioMeasures {
+    /// Each box's size. Wires and editors sit by these, so a change draws them again.
+    var sizes: [StudioNode: CGSize] = [:]
+    /// Where blocks, the surfaces they sit in and each menu's ghost column are. Only a drop reads
+    /// them, so they draw nothing again.
+    @ObservationIgnored var blocks: [String: CGRect] = [:]
+    @ObservationIgnored var targets: [SurfaceTarget: CGRect] = [:]
+    @ObservationIgnored var ghosts: [String: CGRect] = [:]
+    @ObservationIgnored var editor = CGSize.zero
+    /// The remove zone, in points from the canvas view's top left.
+    @ObservationIgnored var removeZone = CGRect.zero
+}
+
+/// Where everything on the canvas is, worked out from one layout and the measured sizes.
+struct StudioScene {
+    private(set) var layout: HubbarCore.Layout
+    let content: MenuContent
+    let budgets: [Config.Budget]
+    /// The pools that get a card: each budget's first step, and each lone account's pool.
+    let pools: [Pool]
+    let sizes: [StudioNode: CGSize]
+
+    init(layout: HubbarCore.Layout, content: MenuContent, budgets: [Config.Budget], sizes: [StudioNode: CGSize] = [:]) {
+        self.layout = layout
+        self.content = content.with(layout)
+        self.budgets = budgets
+        self.sizes = sizes
+        pools = StudioCanvas.cardPools(content.pools, budgets: budgets)
+    }
+
+    /// The scene with the canvas a drag shows, if there is one.
+    func moving(_ canvas: CanvasLayout?) -> StudioScene {
+        guard let canvas else { return self }
+        var moved = self
+        moved.layout.canvas = canvas
+        return moved
+    }
+
+    /// Every node on the canvas, in drawing order.
+    var nodes: [StudioNode] {
+        content.sources.map { .source($0.id) } + pools.map { .pool($0.id) }
+            + layout.items.map { .item($0.id) } + layout.hoverPanels.map { .hover($0.id) }
+    }
+
+    func position(_ node: StudioNode) -> CanvasPoint {
+        layout.canvas[node] ?? StudioGraph.defaultPosition(
+            for: node, sources: content.sources, pools: pools, items: layout.items, hoverPanels: layout.hoverPanels
+        )
+    }
+
+    func origin(_ node: StudioNode) -> CGPoint {
+        let spot = position(node)
+        return CGPoint(x: spot.x, y: spot.y)
+    }
+
+    func frame(_ node: StudioNode) -> CGRect {
+        CGRect(origin: origin(node), size: sizes[node] ?? CGSize(width: estimatedWidth(node), height: 140))
+    }
+
+    private func estimatedWidth(_ node: StudioNode) -> CGFloat {
+        switch node {
+        case .source, .pool:
+            return 244
+        case let .item(id):
+            guard let entry = layout.items.first(where: { $0.id == id }) else { return 348 }
+            let columns = entry.presentation == .columns ? max(1, entry.columns.count) : 1
+            let widths = entry.columns.prefix(columns).reduce(0.0) { $0 + max(240, $1.width) }
+            let ghost = entry.presentation == .columns ? MenuItemCanvasCard.ghostSpace : 0
+            return CGFloat(widths) + CGFloat(columns - 1) * 12 + ghost + 28
+        case let .hover(id):
+            return CGFloat(max(240, layout.hoverPanels.first { $0.id == id }?.width ?? 300)) + 28
+        }
+    }
+
+    /// Fixed distance from the top of each card to the center of its input and output dots, shared
+    /// by the cards' `CanvasPort`s and the ends of the wires.
+    static func portY(_ node: StudioNode) -> CGFloat {
+        if case .item = node { 58 } else { 44 }
+    }
+
+    func outputPort(_ node: StudioNode) -> CGPoint {
+        let frame = frame(node)
+        return CGPoint(x: frame.maxX, y: frame.minY + Self.portY(node))
+    }
+
+    func inputPort(_ node: StudioNode) -> CGPoint {
+        let origin = origin(node)
+        return CGPoint(x: origin.x, y: origin.y + Self.portY(node))
+    }
+
+    /// Where a selectable box sits. A block or wire is no box of its own.
+    func frame(of target: StudioSelection) -> CGRect? {
+        switch target {
+        case let .area(id): layout.canvas.areas.first { $0.id == id }.map(Self.frame)
+        case let .note(id): layout.canvas.notes.first { $0.id == id }.map(Self.frame)
+        default: target.node.flatMap { nodes.contains($0) ? frame($0) : nil }
+        }
+    }
+
+    /// The frame of the topmost box, note or area at a world point.
+    func box(at point: CGPoint) -> CGRect? {
+        layout.canvas.notes.map(Self.frame).last { $0.contains(point) }
+            ?? nodes.map(frame).last { $0.contains(point) }
+            ?? layout.canvas.areas.map(Self.frame).last { $0.contains(point) }
+    }
+
+    /// The rectangle around everything on the canvas, or zero when it is empty.
+    var bounds: CGRect {
+        let frames = nodes.map(frame) + layout.canvas.areas.map(Self.frame) + layout.canvas.notes.map(Self.frame)
+        return frames.dropFirst().reduce(frames.first ?? .zero) { $0.union($1) }
+    }
+
+    /// The top left of the open editor, or nil when the selection opens none: just right of the box
+    /// it edits (or that holds the block it edits), or under the middle of a wire.
+    func editorSpot(for selection: StudioSelection?, wires: [StudioLink], width: CGFloat) -> CGPoint? {
+        func beside(_ node: StudioNode) -> CGPoint {
+            let frame = frame(node)
+            return CGPoint(x: frame.maxX + 18, y: frame.minY)
+        }
+        switch selection {
+        case let .pool(id): return budgets.budget(id) == nil ? beside(.pool(id)) : nil
+        case let .block(id):
+            switch layout.locateAnywhere(id)?.target {
+            case let .menuBar(itemID)?, let .column(itemID, _)?: return beside(.item(itemID))
+            case let .hover(panelID)?: return beside(.hover(panelID))
+            case nil: return nil
+            }
+        case let .link(id):
+            return wires.first { $0.id == id }.map { link in
+                let start = outputPort(link.from), end = inputPort(link.to)
+                return CGPoint(x: (start.x + end.x) / 2 - width / 2, y: (start.y + end.y) / 2 + 18)
+            }
+        case .area, .note, nil: return nil
+        case .source, .menuItem, .hoverPanel: return selection?.node.map(beside)
+        }
+    }
+
+    /// Drawn spots of the nodes a drag moves that were never placed.
+    func unsavedSpots(movedBy kind: CanvasOrganizerDrag.Kind) -> [String: CanvasPoint] {
+        switch kind {
+        case let .moveNode(node):
+            return layout.canvas[node] == nil ? [node.id: position(node)] : [:]
+        case let .moveArea(id):
+            let drawn = Dictionary(nodes.map { ($0.id, position($0)) }) { first, _ in first }
+            return layout.canvas.unsavedSpots(carriedBy: id, drawn: drawn)
+        case .resizeArea, .moveNote:
+            return [:]
+        }
+    }
+
+    private static func frame(_ area: CanvasArea) -> CGRect {
+        CGRect(x: area.x, y: area.y, width: area.width, height: area.height)
+    }
+
+    private static func frame(_ note: CanvasNote) -> CGRect {
+        CGRect(x: note.x, y: note.y, width: note.width, height: CanvasNoteView.estimatedHeight)
+    }
+}

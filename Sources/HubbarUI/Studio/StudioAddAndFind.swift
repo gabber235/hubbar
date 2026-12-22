@@ -117,31 +117,24 @@ struct StudioCommandPalette: View {
 
     @State var query = ""
     @State private var highlighted = 0
-    @FocusState private var focused: Bool
+
+    /// Worked out when asked, so Return runs what fits the words typed by then, drawn or not.
+    private var found: [StudioCommand] { Array(StudioCommand.matching(query, in: commands).prefix(40)) }
 
     var body: some View {
-        let found = Array(StudioCommand.matching(query, in: commands).prefix(40))
+        let found = found
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find or do anything", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($focused)
-                    .accessibilityIdentifier("find-field")
-                    .onSubmit { run(found) }
-                    .onKeyPress(.downArrow) {
-                        highlighted = min(highlighted + 1, max(0, found.count - 1))
-                        return .handled
+                KeyboardField(prompt: "Find or do anything", text: typing, font: .preferredFont(forTextStyle: .title3)) { step in
+                    highlighted = min(max(highlighted + step, 0), max(0, self.found.count - 1))
+                } ended: { ending in
+                    switch ending {
+                    case .submitted: run()
+                    case .cancelled: close()
+                    case .left: break
                     }
-                    .onKeyPress(.upArrow) {
-                        highlighted = max(highlighted - 1, 0)
-                        return .handled
-                    }
-                    .onKeyPress(.escape) {
-                        close()
-                        return .handled
-                    }
+                }
                 Text("esc")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -194,11 +187,17 @@ struct StudioCommandPalette: View {
         .findable("find")
         .fixedSize(horizontal: false, vertical: true)
         .studioPanel()
-        .onAppear { focused = true }
-        .onChange(of: query) { highlighted = 0 }
     }
 
-    private func run(_ found: [StudioCommand]) {
+    private var typing: Binding<String> {
+        Binding { query } set: {
+            query = $0
+            highlighted = 0
+        }
+    }
+
+    private func run() {
+        let found = found
         guard found.indices.contains(highlighted) else { return }
         let command = found[highlighted]
         close()

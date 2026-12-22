@@ -49,11 +49,22 @@ public struct StudioWorld: Sendable {
     public var accounts: [Account]
     /// The pool of the account in use, which blocks following "in use" show.
     public var inUsePoolID: String?
+    /// The machine and the credit account that blocks with none picked show: the first with a
+    /// reading. Nil before any has one; the first source of the kind will be it.
+    public var firstMachineID: String?
+    public var firstCreditID: String?
 
-    public init(sources: [SourceConfig], accounts: [Account], inUsePoolID: String? = nil) {
+    public init(sources: [SourceConfig], accounts: [Account], inUsePoolID: String? = nil, firstMachineID: String? = nil, firstCreditID: String? = nil) {
         self.sources = sources
         self.accounts = accounts
         self.inUsePoolID = inUsePoolID
+        self.firstMachineID = firstMachineID
+        self.firstCreditID = firstCreditID
+    }
+
+    func first(_ kind: SourceConfig.Kind) -> SourceConfig? {
+        let shown = kind == .machine ? firstMachineID : firstCreditID
+        return shown.flatMap(source) ?? sources.first { $0.kind == kind }
     }
 
     func accounts(of sourceID: String) -> [String] {
@@ -230,18 +241,14 @@ public enum StudioLinks {
 
         case let (.pool(poolID), .item(itemID)):
             guard pools.contains(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
-            return add(Block(.outlook, about: .pool(poolID), width: .wide), showing: .pool(poolID), to: itemID, in: result)
+            return show(from, in: itemID, of: result, world: world)
 
         case let (.source(sourceID), .item(itemID)):
             guard let source = world.source(sourceID) else { return .failure(StudioRefusal("That source no longer exists.")) }
-            switch source.kind {
-            case .machine:
-                return add(Block(.cpu, about: .machine(sourceID), width: .wide), showing: .machine(sourceID), to: itemID, in: result)
-            case .cloudCredits:
-                return add(Block(.balance, about: .creditAccount(sourceID), width: .wide), showing: .creditAccount(sourceID), to: itemID, in: result)
-            default:
+            guard source.kind == .machine || source.kind == .cloudCredits else {
                 return .failure(StudioRefusal("Quotas reach a menu through a budget. Link \(source.displayName) to a budget, then the budget to the menu bar item."))
             }
+            return show(from, in: itemID, of: result, world: world)
 
         case let (.item(itemID), .hover(hoverID)):
             guard let index = result.layout.items.firstIndex(where: { $0.id == itemID }) else { return .failure(StudioRefusal("That menu bar item no longer exists.")) }
@@ -349,11 +356,11 @@ public enum StudioLinks {
                     lock(.source(source.id), "The Credits block in this menu shows every credit provider. Remove that block to unlink.")
                 }
             case .follow(.machine):
-                if let first = world.sources.first(where: { $0.kind == .machine }) {
+                if let first = world.first(.machine) {
                     lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")
                 }
             case .follow(.credit):
-                if let first = world.sources.first(where: { $0.kind == .cloudCredits }) {
+                if let first = world.first(.cloudCredits) {
                     lock(.source(first.id), "The \(title) block shows the first credit provider. Pick one for that block to unlink this one.")
                 }
             case .follow(.budget), .follow(.account):
@@ -394,14 +401,26 @@ public enum StudioLinks {
         }
     }
 
-    private static func add(_ block: Block, showing subject: Block.Subject, to itemID: String, in document: StudioDocument) -> Result<StudioDocument, StudioRefusal> {
+    /// The block a wire from `node` puts in a menu: the one place that decides what shows a budget,
+    /// a machine or a credit account.
+    static func block(showing node: StudioNode, world: StudioWorld) -> Block? {
+        guard let subject = subject(for: node, world: world) else { return nil }
+        let metric: Metric = switch subject.topic {
+        case .machine: .cpu
+        case .credit: .balance
+        case .budget, .account, nil: .outlook
+        }
+        return Block(metric, about: subject, width: .wide)
+    }
+
+    /// The document with a block showing `node` in the menu, unless one already names it.
+    private static func show(_ node: StudioNode, in itemID: String, of document: StudioDocument, world: StudioWorld) -> Result<StudioDocument, StudioRefusal> {
         var result = document
-        guard let index = result.layout.items.firstIndex(where: { $0.id == itemID }) else {
+        guard let index = result.layout.items.firstIndex(where: { $0.id == itemID }), let block = block(showing: node, world: world) else {
             return .failure(StudioRefusal("That menu bar item no longer exists."))
         }
         let item = result.layout.items[index]
-        let alreadyShown = (item.menuBar + item.columns.flatMap(\.blocks)).contains { $0.subject == subject }
-        if !alreadyShown {
+        if !(item.menuBar + item.columns.flatMap(\.blocks)).contains(where: { $0.subject == block.subject }) {
             result.layout.items[index].columns[0].blocks.append(block)
         }
         return .success(result)

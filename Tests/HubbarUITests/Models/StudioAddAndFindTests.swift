@@ -121,7 +121,7 @@ struct StudioAddAndFindTests {
         layout.canvas.views = [CanvasView(id: "v1", name: "Morning", camera: CanvasCamera(x: 0, y: 0, zoom: 1))]
         let stage = Stage(layout)
         let studio = stage.studio(content: content.with(layout))
-        let commands = studio.commands(preview: content.with(layout), wires: [])
+        let commands = studio.commands
         let ids = Set(commands.map(\.id))
 
         for source in content.sources { #expect(ids.contains("go:source:\(source.id)")) }
@@ -142,7 +142,7 @@ struct StudioAddAndFindTests {
 
         // Going somewhere and the camera actions change no layout.
         let before = stage.layout
-        for command in commands where command.group == .goTo || ["do:zoom-in", "do:zoom-out", "do:everything", "do:undo", "do:redo"].contains(command.id) {
+        for command in commands where command.group == .goTo || ["do:zoom-in", "do:zoom-out", "do:full-size", "do:selection", "do:everything", "do:undo", "do:redo"].contains(command.id) {
             command.run()
         }
         #expect(stage.layout == before)
@@ -157,13 +157,29 @@ struct StudioAddAndFindTests {
         layout.canvas.notes = [CanvasNote(id: "plan", text: "Plan", x: 400, y: 600)]
         layout.canvas.positions["item:\(layout.items[0].id)"] = CanvasPoint(x: 700, y: 40)
         let studio = Stage(layout).studio(content: content.with(layout))
-        let preview = content.with(layout)
 
-        #expect(studio.worldFrame(of: .area("coding"), preview: preview) == CGRect(x: 20, y: 30, width: 320, height: 300))
-        #expect(studio.worldFrame(of: .note("plan"), preview: preview)?.origin == CGPoint(x: 400, y: 600))
-        #expect(studio.worldFrame(of: .menuItem(layout.items[0].id), preview: preview)?.origin == CGPoint(x: 700, y: 40))
-        #expect(studio.worldFrame(of: .area("gone"), preview: preview) == nil)
-        #expect(studio.worldFrame(of: .link("a->b"), preview: preview) == nil)
+        #expect(studio.scene.frame(of: .area("coding")) == CGRect(x: 20, y: 30, width: 320, height: 300))
+        #expect(studio.scene.frame(of: .note("plan"))?.origin == CGPoint(x: 400, y: 600))
+        #expect(studio.scene.frame(of: .menuItem(layout.items[0].id))?.origin == CGPoint(x: 700, y: 40))
+        #expect(studio.scene.frame(of: .area("gone")) == nil)
+        #expect(studio.scene.frame(of: .link("a->b")) == nil)
+    }
+
+    /// A double tap with two fingers brings the box under it close, and the next shows everything.
+    @Test func aSmartZoomGoesInAndOutAgain() throws {
+        let content = Sample.small
+        let studio = Stage(content.layout).studio(content: content)
+        func tap(_ world: CGPoint) { studio.smartZoom(at: studio.camera.viewport.screenPoint(for: CanvasPoint(x: world.x, y: world.y))) }
+        let card = try #require(studio.scene.frame(of: .source(content.sources[0].id)))
+        tap(CGPoint(x: card.midX, y: card.midY))
+        let close = studio.camera.viewport
+        #expect(close == CanvasViewport.fit(bounds: card, in: studio.camera.size, closest: 1))
+        tap(CGPoint(x: card.midX, y: card.midY))
+        #expect(studio.camera.viewport == CanvasViewport.fit(bounds: studio.scene.bounds, in: studio.camera.size))
+        // On nothing at all it shows everything too.
+        studio.camera.zoom(to: 2)
+        tap(CGPoint(x: -5000, y: -5000))
+        #expect(studio.camera.viewport.zoom < 1)
     }
 
     /// The Add menu, its source choices, Find or do anything and the live menu bar draw without a

@@ -28,6 +28,11 @@ let areas = Play(name: "areas", stage: {
         stage.layout.canvas.positions["source:mac-studio"] == Sample.studioSpots["source:mac-studio"]
     }
 
+    try await play.click("area:sources", times: 2)
+    try await play.type("Agents")
+    try await play.press(.enter)
+    try await play.check("double clicking an area's title and typing renames it") { stage.layout.canvas.areas.map(\.title) == ["Agents"] }
+
     try await play.click(.words("Add"))
     try await play.click("row:Note")
     let typed = "Budgets\nClaude first, then Gemini."

@@ -1,10 +1,11 @@
 import HubbarCore
 import SwiftUI
 
-/// An area or note being dragged, in world coordinates. The layout changes once, when the drag
+/// A box, area or note being dragged, in world coordinates. The layout changes once, when the drag
 /// ends, so a drag is one undo step and the file is not rewritten on every frame.
 struct CanvasOrganizerDrag: Equatable {
     enum Kind: Equatable {
+        case moveNode(StudioNode)
         /// The area's title pill: the area and what lies inside it move.
         case moveArea(String)
         /// The area's corner handle: only its size changes.
@@ -14,46 +15,22 @@ struct CanvasOrganizerDrag: Equatable {
 
     var kind: Kind
     var delta: CanvasPoint
-    /// Drawn spots of the nodes a moved area carries that have no saved spot yet, read once when
-    /// the drag starts, so the move carries them too.
+    /// Drawn spots of the nodes this moves that have no saved spot yet, read once when the drag
+    /// starts, so the move carries them too.
     var unsavedSpots: [String: CanvasPoint] = [:]
 
     /// `canvas` as it looks with this drag applied.
     func apply(to canvas: CanvasLayout) -> CanvasLayout {
+        var placed = canvas
+        placed.positions.merge(unsavedSpots) { saved, _ in saved }
         switch kind {
-        case let .moveArea(id):
-            var placed = canvas
-            placed.positions.merge(unsavedSpots) { saved, _ in saved }
-            return placed.movingArea(id, by: delta)
-        case let .resizeArea(id):
-            return canvas.resizingArea(id, by: delta)
-        case let .moveNote(id):
-            return canvas.movingNote(id, by: delta)
+        case let .moveNode(node):
+            if let spot = placed[node] { placed[node] = CanvasPoint(x: spot.x + delta.x, y: spot.y + delta.y) }
+            return placed
+        case let .moveArea(id): return placed.movingArea(id, by: delta)
+        case let .resizeArea(id): return canvas.resizingArea(id, by: delta)
+        case let .moveNote(id): return canvas.movingNote(id, by: delta)
         }
-    }
-}
-
-/// How areas and notes are dragged. The live drag goes into the studio's gesture state, which
-/// SwiftUI resets when the drag ends or is cancelled; `ended` saves it.
-@MainActor
-struct CanvasOrganizerHandlers {
-    /// A coordinate space the canvas zoom does not scale.
-    let space: String
-    let state: GestureState<CanvasOrganizerDrag?>
-    /// The world delta for a translation in `space`.
-    let worldDelta: (CGSize) -> CanvasPoint
-    let unsavedSpots: (CanvasOrganizerDrag.Kind) -> [String: CanvasPoint]
-    let ended: (CanvasOrganizerDrag) -> Void
-
-    func gesture(_ kind: CanvasOrganizerDrag.Kind) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named(space))
-            .updating(state) { value, drag, _ in
-                let spots = drag?.unsavedSpots ?? unsavedSpots(kind)
-                drag = CanvasOrganizerDrag(kind: kind, delta: worldDelta(value.translation), unsavedSpots: spots)
-            }
-            .onEnded { value in
-                ended(CanvasOrganizerDrag(kind: kind, delta: worldDelta(value.translation), unsavedSpots: unsavedSpots(kind)))
-            }
     }
 }
 
@@ -64,7 +41,8 @@ struct CanvasOrganizerHandlers {
 struct CanvasAreaView: View {
     let area: CanvasArea
     let selected: Bool
-    let handlers: CanvasOrganizerHandlers
+    /// Drags one part of it.
+    let drag: (CanvasOrganizerDrag.Kind) -> CanvasDragHandler
     let select: () -> Void
     /// Saves a new title, once, when renaming ends.
     let commitTitle: (String) -> Void
@@ -74,7 +52,6 @@ struct CanvasAreaView: View {
     @State private var renaming = false
     /// The title being typed; the layout only hears of it when renaming ends.
     @State private var draft = ""
-    @FocusState private var titleFocused: Bool
 
     var body: some View {
         let tint = Palette.tint(area.tint)
@@ -114,16 +91,9 @@ struct CanvasAreaView: View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 7, height: 7)
             if renaming {
-                TextField("Area name", text: $draft)
-                    .textFieldStyle(.plain)
-                    .focused($titleFocused)
+                KeyboardField(prompt: "Area name", text: $draft, font: .preferredFont(.callout, weight: .semibold)) { _ in finishRename() }
                     .frame(minWidth: 90)
                     .fixedSize()
-                    .onSubmit(finishRename)
-                    .onAppear { titleFocused = true }
-                    .onChange(of: titleFocused) { _, focused in
-                        if !focused { finishRename() }
-                    }
             } else {
                 Text(area.title.isEmpty ? "Untitled area" : area.title)
                     .lineLimit(1)
@@ -138,7 +108,7 @@ struct CanvasAreaView: View {
         .contentShape(Capsule())
         .onTapGesture(count: 2, perform: startRename)
         .onTapGesture(perform: select)
-        .gesture(handlers.gesture(.moveArea(area.id)))
+        .canvasDrag(minimum: 3, drag(.moveArea(area.id)))
         .contextMenu {
             Button("Rename", action: startRename)
             Menu("Color") {
@@ -165,7 +135,7 @@ struct CanvasAreaView: View {
         .frame(width: 20, height: 20)
         .contentShape(Rectangle())
         .pointerStyle(.frameResize(position: .bottomTrailing))
-        .gesture(handlers.gesture(.resizeArea(area.id)))
+        .canvasDrag(minimum: 3, drag(.resizeArea(area.id)))
         .help("Drag to resize the area")
     }
 }
@@ -174,11 +144,12 @@ struct CanvasAreaView: View {
 
 /// A sticky note. A selected note edits in place; otherwise it shows its first line in bold.
 struct CanvasNoteView: View {
-    static let estimatedHeight: CGFloat = 110
+    nonisolated static let estimatedHeight: CGFloat = 110
 
     let note: CanvasNote
     let selected: Bool
-    let handlers: CanvasOrganizerHandlers
+    /// Drags one part of it.
+    let drag: (CanvasOrganizerDrag.Kind) -> CanvasDragHandler
     let select: () -> Void
     /// Saves the note's text, once, when editing ends or the editor loses focus, so typing is one
     /// undo step and one save rather than one per key.
@@ -198,7 +169,7 @@ struct CanvasNoteView: View {
                     .frame(width: 28, height: 4)
                     .frame(maxWidth: .infinity, minHeight: 14)
                     .contentShape(Rectangle())
-                    .gesture(handlers.gesture(.moveNote(note.id)))
+                    .canvasDrag(minimum: 3, drag(.moveNote(note.id)))
                     .findable("note-grip")
                 editor
             } else {
@@ -217,7 +188,7 @@ struct CanvasNoteView: View {
         .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
         .contentShape(shape)
         .onTapGesture(perform: select)
-        .gesture(handlers.gesture(.moveNote(note.id)), including: editing ? .subviews : .all)
+        .canvasDrag(minimum: 3, drag(.moveNote(note.id)), including: editing ? .subviews : .all)
         .onChange(of: selected, initial: true) { _, isSelected in
             if isSelected { startEditing() } else { finishEditing() }
         }

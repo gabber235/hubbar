@@ -47,7 +47,7 @@ struct BudgetCardTabsTests {
         var content = Sample.small
         content.outlooks["claude"] = PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: now, spareAtReset: [:])
         let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"])], note: "Shared")
-        let wire = WirePort(space: "root", changed: { _ in }, ended: { _ in }, hoverVerdict: nil)
+        let wire = WirePort(drag: CanvasDragHandler(changed: { _, _ in }, ended: {}))
         for (tab, words) in [(BudgetCanvasCard.Tab.stack, "Add to the stack"), (.forecast, "90% chance to run out"), (.alerts, "Alert"), (.notes, "Shared")] {
             let card = BudgetCanvasCard(budget: budget, budgets: [budget], content: content, open: true, portY: 40, onSelect: {}, edit: { _ in }, wire: wire, tab: tab)
             try await draw(card.coordinateSpace(name: "root"), 500, 600, says: [words])

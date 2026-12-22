@@ -54,7 +54,7 @@ struct StudioDrawingTests {
         for block in blocks {
             let id = try #require(block?.id)
             let screen = try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .block(id)), 1100, 760, says: [])
-            #expect(screen.shows("editor"), "\(id)")
+            _ = try await screen.element("editor")
         }
     }
 
@@ -119,7 +119,7 @@ struct StudioDrawingTests {
             MenuColumn(id: "empty"),
         ])
         let edits = MenuCardEdits(addColumn: {}, removeColumn: { _ in }, moveColumn: { _, _ in }, togglePresentation: {}, openLibrary: { _, _ in })
-        let wire = WirePort(space: "root", changed: { _ in }, ended: { _ in }, hoverVerdict: nil)
+        let wire = WirePort(drag: CanvasDragHandler(changed: { _, _ in }, ended: {}))
         let callbacks = StudioDragCallbacks(changed: { _, _, _ in }, ended: { _, _, _ in })
         for presentation in MenuBarEntry.Presentation.allCases {
             entry.presentation = presentation

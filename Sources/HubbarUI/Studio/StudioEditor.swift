@@ -107,33 +107,53 @@ final class StudioEditor {
             notice = problem
             return false
         }
-        if restoring {
-            putting = next
-            latest = next
-        }
+        if restoring { putting = next }
+        // Now, not once the view has drawn it: a second edit in the same moment builds on this one.
+        latest = next
         if next.layout != current.layout { write.layout(next.layout) }
         return true
     }
 }
 
 /// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, Command K opens
-/// Find or do anything, Command N opens the Add menu, and Escape closes what is open.
+/// Find or do anything, Command N opens the Add menu, Escape closes what is open and Delete removes
+/// what is selected. Command plus and minus zoom, Command 0 shows full size, Command 1 everything
+/// and Command 2 the selection.
 public enum StudioUndoKey: Equatable, Sendable {
-    case undo, redo, close, find, add
+    case undo, redo, close, find, add, delete
+    case zoomIn, zoomOut, fullSize, everything, selection
+
+    /// The key as the studio takes it in `window`. A text field being edited keeps its keys, for its
+    /// own undo and cancel too, except the one for Find.
+    @MainActor public init?(_ event: NSEvent, in window: NSWindow) {
+        self.init(event)
+        if self != .find, Self.isTyping(in: window) { return nil }
+    }
+
+    @MainActor public static func isTyping(in window: NSWindow) -> Bool {
+        window.firstResponder is NSText || window.firstResponder is KeyKeeper
+    }
 
     public init?(_ event: NSEvent) {
         guard event.type == .keyDown else { return nil }
-        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
-            self = .close
-            return
-        }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
-        case ("z", .command): self = .undo
-        case ("z", [.command, .shift]): self = .redo
-        case ("k", .command): self = .find
-        case ("n", .command): self = .add
-        default: return nil
+        // The keypad and the arrow marks say how a key was made, not what was held with it.
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        switch (event.keyCode, flags) {
+        case (53, []): self = .close
+        case (51, []), (117, []): self = .delete
+        default:
+            switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
+            case ("z", .command): self = .undo
+            case ("z", [.command, .shift]): self = .redo
+            case ("k", .command): self = .find
+            case ("n", .command): self = .add
+            case ("+", .command), ("=", .command), ("+", [.command, .shift]): self = .zoomIn
+            case ("-", .command): self = .zoomOut
+            case ("0", .command): self = .fullSize
+            case ("1", .command): self = .everything
+            case ("2", .command): self = .selection
+            default: return nil
+            }
         }
     }
 }
