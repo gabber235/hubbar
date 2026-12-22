@@ -182,6 +182,9 @@ extension InfiniteCanvasStudio {
             }
             .onChange(of: selection) { reveal(measures.editor, at: spot) }
             .placed(in: scene) { $0.editorSpot(for: selection, wires: wires, width: width) ?? spot }
+            // Gone at once: closed by a drag, it would fade along with the drag's spring, and take the
+            // clicks of what it covers long after it can be seen.
+            .transition(.identity)
             // Above every box and wire, so nothing covers the editor.
             .zIndex(20)
         }
