@@ -13,11 +13,18 @@ final class Player {
     let screen: Screen
     let film: Film?
     private(set) var failures: [String] = []
+    private let trace: PlayTrace
     private var window: QuietWindow { screen.window }
 
     init(_ play: Play, filmingInto folder: URL?) {
         stage = play.stage()
-        screen = stage.screen(animated: folder != nil, window: PlayWindow.init(content:))
+        var trace = PlayTrace()
+        screen = stage.screen(animated: folder != nil) { content in
+            let window = PlayWindow(content: content)
+            trace = window.trace
+            return window
+        }
+        self.trace = trace
         let window = screen.window
         film = folder.map { Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
         window.showBehindEverything()
@@ -53,6 +60,7 @@ final class Player {
         print("FAIL \(what)")
         PlayWatchdog.mark(what)
         failures.append(what)
+        trace.print(window, screen.root)
         let picture = FileManager.default.temporaryDirectory.appending(path: "hubbar-play-failed-\(failures.count).png")
         if (try? screen.picture().write(to: picture)) != nil { print("     the window then: \(picture.path(percentEncoded: false))") }
     }
@@ -86,10 +94,14 @@ final class Player {
     enum Button { case left, right, control }
 
     func click(_ query: Query, in container: Query? = nil, with button: Button = .left, times: Int = 1) async throws {
-        try await click(middle(of: query, in: container), with: button, times: times)
+        let frame = try await element(query, in: container).frame
+        trace.note("click \(query) at \(PlayTrace.text(frame))")
+        try await click(CGPoint(x: frame.midX, y: frame.midY), with: button, times: times)
+        trace.note("clicked \(query), now at \(PlayTrace.text((container.map { screen.find($0)?.first(query) } ?? screen.find(query))?.frame))")
     }
 
     func click(_ point: CGPoint, with button: Button = .left, times: Int = 1) async throws {
+        trace.spot = point
         let (down, up): (NSEvent.EventType, NSEvent.EventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
         for count in 1 ... times {
             mouse(down, point, clicks: count, flags: button == .control ? .control : [])
@@ -186,11 +198,14 @@ final class Player {
 
     /// Types into whatever has focus, one character at a time.
     func type(_ text: String) async throws {
+        let unhandled = window.unhandledKeys.count
+        trace.note("types \(text.count) keys, keyboard: \(PlayTrace.name(window.firstResponder))")
         for character in text {
             send(.letter(character), [])
             try await delivered()
             if film != nil { try await Task.sleep(for: .milliseconds(50)) }
         }
+        trace.note("typed, \(window.unhandledKeys.count - unhandled) not handled, keyboard: \(PlayTrace.name(window.firstResponder))")
         try await screen.settle()
         try await film?.beat()
     }
