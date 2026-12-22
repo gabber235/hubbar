@@ -45,13 +45,7 @@ struct SourceAggregatorTests {
         #expect(agg.busy == claude.id)
     }
 
-    @Test func configResolvesLegacyHubAndRoundTripsSources() throws {
-        let legacy = Config(hub: .init(url: URL(string: "https://hub.example.net")!), usageKeeper: .init(url: URL(string: "https://keeper.example.net")!))
-        #expect(legacy.resolvedSources.count == 1)
-        #expect(legacy.resolvedSources[0].kind == .cliProxy)
-        #expect(legacy.resolvedSources[0].url?.absoluteString == "https://hub.example.net")
-        #expect(legacy.resolvedSources[0].usageKeeperURL?.absoluteString == "https://keeper.example.net")
-
+    @Test func sourcesRoundTripAlsoOfAnUnknownKind() throws {
         let modern = Config(sources: [
             .cliProxy(id: "hub", url: URL(string: "https://hub.example.net")!),
             .antigravity(id: "antigravity", cliPath: "/opt/homebrew/bin/agy", pollSeconds: 90),
@@ -60,10 +54,10 @@ struct SourceAggregatorTests {
         let data = try JSONEncoder().encode(modern)
         let decoded = try JSONDecoder().decode(Config.self, from: data)
         #expect(decoded == modern)
-        #expect(decoded.resolvedSources.count == 3)
-        #expect(decoded.resolvedSources[1].cliPath == "/opt/homebrew/bin/agy")
-        #expect(decoded.resolvedSources[1].pollSeconds == 90)
-        #expect(decoded.resolvedSources[2].displayName == "Custom")
+        #expect(decoded.sources.count == 3)
+        #expect(decoded.sources[1].cliPath == "/opt/homebrew/bin/agy")
+        #expect(decoded.sources[1].pollSeconds == 90)
+        #expect(decoded.sources[2].displayName == "Custom")
     }
 
     @Test func returnsBusyBackToSameCLIProxyAccountAfterAntigravityActivity() {

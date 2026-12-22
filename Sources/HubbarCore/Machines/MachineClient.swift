@@ -4,12 +4,12 @@ import Foundation
 public struct MachineClient: Sendable {
     public let baseURL: URL
     public let token: String?
-    private let session: URLSession
+    private let transport: Transport
 
-    public init(baseURL: URL, token: String? = nil, session: URLSession = .shared) {
+    public init(baseURL: URL, token: String? = nil, transport: @escaping Transport = URLSession.shared.transport) {
         self.baseURL = baseURL
         self.token = token?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.session = session
+        self.transport = transport
     }
 
     public func snapshotRequest() -> URLRequest {
@@ -35,12 +35,12 @@ public struct MachineClient: Sendable {
     }
 
     public func snapshot() async throws -> MachineSnapshot {
-        let (data, response) = try await send(snapshotRequest())
+        let (data, response) = try await transport(snapshotRequest())
         return try decodeSnapshot(data, response: response)
     }
 
     public func history(hours: Double = 24, maxPoints: Int = 180) async throws -> [MachineSample] {
-        let (data, response) = try await send(historyRequest(hours: hours, maxPoints: maxPoints))
+        let (data, response) = try await transport(historyRequest(hours: hours, maxPoints: maxPoints))
         return try decodeHistory(data, response: response)
     }
 
@@ -81,12 +81,6 @@ public struct MachineClient: Sendable {
     private func checkHTTP(_ response: HTTPURLResponse) throws {
         if response.statusCode == 401 || response.statusCode == 403 { throw HubError.unauthorized }
         guard (200 ..< 300).contains(response.statusCode) else { throw HubError.http(status: response.statusCode) }
-    }
-
-    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw HubError.malformed("Not an HTTP response") }
-        return (data, http)
     }
 
     private static func makeDecoder() -> JSONDecoder {

@@ -3,7 +3,7 @@ import Foundation
 /// One configured telemetry or usage source in `~/.config/hubbar/hubbar.json`.
 ///
 /// Secrets (API keys, bearer tokens, passwords) never live here; they are stored in the login
-/// Keychain under `KeychainItem.secret(for:key:)`.
+/// Keychain under `SourceSecrets`.
 public struct SourceConfig: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var kind: Kind
@@ -53,13 +53,16 @@ public struct SourceConfig: Codable, Equatable, Sendable, Identifiable {
 
     public var displayName: String {
         if let name, !name.isEmpty { return name }
-        return switch kind {
-        case .cliProxy: "CLIProxy Hub"
-        case .antigravity: "Antigravity"
-        case .machine: "Machine"
-        case .cloudCredits: options["provider"]?.capitalized ?? "Cloud Credits"
-        default: id
-        }
+        return SourceKinds.adapter(for: kind)?.declaration.defaultName(self) ?? id
+    }
+
+    /// The id hubbar gives the first hub. Its accounts keep the hub's own ids, as every saved
+    /// budget, order and history names them; accounts of any other source start with the source's id.
+    public static let firstHubID = "hub"
+
+    /// The id an account of this source is saved under.
+    func accountID(_ raw: AccountID) -> AccountID {
+        id == Self.firstHubID ? raw : AccountID(rawValue: "\(id):\(raw.rawValue)")
     }
 
     public var url: URL? { options["url"].flatMap(URL.init(string:)) }
@@ -70,7 +73,7 @@ public struct SourceConfig: Codable, Equatable, Sendable, Identifiable {
     }
     public var pollSeconds: TimeInterval? { options["pollSeconds"].flatMap(TimeInterval.init) }
 
-    public static func cliProxy(id: String = "hub", name: String? = nil, url: URL, usageKeeperURL: URL? = nil, enabled: Bool = true) -> SourceConfig {
+    public static func cliProxy(id: String = SourceConfig.firstHubID, name: String? = nil, url: URL, usageKeeperURL: URL? = nil, enabled: Bool = true) -> SourceConfig {
         var options = ["url": url.absoluteString]
         if let usageKeeperURL { options["usageKeeperURL"] = usageKeeperURL.absoluteString }
         return SourceConfig(id: id, kind: .cliProxy, name: name, enabled: enabled, options: options)

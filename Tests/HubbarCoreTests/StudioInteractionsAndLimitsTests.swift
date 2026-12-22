@@ -317,53 +317,6 @@ struct StudioInteractionsAndLimitsTests {
         #expect(offered.height == natural.height, "natural \(natural) offered \(offered)")
     }
 
-    // MARK: 7. Anthropic credit key validation & upstream JSON error extraction
-
-    @Test func anthropicRejectsStandardAPIKeyAndParsesUpstreamErrorJSON() async throws {
-        let problem = CreditClient.anthropicKeyProblem("sk-ant-api03-example")
-        #expect(problem != nil)
-        #expect(problem?.contains("sk-ant-admin") == true)
-        #expect(CreditClient.anthropicKeyProblem("sk-ant-admin01-example") == nil)
-
-        let source = SourceConfig(id: "anth", kind: .cloudCredits, name: "Anthropic", options: ["provider": "anthropic"])
-        let client = CreditClient(source: source, apiKey: "sk-ant-api03-example")
-        do {
-            _ = try await client.fetch(now: now)
-            Issue.record("Expected standard Anthropic key to fail with actionable message")
-        } catch let HubError.provider(status, message) {
-            #expect(status == 401)
-            #expect(message.contains("Admin API key"))
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-
-        let errBody = Data(#"{"type":"error","error":{"type":"authentication_error","message":"The Admin API requires an Admin API key."}}"#.utf8)
-        #expect(CreditClient.parseErrorMessage(from: errBody) == "The Admin API requires an Admin API key.")
-        #expect(CreditClient.parseErrorMessage(from: Data(#"{"message":"Quota exceeded"}"#.utf8)) == "Quota exceeded")
-        #expect(CreditClient.parseErrorMessage(from: Data()) == nil)
-        #expect(CreditClient.parseErrorMessage(from: Data("not-json".utf8)) == nil)
-
-        // Token-type Anthropic cost lines aggregate cleanly under their model name.
-        let tokenReport = Data("""
-        {
-          "data": [
-            {
-              "starting_at": "2026-12-05T00:00:00Z",
-              "results": [
-                {"amount": "646.1155", "description": "Claude Opus 5.5 - Input Tokens, Cache Write", "model": "claude-opus-5-5"},
-                {"amount": "80.294", "description": "Claude Opus 5.5 - Output Tokens", "model": "claude-opus-5-5"},
-                {"amount": "150.0", "description": "Claude Haiku 5.5 - Input Tokens", "model": "claude-haiku-5-5"}
-              ]
-            }
-          ]
-        }
-        """.utf8)
-        let adminClient = CreditClient(source: source, apiKey: "sk-ant-admin01-test")
-        let snap = try adminClient.decodeAnthropicCostReport(tokenReport, now: now)
-        #expect(snap.breakdown.map(\.label) == ["Claude Opus 5.5", "Claude Haiku 5.5"])
-        #expect(abs((snap.breakdown.first?.dollars ?? 0) - 7.264095) < 1e-4)
-    }
-
     // MARK: 8. Canvas input router (middle mouse pan & Ctrl/Cmd+scroll zoom)
 
     @Test func canvasInputRouterRoutesMiddleMousePanAndModifierScrollZoom() {

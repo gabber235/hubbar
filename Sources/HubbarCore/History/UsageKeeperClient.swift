@@ -2,8 +2,6 @@ import Foundation
 
 /// Keeps the history store up to date with Usage Keeper.
 public actor UsageKeeperClient {
-    public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-
     public let api: UsageKeeperAPI
     let password: String
     let transport: Transport
@@ -13,16 +11,10 @@ public actor UsageKeeperClient {
     /// back past the newest stored event. Events seen twice are ignored by the store.
     public static let overlap: TimeInterval = 15 * 60
 
-    public init(api: UsageKeeperAPI, password: String, transport: @escaping Transport = UsageKeeperClient.urlSession) {
+    public init(api: UsageKeeperAPI, password: String, transport: @escaping Transport = URLSession.shared.transport) {
         self.api = api
         self.password = password
         self.transport = transport
-    }
-
-    public static let urlSession: Transport = { request in
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw HubError.malformed("Not an HTTP response") }
-        return (data, http)
     }
 
     /// Fetches the events newer than the store has (the last 90 days on the first run) and adds

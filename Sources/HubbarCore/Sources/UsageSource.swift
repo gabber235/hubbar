@@ -18,7 +18,8 @@ public enum SourceHealth: Equatable, Sendable {
     }
 }
 
-/// One poll result from any quota-bearing usage source (CLIProxy hub, Antigravity CLI, etc.).
+/// What one read of a source gave: accounts with their quotas, a machine's readings, or a credits
+/// balance. A source fills in the parts it knows.
 public struct SourceSnapshot: Equatable, Sendable {
     public var sourceID: String
     public var observedAt: Date
@@ -27,14 +28,24 @@ public struct SourceSnapshot: Equatable, Sendable {
     public var plans: [AccountID: String]
     /// Accounts in this source whose usage increased since the previous observation.
     public var activeAccounts: Set<AccountID>
+    /// The accounts whose quota was read just now; the other quotas are carried over from before.
+    public var freshQuotas: Set<AccountID>
+    public var machine: MachineState?
+    public var credits: CreditSnapshot?
+    /// Why this Mac's own history could not be read or written, which does not fail the source.
+    public var historyProblem: String?
 
     public init(
         sourceID: String,
         observedAt: Date,
-        accounts: [Account],
+        accounts: [Account] = [],
         quotas: [AccountID: [QuotaWindow]] = [:],
         plans: [AccountID: String] = [:],
-        activeAccounts: Set<AccountID> = []
+        activeAccounts: Set<AccountID> = [],
+        freshQuotas: Set<AccountID>? = nil,
+        machine: MachineState? = nil,
+        credits: CreditSnapshot? = nil,
+        historyProblem: String? = nil
     ) {
         self.sourceID = sourceID
         self.observedAt = observedAt
@@ -42,10 +53,16 @@ public struct SourceSnapshot: Equatable, Sendable {
         self.quotas = quotas
         self.plans = plans
         self.activeAccounts = activeAccounts
+        self.freshQuotas = freshQuotas ?? Set(quotas.keys)
+        self.machine = machine
+        self.credits = credits
+        self.historyProblem = historyProblem
     }
 }
 
 public enum SourceError: Error, Equatable, Sendable, CustomStringConvertible {
+    /// The source misses a setting or secret; the text says which and what to do.
+    case notSetUp(String)
     case cliNotFound(String)
     case cliFailed(exitCode: Int32, stderr: String)
     case malformed(String)
@@ -53,6 +70,7 @@ public enum SourceError: Error, Equatable, Sendable, CustomStringConvertible {
 
     public var description: String {
         switch self {
+        case let .notSetUp(words): words
         case let .cliNotFound(name): "\(name) CLI was not found."
         case let .cliFailed(code, stderr):
             stderr.isEmpty ? "CLI exited with status \(code)." : "CLI exited with status \(code): \(stderr)"

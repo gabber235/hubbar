@@ -15,46 +15,32 @@ public enum CreditForecaster {
         public var runsOutAt: Date?
     }
 
-    public static func evaluate(
-        reportedRemaining: Double?,
-        reportedTotalPurchased: Double?,
-        ledger: [CreditLedgerEntry],
-        dailySpend: [CreditDaySpend],
-        spentSinceLedger: Double,
-        now: Date
-    ) -> Forecast {
-        let ledgerTotal = ledger.reduce(0.0) { $0 + $1.amountDollars }
-        let totalPurchased: Double? = reportedTotalPurchased ?? (ledger.isEmpty ? nil : ledgerTotal)
-        let effectiveSpent: Double
-        if let earliestLedger = ledger.map(\.timestamp).min(), !dailySpend.isEmpty {
-            // Only subtract spend on or after the day of the earliest ledger top-up entry.
-            let anchorDay = utcCalendar.startOfDay(for: earliestLedger)
-            effectiveSpent = dailySpend.filter { $0.start >= anchorDay }.reduce(0.0) { $0 + $1.dollars }
-        } else {
-            effectiveSpent = spentSinceLedger
+    /// Works out what is left and how long it lasts. A balance the provider reports wins; otherwise
+    /// it is the ledger's top-ups minus what was spent since the first of them.
+    static func evaluate(_ report: CreditReport, ledger: [CreditLedgerEntry], now: Date) -> Forecast {
+        let toppedUp = ledger.reduce(0.0) { $0 + $1.amountDollars }
+        var remaining = report.remaining
+        if remaining == nil, let first = ledger.map(\.timestamp).min() {
+            let firstDay = Calendar.utc.startOfDay(for: first)
+            let spent = report.daily.isEmpty
+                ? report.spent30d
+                : report.daily.filter { $0.start >= firstDay }.reduce(0.0) { $0 + $1.dollars }
+            remaining = toppedUp - spent
         }
-        let remaining: Double? = if let reportedRemaining {
-            max(0, reportedRemaining)
-        } else if !ledger.isEmpty {
-            max(0, ledgerTotal - effectiveSpent)
-        } else {
-            nil
-        }
+        remaining = remaining.map { max(0, $0) }
 
-        let burn = weightedDailyBurn(dailySpend: dailySpend, now: now)
-        var runwayDays: Double?
-        var runsOutAt: Date?
-        if let remaining, let burn, burn > 1e-6 {
-            runwayDays = remaining / burn
-            runsOutAt = now.addingTimeInterval(runwayDays! * 86_400)
+        let burn = switch report.burn {
+        case .fromDays: weightedDailyBurn(dailySpend: report.daily, now: now)
+        case let .reported(dollars): dollars
         }
-
+        var runway: Double?
+        if let remaining, let burn, burn > 1e-6 { runway = remaining / burn }
         return Forecast(
             remainingDollars: remaining,
-            totalPurchasedDollars: totalPurchased,
+            totalPurchasedDollars: report.purchased ?? (ledger.isEmpty ? nil : toppedUp),
             dailyBurnRate: burn,
-            runwayDays: runwayDays,
-            runsOutAt: runsOutAt
+            runwayDays: runway,
+            runsOutAt: runway.map { now.addingTimeInterval($0 * 86_400) }
         )
     }
 
@@ -72,10 +58,4 @@ public enum CreditForecaster {
         guard weightTotal > 0, weightedSum > 0 else { return nil }
         return weightedSum / weightTotal
     }
-
-    private static let utcCalendar: Calendar = {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
-        return cal
-    }()
 }

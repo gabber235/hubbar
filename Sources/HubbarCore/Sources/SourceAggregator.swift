@@ -1,7 +1,6 @@
 import Foundation
 
-/// Combines live accounts, quotas, plans, and activity across multiple independent sources
-/// (CLIProxy hubs, Antigravity CLI, etc.) into one ordered view for pools and menus.
+/// Combines the latest snapshot and health of every source into one ordered view for pools and menus.
 public struct SourceAggregator: Sendable {
     public private(set) var snapshots: [String: SourceSnapshot] = [:]
     public private(set) var health: [String: SourceHealth] = [:]
@@ -41,13 +40,6 @@ public struct SourceAggregator: Sendable {
         if let current = busy, !allAccountIDs.contains(current) {
             busy = orderedAccounts.first?.id
         }
-    }
-
-    /// Sets the busy account explicitly (for example, when CLIProxy `Activity` observes request growth).
-    public mutating func markBusy(_ account: AccountID?, at date: Date = Date()) {
-        guard let account, allAccountIDs.contains(account) else { return }
-        busy = account
-        lastActiveAt[account] = date
     }
 
     /// All accounts across every live source, busiest and most recently active first.
@@ -105,6 +97,15 @@ public struct SourceAggregator: Sendable {
         }
         return merged
     }
+
+    /// The machines, by source id.
+    public var machines: [MachineState] { snapshots.keys.sorted().compactMap { snapshots[$0]?.machine } }
+
+    /// The credits balances, by source id.
+    public var credits: [CreditSnapshot] { snapshots.keys.sorted().compactMap { snapshots[$0]?.credits } }
+
+    /// When each source last answered, for as long as what it said is still shown.
+    public var lastSeen: [String: Date] { snapshots.mapValues(\.observedAt) }
 
     private var allAccountIDs: Set<AccountID> {
         Set(snapshots.values.flatMap { $0.accounts.map(\.id) })

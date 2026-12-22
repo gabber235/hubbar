@@ -10,13 +10,14 @@ struct BudgetTests {
         Account(id: AccountID(rawValue: id), provider: provider, label: "\(id)@example.com", status: .active, requestsServed: 0, recentRequests: [])
     }
 
-    private let oldPools = [
-        Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "claude-spare"),
-        Config.Pool(id: "claude-spare", name: "Claude spare", accounts: ["a"]),
-    ]
+    private static let oldPools = #"{"pools":[{"id":"claude","name":"Claude","accounts":["b"],"overflow":"claude-spare"},{"id":"claude-spare","name":"Claude spare","accounts":["a"]}]}"#
 
-    @Test func savedPoolsBecomeBudgets() {
-        let budgets = Config.Budget.migrate(oldPools)
+    private func budgets(from json: String) throws -> [Config.Budget] {
+        try JSONDecoder().decode(Config.self, from: Data(json.utf8)).budgets
+    }
+
+    @Test func savedPoolsBecomeBudgets() throws {
+        let budgets = try self.budgets(from: Self.oldPools)
         #expect(budgets == [
             Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .budget("claude-spare")]),
             Config.Budget(id: "claude-spare", name: "Claude spare", steps: [.accounts(["a"])]),
@@ -25,9 +26,9 @@ struct BudgetTests {
 
     /// Everything shown today keeps working: converted budgets resolve to the very pools the old
     /// settings did, with the same ids, members and overflow.
-    @Test func convertedBudgetsResolveToTheSamePools() {
+    @Test func convertedBudgetsResolveToTheSamePools() throws {
         let accounts = [account("a"), account("b"), account("c", provider: .codex)]
-        let after = Pool.resolve(budgets: Config.Budget.migrate(oldPools), accounts: accounts)
+        let after = try Pool.resolve(budgets: budgets(from: Self.oldPools), accounts: accounts)
         #expect(after == [
             Pool(id: "claude", name: "Claude", accounts: [AccountID(rawValue: "b")], overflow: "claude-spare", budget: "claude"),
             Pool(id: "claude-spare", name: "Claude spare", accounts: [AccountID(rawValue: "a")], budget: "claude-spare"),
@@ -65,14 +66,15 @@ struct BudgetTests {
 
     /// The old studio let a pool overflow into a lone account's pool, and the old settings ignored
     /// overflow into itself or in a circle. Converted, those still work and can still be edited.
-    @Test func oddSavedOverflowsConvertToBudgetsThatWork() {
-        let pools = [
-            Config.Pool(id: "claude", name: "Claude", accounts: ["b"], overflow: "a"),
-            Config.Pool(id: "self", name: "Self", accounts: ["c"], overflow: "self"),
-            Config.Pool(id: "x", name: "X", accounts: ["d"], overflow: "y"),
-            Config.Pool(id: "y", name: "Y", accounts: ["e"], overflow: "x"),
-        ]
-        let budgets = Config.Budget.migrate(pools)
+    @Test func oddSavedOverflowsConvertToBudgetsThatWork() throws {
+        let budgets = try self.budgets(from: """
+        {"pools": [
+          {"id": "claude", "name": "Claude", "accounts": ["b"], "overflow": "a"},
+          {"id": "self", "name": "Self", "accounts": ["c"], "overflow": "self"},
+          {"id": "x", "name": "X", "accounts": ["d"], "overflow": "y"},
+          {"id": "y", "name": "Y", "accounts": ["e"], "overflow": "x"}
+        ]}
+        """)
         #expect(Config.Budget.problem(in: budgets) == nil)
         #expect(budgets.map(\.steps) == [
             [.accounts(["b"]), .budget("a")],
@@ -112,16 +114,13 @@ struct BudgetTests {
     }
 
     @Test func configReadsSavedPoolsAndWritesBudgets() throws {
-        let saved = #"{"pools":[{"id":"claude","name":"Claude","accounts":["b"],"overflow":"claude-spare"},{"id":"claude-spare","name":"Claude spare","accounts":["a"]}]}"#
-        var config = try JSONDecoder().decode(Config.self, from: Data(saved.utf8))
-        #expect(config.resolvedBudgets == Config.Budget.migrate(oldPools))
-
-        config.budgets = config.resolvedBudgets
+        let config = try JSONDecoder().decode(Config.self, from: Data(Self.oldPools.utf8))
         let written = try #require(String(data: JSONEncoder().encode(config), encoding: .utf8))
         #expect(written.contains("\"budgets\""))
         #expect(!written.contains("\"pools\""))
-        let reread = try JSONDecoder().decode(Config.self, from: Data(written.utf8))
-        #expect(reread.resolvedBudgets == config.resolvedBudgets)
+        #expect(try JSONDecoder().decode(Config.self, from: Data(written.utf8)) == config)
+        // Budgets a file has win over pools left in it.
+        #expect(try budgets(from: #"{"budgets":[],"pools":[{"id":"a","name":"A","accounts":["a"]}]}"#).isEmpty)
     }
 }
 

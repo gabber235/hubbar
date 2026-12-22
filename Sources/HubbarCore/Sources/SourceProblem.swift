@@ -4,10 +4,12 @@ import Foundation
 public enum SourceProblem {
     public static func describe(_ error: any Error, source: SourceConfig) -> String {
         let place = source.url?.host(percentEncoded: false) ?? source.displayName
-        let server = serverWords(source.kind)
+        let declaration = SourceKinds.adapter(for: source.kind)?.declaration
+        let server = declaration?.server ?? "the source"
+        let key = declaration?.secrets.first?.words ?? "API key"
         switch error {
         case HubError.unauthorized:
-            return "\(server.capitalizedFirst) refused the \(keyWords(source.kind)). Paste it again in the editor."
+            return "\(server.capitalizedFirst) refused the \(key). Paste it again in the editor."
         case let HubError.provider(_, message):
             return message
         case let HubError.upstream(status):
@@ -18,6 +20,8 @@ public enum SourceProblem {
             return "\(place) answered with something hubbar can't read. Check that the address points at \(server)."
         case let error as URLError:
             return urlWords(error, place: place, server: server)
+        case let SourceError.notSetUp(words):
+            return words
         case let SourceError.cliNotFound(name):
             return "Can't find the \(name) command. Install it, or set its path in the editor."
         case let SourceError.cliFailed(code, stderr):
@@ -29,25 +33,6 @@ public enum SourceProblem {
             return "\(name) took too long to answer. hubbar tries again soon."
         default:
             return String(describing: error)
-        }
-    }
-
-    /// Who answers for a source of `kind`, in words.
-    static func serverWords(_ kind: SourceConfig.Kind) -> String {
-        switch kind {
-        case .cliProxy: "the hub"
-        case .machine: "hubbar-node"
-        case .cloudCredits: "the provider"
-        case .antigravity: "the Antigravity CLI"
-        default: "the source"
-        }
-    }
-
-    private static func keyWords(_ kind: SourceConfig.Kind) -> String {
-        switch kind {
-        case .cliProxy: "management key"
-        case .machine: "token"
-        default: "API key"
         }
     }
 

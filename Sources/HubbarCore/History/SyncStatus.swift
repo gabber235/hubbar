@@ -88,3 +88,21 @@ public struct SyncStatus: Equatable, Sendable {
         return delay
     }
 }
+
+extension SyncStatus.Failure {
+    /// The failure in a sentence, as the settings show it.
+    public var message: String {
+        switch self {
+        case .refused: "Usage Keeper refused the password."
+        case let .other(message): message
+        }
+    }
+}
+
+extension SyncStatus {
+    /// What the menu shows, once the failures are worth showing.
+    public var problem: String? {
+        guard warns, let failure = streak?.failure else { return nil }
+        return failure == .refused ? failure.message : "Usage Keeper: \(failure.message)"
+    }
+}
