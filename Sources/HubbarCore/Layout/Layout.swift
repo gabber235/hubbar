@@ -73,9 +73,15 @@ public struct MenuColumn: Codable, Equatable, Sendable, Identifiable {
         case mixed
     }
 
-    /// The subject every block shares, `.mixed` when they differ, nil for an empty column.
+    /// The subject every block shares, `.mixed` when they differ, nil for an empty column. Blocks
+    /// that follow one, list each or add up all of a kind go together, accounts with their budgets.
     public var topic: Topic? {
-        let subjects = Set(blocks.map(\.subject))
+        let subjects = Set(blocks.map { block -> Block.Subject in
+            switch block.subject {
+            case let .follow(topic), let .each(topic), let .all(topic): .follow(topic == .account ? .budget : topic)
+            case .one, .unknown: block.subject
+            }
+        })
         guard let first = subjects.first else { return nil }
         return subjects.count == 1 ? .one(first) : .mixed
     }
@@ -141,13 +147,25 @@ public struct MenuBarEntry: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// A named hover submenu panel that opens beside a hovered pool, machine, credit account, or block.
+/// A named hover panel that opens beside a hovered budget, machine or credit account, with its
+/// blocks about the hovered one.
 public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
     public enum Trigger: String, Codable, Sendable, CaseIterable {
         case pool
         case machine
         case creditAccount
+        /// Any row, and only where the panel is picked by name.
         case custom
+
+        /// The rows it opens over; nil for any.
+        public var topic: Block.Topic? {
+            switch self {
+            case .pool: .budget
+            case .machine: .machine
+            case .creditAccount: .credit
+            case .custom: nil
+            }
+        }
     }
 
     public var id: String
@@ -181,11 +199,13 @@ public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// Everything hubbar draws across all menu bar items, their multi-column/swipeable menus, their
-/// named hover submenus, and the infinite canvas studio layout.
-///
-/// Backwards compatible with single-item layouts: `menuBar`, `menu`, and `hover` read and write the
-/// primary menu bar item's strip, its first column, and the primary hover panel.
+/// named hover panels, and the studio canvas. There is always at least one menu bar item, with at
+/// least one column.
 public struct Layout: Codable, Equatable, Sendable {
+    /// The version of the file format. 1 had a single item, 2 had several items of blocks with a
+    /// fixed kind, 3 has blocks that say what they show, about whom, and how.
+    public static let version = 3
+
     public var items: [MenuBarEntry]
     public var hoverPanels: [HoverPanelLayout]
     public var canvas: CanvasLayout
@@ -213,53 +233,31 @@ public struct Layout: Codable, Equatable, Sendable {
         self.canvas = CanvasLayout()
     }
 
-    /// The primary menu bar item's strip blocks.
+    /// The first menu bar item's strip.
     public var menuBar: [Block] {
         get { items.first?.menuBar ?? [] }
-        set {
-            ensurePrimaryItem()
-            items[0].menuBar = newValue
-        }
+        set { items[0].menuBar = newValue }
     }
 
-    /// The primary menu bar item's first column blocks.
+    /// The first menu bar item's first column.
     public var menu: [Block] {
         get { items.first?.columns.first?.blocks ?? [] }
-        set {
-            ensurePrimaryItem()
-            if items[0].columns.isEmpty { items[0].columns = [MenuColumn(id: "col-1", blocks: newValue)] }
-            else { items[0].columns[0].blocks = newValue }
-        }
+        set { items[0].columns[0].blocks = newValue }
     }
 
-    /// The primary hover panel's blocks.
-    public var hover: [Block] {
-        get { hoverPanels.first?.blocks ?? [] }
-        set {
-            if hoverPanels.isEmpty {
-                hoverPanels = [HoverPanelLayout(id: "pool-default", name: "Budget details", trigger: .pool, blocks: newValue)]
-            } else {
-                hoverPanels[0].blocks = newValue
-            }
-        }
-    }
-
-    private mutating func ensurePrimaryItem() {
-        if items.isEmpty {
-            items = [MenuBarEntry(id: "main", name: "Main")]
-        }
-    }
-
-    /// Resolves the hover panel for an optional explicit panel id, menu default, or trigger kind.
-    public func hoverPanel(id: String? = nil, fallbackID: String? = nil, trigger: HoverPanelLayout.Trigger = .pool) -> HoverPanelLayout? {
-        if let id, let found = hoverPanels.first(where: { $0.id == id }) { return found }
-        if let fallbackID, let found = hoverPanels.first(where: { $0.id == fallbackID }) { return found }
-        return hoverPanels.first(where: { $0.trigger == trigger }) ?? hoverPanels.first
+    /// The panel that opens over a row about `topic`: the first of the picked ones that has
+    /// something to say about it, else the first made for such rows, else the built in one. A
+    /// panel about something else never opens.
+    public func hoverPanel(about topic: Block.Topic, picked: [String?] = []) -> HoverPanelLayout? {
+        let picks = picked.compactMap { id in hoverPanels.first { $0.id == id } }
+        return picks.first { $0.trigger.topic == nil || $0.trigger.topic == topic || $0.blocks.contains { $0.subject.topic == topic } }
+            ?? hoverPanels.first { $0.trigger.topic == topic }
+            ?? HoverPanelLayout.builtIn(about: topic)
     }
 
     enum CodingKeys: String, CodingKey {
-        case items, hoverPanels, canvas
-        // Legacy v1 keys
+        case version, items, hoverPanels, canvas
+        // Version 1 had one menu bar item and one hover panel, at the top.
         case menuBar, menu, hover
     }
 
@@ -279,6 +277,7 @@ public struct Layout: Codable, Equatable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.version, forKey: .version)
         try container.encode(items, forKey: .items)
         try container.encode(hoverPanels, forKey: .hoverPanels)
         try container.encode(canvas, forKey: .canvas)
@@ -290,170 +289,67 @@ public struct Layout: Codable, Equatable, Sendable {
     /// day, the past week, and where the spend went.
     public static let standard = Layout(
         menuBar: [
-            Block(id: "bar-name", kind: .name, subject: .inUse, width: .compact),
-            Block(id: "bar-outlook", kind: .outlook, subject: .inUse, width: .regular),
+            Block(id: "bar-name", .name, width: .compact),
+            Block(id: "bar-outlook", .outlook),
         ],
         menu: [
-            Block(id: "menu-outlook", kind: .outlook, subject: .inUse, width: .wide),
-            Block(id: "menu-pace", kind: .pace, subject: .inUse, width: .regular),
-            Block(id: "menu-per-day", kind: .perDay, subject: .inUse, width: .regular),
-            Block(id: "menu-days", kind: .days, subject: .inUse, width: .wide),
-            Block(id: "menu-pools", kind: .pools, width: .wide),
-            Block(id: "menu-accounts", kind: .accounts, width: .wide),
+            Block(id: "menu-outlook", .outlook, width: .wide),
+            Block(id: "menu-pace", .pace),
+            Block(id: "menu-per-day", .perDay),
+            Block(id: "menu-days", .days, width: .wide),
+            Block(id: "menu-pools", each: .budget),
+            Block(id: "menu-accounts", each: .account),
         ],
         hover: [
-            Block(id: "hover-name", kind: .name, subject: .inUse, width: .wide),
-            Block(id: "hover-today", kind: .today, subject: .inUse, width: .wide),
-            Block(id: "hover-pace", kind: .pace, subject: .inUse, width: .regular),
-            Block(id: "hover-per-day", kind: .perDay, subject: .inUse, width: .regular),
-            Block(id: "hover-past-days", kind: .pastDays, subject: .inUse, width: .wide),
-            Block(id: "hover-spend", kind: .spend, subject: .inUse, width: .regular),
-            Block(id: "hover-models", kind: .models, subject: .inUse, width: .regular),
+            Block(id: "hover-name", .name, width: .wide),
+            Block(id: "hover-today", .today, width: .wide),
+            Block(id: "hover-pace", .pace),
+            Block(id: "hover-per-day", .perDay),
+            Block(id: "hover-past-days", .pastDays, width: .wide),
+            Block(id: "hover-spend", .spend),
+            Block(id: "hover-models", .models),
         ]
     )
 }
 
-/// One piece of a surface: what it shows (`kind`), about which subject (`subject`), and how much
-/// room it takes (`width`). Kinds this version does not know are kept as they are, so a layout
-/// written by a newer hubbar survives a round trip.
-public struct Block: Codable, Equatable, Sendable, Identifiable {
-    public var id: String
-    public var kind: Kind
-    public var subject: Subject
-    public var width: Width
-    /// Settings a kind may read; unknown keys are kept.
-    public var options: [String: String]
-
-    public init(id: String = UUID().uuidString, kind: Kind, subject: Subject = .inUse, width: Width = .regular, options: [String: String] = [:]) {
-        self.id = id
-        self.kind = kind
-        self.subject = subject
-        self.width = width
-        self.options = options
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
-        kind = try container.decode(Kind.self, forKey: .kind)
-        subject = try container.decodeIfPresent(Subject.self, forKey: .subject) ?? .inUse
-        width = try container.decodeIfPresent(Width.self, forKey: .width) ?? .regular
-        options = try container.decodeIfPresent([String: String].self, forKey: .options) ?? [:]
-    }
-
-    public struct Kind: RawRepresentable, Codable, Hashable, Sendable {
-        public let rawValue: String
-        public init(rawValue: String) { self.rawValue = rawValue }
-        public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.singleValueContainer()
-            try container.encode(rawValue)
-        }
-
-        // MARK: Quota & Pool blocks
-        /// The pool's name.
-        public static let name = Kind(rawValue: "name")
-        /// How much of the pool's window is used now.
-        public static let used = Kind(rawValue: "used")
-        /// If the rest goes like usual days: when it runs out, or how much is left unused.
-        public static let outlook = Kind(rawValue: "outlook")
-        /// The days left in the window: what each usually takes, and today so far.
-        public static let days = Kind(rawValue: "days")
-        /// Every pool as a bar: used now, and where it is headed.
-        public static let pools = Kind(rawValue: "pools")
-        /// Every account with its quota windows.
-        public static let accounts = Kind(rawValue: "accounts")
-        /// A gauge whose color says how the outlook looks.
-        public static let gauge = Kind(rawValue: "gauge")
-        /// How much of the window is used against what usual days would have used by now.
-        public static let pace = Kind(rawValue: "pace")
-        /// How much a day can take from now and still use the room up by the reset.
-        public static let perDay = Kind(rawValue: "perDay")
-        /// Today's use so far against what a usual day has used by now.
-        public static let today = Kind(rawValue: "today")
-        /// What each of the last two weeks' days used.
-        public static let pastDays = Kind(rawValue: "pastDays")
-        /// What this window's use would cost at list prices.
-        public static let spend = Kind(rawValue: "spend")
-        /// Which models this window's use went to.
-        public static let models = Kind(rawValue: "models")
-        /// The chance the pool runs out before it resets.
-        public static let chance = Kind(rawValue: "chance")
-        /// When the pool's room comes back.
-        public static let reset = Kind(rawValue: "reset")
-
-        // MARK: Machine monitoring blocks (Phase 3)
-        /// All monitored machines with live CPU & memory bars.
-        public static let machines = Kind(rawValue: "machines")
-        /// CPU utilization & sparkline for one machine.
-        public static let machineCPU = Kind(rawValue: "machineCPU")
-        /// Memory usage & pressure for one machine.
-        public static let machineMemory = Kind(rawValue: "machineMemory")
-        /// How full one machine's disks are, the fullest first.
-        public static let machineDisk = Kind(rawValue: "machineDisk")
-        /// How fast one machine receives and sends.
-        public static let machineNetwork = Kind(rawValue: "machineNetwork")
-        /// Top CPU/memory processes & T3 Code thread correlation for one machine.
-        public static let machineProcesses = Kind(rawValue: "machineProcesses")
-
-        // MARK: Cloud credits blocks (Phase 4)
-        /// All cloud credit providers with remaining balance & runway.
-        public static let credits = Kind(rawValue: "credits")
-        /// Remaining credit balance & runway for one provider.
-        public static let creditBalance = Kind(rawValue: "creditBalance")
-        /// Daily burn & spend history for one cloud credit provider.
-        public static let creditBurn = Kind(rawValue: "creditBurn")
-        /// Spend breakdown by API key, model, or task/workspace.
-        public static let creditBreakdown = Kind(rawValue: "creditBreakdown")
-    }
-
-    /// Which entity a block is about.
-    public enum Subject: Codable, Hashable, Sendable {
-        /// The pool of the account in use right now, so the block follows it.
-        case inUse
-        case pool(String)
-        case machine(String)
-        case creditAccount(String)
-
-        public init(from decoder: any Decoder) throws {
-            let text = try decoder.singleValueContainer().decode(String.self)
-            if text == "inUse" {
-                self = .inUse
-            } else if text.hasPrefix("machine:") {
-                self = .machine(String(text.dropFirst(8)))
-            } else if text.hasPrefix("credit:") {
-                self = .creditAccount(String(text.dropFirst(7)))
-            } else if text.hasPrefix("pool:") {
-                self = .pool(String(text.dropFirst(5)))
-            } else {
-                self = .pool(text)
-            }
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.singleValueContainer()
-            switch self {
-            case .inUse: try container.encode("inUse")
-            case let .pool(id): try container.encode("pool:\(id)")
-            case let .machine(id): try container.encode("machine:\(id)")
-            case let .creditAccount(id): try container.encode("credit:\(id)")
-            }
+extension HoverPanelLayout {
+    /// What opens over a machine or credit account while the layout has no panel for them. Budgets
+    /// have none: the standard layout comes with theirs, so a layout without one had it removed.
+    static func builtIn(about topic: Block.Topic) -> HoverPanelLayout? {
+        switch topic {
+        case .machine: HoverPanelLayout(id: "machine-built-in", name: "Machine details", trigger: .machine, blocks: startingBlocks(about: topic))
+        case .credit: HoverPanelLayout(id: "credit-built-in", name: "Credit details", trigger: .creditAccount, blocks: startingBlocks(about: topic))
+        case .budget, .account: nil
         }
     }
 
-    /// How much room a block takes; each kind decides what it drops when narrower.
-    public enum Width: String, Codable, Sendable, CaseIterable {
-        case compact, regular, wide
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, subject, width, options
+    /// What a panel over rows about `topic` starts with.
+    static func startingBlocks(about topic: Block.Topic) -> [Block] {
+        switch topic {
+        case .budget, .account: [
+            Block(id: "budget-name", .name, width: .wide),
+            Block(id: "budget-today", .today, width: .wide),
+        ]
+        case .machine: [
+            Block(id: "machine-cpu", .cpu, about: .follow(.machine)),
+            Block(id: "machine-memory", .memory, about: .follow(.machine)),
+            Block(id: "machine-disk", .disk, about: .follow(.machine), width: .wide),
+            Block(id: "machine-network", .network, about: .follow(.machine), width: .wide),
+            Block(id: "machine-work", shows: [Block.Shown(.threads), Block.Shown(.processes)], subject: .follow(.machine), width: .wide),
+        ]
+        case .credit: [
+            Block(id: "credit-balance", .balance, about: .follow(.credit)),
+            Block(id: "credit-burn", .burn, about: .follow(.credit)),
+            Block(id: "credit-breakdown", .breakdown, about: .follow(.credit), width: .wide),
+        ]
+        }
     }
 }
 
 /// Reads and writes `~/.config/hubbar/layout.json`. A missing file means the standard layout; the
 /// file may be edited by hand or linked from a dotfiles repo, so writes replace it atomically,
-/// through a symlink, with sorted keys.
+/// through a symlink, with sorted keys. The first write over a file of an older version leaves a
+/// copy of that file beside it.
 public struct LayoutStore: Sendable {
     public let file: URL
 
@@ -478,6 +374,22 @@ public struct LayoutStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try keepOlderFile()
         try encoder.encode(layout).write(to: file.resolvingSymlinksInPath(), options: .atomic)
+    }
+
+    /// Copies a file of an older version to `layout.v2.json` (or its own version) before it is
+    /// replaced, never over a copy made before. Throws when it cannot, so nothing is lost.
+    private func keepOlderFile() throws {
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        let data = try Data(contentsOf: file)
+        let keys = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let version = keys?["version"] as? Int ?? (keys?["items"] == nil ? 1 : 2)
+        guard version < Layout.version else { return }
+        let base = "\(file.deletingPathExtension().lastPathComponent).v\(version)"
+        let names = [base] + (2 ... 1000).map { "\(base)-\($0)" }
+        let copies = names.lazy.map { file.deletingLastPathComponent().appending(path: "\($0).json") }
+        guard let copy = copies.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) else { throw CocoaError(.fileWriteFileExists) }
+        try data.write(to: copy, options: .withoutOverwriting)
     }
 }

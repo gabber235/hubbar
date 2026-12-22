@@ -66,31 +66,27 @@ struct NetworkTests {
 
     @Test func theNetworkBlockShowsDownAndUp() {
         let rate = NetworkRate(receivedBytesPerSecond: 3_200_000, sentBytesPerSecond: 410_000)
-        let reading = MachineNetworkBlock.reading(machine(rate))
+        let reading = Block(.network, about: .machine("build")).reading(of: machine(rate))
         #expect(reading?.title == "build-01 Network")
         #expect(reading?.value == "↓ 3.2 MB/s")
         #expect(reading?.caption == "↑ 410 KB/s")
         #expect(reading?.barUnit == " ↑ 410 KB/s")
         #expect(reading?.help == "Network on build-01: 3.2 MB/s down, 410 KB/s up.")
-        #expect(MachineNetworkBlock.reading(machine(nil)) == nil)
+        #expect(Block(.network, about: .machine("build")).reading(of: machine(nil)) == nil)
 
         var content = StudioAndBlocksViewTests().richContent()
         content.machines = [machine(rate), machine(nil)]
         content.machines[1].id = "old"
-        let block = Block(kind: .machineNetwork, subject: .machine("build"), width: .wide)
+        let block = Block(.network, about: .machine("build"), width: .wide)
         #expect(BlockView.shows(block, content))
-        #expect(!BlockView.shows(Block(kind: .machineNetwork, subject: .machine("old")), content))
-        #expect(MenuBarItem.shows(Block(kind: .machineNetwork, subject: .machine("build"), width: .compact), content))
-        #expect(!MenuBarItem.shows(Block(kind: .machineNetwork, subject: .machine("old"), width: .compact), content))
-        #expect(BlockInfo.of(.machineNetwork).title == "Machine Network")
-        for surface in [Surface.menuBar, .menu, .hover] {
-            #expect(surface.studioKinds.contains(.machineNetwork))
-        }
+        #expect(!BlockView.shows(Block(.network, about: .machine("old")), content))
+        #expect(showsInBar(Block(.network, about: .machine("build"), width: .compact), content))
+        #expect(!showsInBar(Block(.network, about: .machine("old"), width: .compact), content))
         for width in Block.Width.allCases {
-            let drawn = render(BlockView(block: Block(kind: .machineNetwork, subject: .machine("build"), width: width), content: content), size: CGSize(width: 360, height: 200))
+            let drawn = render(BlockView(block: Block(.network, about: .machine("build"), width: width), content: content), size: CGSize(width: 360, height: 200))
             #expect(drawn.width > 0)
         }
-        let bar = render(MenuBarItem(block: Block(kind: .machineNetwork, subject: .machine("build"), width: .compact), content: content), size: CGSize(width: 160, height: 24))
+        let bar = render(MenuBarItem(block: Block(.network, about: .machine("build"), width: .compact), content: content), size: CGSize(width: 160, height: 24))
         #expect(bar.width > 0)
     }
 }

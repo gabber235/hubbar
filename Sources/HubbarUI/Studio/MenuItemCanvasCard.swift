@@ -352,11 +352,11 @@ struct MenuItemCanvasCard: View {
     /// Blocks that follow the account in use name nothing, since that changes.
     private func topicLabel(_ topic: MenuColumn.Topic?) -> String? {
         switch topic {
-        case nil, .one(.inUse)?: nil
-        case .mixed?: "Mixed"
-        case let .one(.pool(id))?: content.pools.first { $0.id == id }?.name ?? id
-        case let .one(.machine(id))?: content.machines.first { $0.id == id }?.name ?? id
-        case let .one(.creditAccount(id))?: content.credits.first { $0.sourceID == id }?.name ?? id
+        case let .one(subject)?:
+            guard case let .one(_, id) = subject else { return nil }
+            return content.entities(subject).first?.name ?? id
+        case .mixed?: return "Mixed"
+        case nil: return nil
         }
     }
 }

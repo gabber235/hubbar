@@ -20,7 +20,7 @@ public struct StudioBlockDrag: Equatable, Sendable {
 
     public enum Source: Equatable, Sendable {
         case existing(id: String, origin: SurfaceTarget)
-        case palette(kind: Block.Kind)
+        case palette(Block)
     }
 
     public let block: Block
@@ -36,8 +36,8 @@ public struct StudioBlockDrag: Equatable, Sendable {
         return false
     }
 
-    public var paletteKind: Block.Kind? {
-        if case let .palette(kind) = source { return kind }
+    public var paletteBlock: Block? {
+        if case let .palette(template) = source { return template }
         return nil
     }
 
@@ -51,9 +51,9 @@ public struct StudioBlockDrag: Equatable, Sendable {
         self.dropTarget = DropTarget(target: located.target, index: located.index)
     }
 
-    public init(paletteKind kind: Block.Kind, start: CGPoint, frame: CGRect) {
-        self.block = Block(kind: kind, width: .regular)
-        self.source = .palette(kind: kind)
+    public init(palette template: Block, start: CGPoint, frame: CGRect) {
+        self.block = template.placed(on: .menu, id: UUID().uuidString)
+        self.source = .palette(template)
         let previewSize = CGSize(width: min(max(frame.width, 140), 220), height: min(max(frame.height, 44), 96))
         self.size = previewSize
         self.grabOffset = CGPoint(x: previewSize.width / 2, y: 20)
@@ -69,17 +69,19 @@ public struct StudioBlockDrag: Equatable, Sendable {
             result.remove(block.id)
         }
         if let dropTarget,
-           result.targetExists(dropTarget.target),
-           dropTarget.target.surface.studioKinds.contains(block.kind) {
-            var placed = isNew ? block : (layout.block(block.id) ?? block)
-            if isNew {
-                placed.width = dropTarget.target.surface == .menuBar ? .compact : .regular
-            }
+           layout.takes(block, at: dropTarget.target) {
+            let placed = shown(on: dropTarget.target.surface, in: layout)
             var list = result[dropTarget.target]
             list.insert(placed, at: min(max(dropTarget.index, 0), list.count))
             result[dropTarget.target] = list
         }
         return result
+    }
+
+    /// The dragged block as `surface` gets it.
+    func shown(on surface: Surface, in layout: HubbarCore.Layout? = nil) -> Block {
+        if case let .palette(template) = source { return template.placed(on: surface, id: block.id) }
+        return layout?.block(block.id) ?? block
     }
 
     /// The id the drop spot's copy of the block is drawn under.
@@ -94,8 +96,7 @@ public struct StudioBlockDrag: Equatable, Sendable {
     public func preview(of layout: HubbarCore.Layout) -> HubbarCore.Layout {
         guard !isNew else { return apply(to: layout) }
         guard let dropTarget,
-              layout.targetExists(dropTarget.target),
-              dropTarget.target.surface.studioKinds.contains(block.kind) else { return layout }
+              layout.takes(block, at: dropTarget.target) else { return layout }
         var result = layout
         var copy = layout.block(block.id) ?? block
         copy.id = previewID
@@ -111,12 +112,11 @@ public struct StudioBlockDrag: Equatable, Sendable {
     }
 
     /// Returns `layout` with the dragged block in a new last column of `itemID`: what dropping it on
-    /// that menu's ghost column does. Nil when the block does not fit a menu or the item is gone.
+    /// that menu's ghost column does. Nil when the item is gone.
     public func applyAsNewColumn(in itemID: String, to layout: HubbarCore.Layout) -> (layout: HubbarCore.Layout, columnID: String)? {
-        guard Surface.menu.studioKinds.contains(block.kind) else { return nil }
         var result = layout
-        var placed = isNew ? block : (layout.block(block.id) ?? block)
-        if isNew { placed.width = .regular } else { result.remove(block.id) }
+        let placed = shown(on: .menu, in: layout)
+        if !isNew { result.remove(block.id) }
         guard let columnID = result.addColumn(to: itemID, blocks: [placed]) else { return nil }
         return (result, columnID)
     }
@@ -132,7 +132,7 @@ public struct StudioBlockDrag: Equatable, Sendable {
         blockFrames: [String: CGRect]
     ) -> DropTarget? {
         let candidates = targetFrames.filter { target, frame in
-            guard target.surface.studioKinds.contains(drag.block.kind) else { return false }
+            guard layout.takes(drag.block, at: target) else { return false }
             let insetX: CGFloat = -14
             let insetY: CGFloat = target.surface == .menuBar ? -14 : -10
             return frame.insetBy(dx: insetX, dy: insetY).contains(point)

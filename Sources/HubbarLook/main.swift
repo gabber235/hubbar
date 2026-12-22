@@ -22,8 +22,8 @@ let live = Sample.live
 let unconfigured = Sample.unconfigured
 
 /// A block set to a look, for the looks stills.
-func looked(_ id: String, _ kind: Block.Kind, _ options: [String: String], width: Block.Width = .regular) -> Block {
-    Block(id: id, kind: kind, width: width, options: options)
+func looked(_ id: String, _ metric: Metric, _ options: [String: String], width: Block.Width = .regular) -> Block {
+    Block(id: id, metric, width: width, options: options)
 }
 
 /// The connection sheet's history sync section, with the sync in the given state.
@@ -146,12 +146,12 @@ MainActor.assumeIsolated {
             // Every menu bar block at every width, one line each.
             for width in Block.Width.allCases {
                 var content = live
-                content.layout.menuBar = [Block.Kind.gauge, .name, .used, .outlook].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                content.layout.menuBar = [looked("gauge", .outlook, ["look": "symbol", "number": "off"])] + [Metric.name, .used, .outlook].map { Block(id: $0.rawValue, $0, width: width) }
                 try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-\(width.rawValue).png"))
-                content.layout.menuBar = [Block.Kind.pace, .perDay, .today, .spend, .models, .chance, .reset].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                content.layout.menuBar = [Metric.pace, .perDay, .today, .spend, .models, .chance, .reset].map { Block(id: $0.rawValue, $0, width: width) }
                 try still(MenuBarLabel(content: content).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-stats-\(width.rawValue).png"))
                 // Every stat block in the menu at this width.
-                content.layout.menu = [Block.Kind.pace, .perDay, .today, .reset, .chance, .spend, .models, .pastDays].map { Block(id: $0.rawValue, kind: $0, width: width) }
+                content.layout.menu = [Metric.pace, .perDay, .today, .reset, .chance, .spend, .models, .pastDays].map { Block(id: $0.rawValue, $0, width: width) }
                 try still(MenuView(content: content), appearance: appearance, to: folder.appending(path: "menu-stats-\(width.rawValue).png"))
             }
             // The menu bar looks: each shape, counting down, and a shape alone.
@@ -162,7 +162,7 @@ MainActor.assumeIsolated {
                 looked("arrow", .pace, ["look": "arrow"]),
                 looked("timer", .reset, ["look": "timer", "count": "down"]),
                 looked("heat", .pastDays, ["look": "heat", "number": "off"]),
-                looked("light", .gauge, ["look": "light"]),
+                looked("light", .outlook, ["look": "light", "number": "off"]),
             ]
             try still(MenuBarLabel(content: looks).padding(.horizontal, 8).padding(.vertical, 4), appearance: appearance, to: folder.appending(path: "menu-bar-looks.png"))
             // Every block's other looks in the menu, two stills of them.
@@ -171,7 +171,7 @@ MainActor.assumeIsolated {
                 looked("used-cells", .used, ["look": "cells"]),
                 looked("forecast", .outlook, ["look": "forecast"], width: .wide),
                 looked("timeline", .outlook, ["look": "timeline"], width: .wide),
-                Block(id: "timeline-out", kind: .outlook, subject: .pool("claude-spare"), width: .wide, options: ["look": "timeline"]),
+                Block(id: "timeline-out", .outlook, about: .pool("claude-spare"), width: .wide, options: ["look": "timeline"]),
                 looked("ahead", .pace, ["look": "aheadBehind"]),
                 looked("speed", .pace, ["look": "speedometer"]),
                 looked("compare", .perDay, ["look": "compare"]),
@@ -187,38 +187,39 @@ MainActor.assumeIsolated {
                 looked("list", .models, ["look": "list"]),
                 looked("donut", .models, ["look": "ring"]),
                 looked("total", .spend, ["look": "total"]),
-                looked("gauge-light", .gauge, ["look": "light"]),
+                looked("gauge-light", .outlook, ["look": "light", "number": "off"]),
                 looked("filling", .days, ["look": "filling"], width: .wide),
-                Block(id: "filling-out", kind: .days, subject: .pool("claude-spare"), width: .wide, options: ["look": "filling"]),
+                Block(id: "filling-out", .days, about: .pool("claude-spare"), width: .wide, options: ["look": "filling"]),
                 looked("heat", .pastDays, ["look": "heat"], width: .wide),
-                Block(id: "pools-cells", kind: .pools, options: ["look": "cells", "answer": "used"]),
-                Block(id: "accounts-battery", kind: .accounts, options: ["look": "battery"]),
+                Block(id: "pools-cells", shows: [.init(.outlook, ["look": "cells", "number": "off"]), .init(.used, ["look": "none"])], subject: .each(.budget)),
+                Block(id: "accounts-battery", shows: [.init(.provider), .init(.plan), .init(.used, ["look": "battery", "count": "down", "number": "off"])], subject: .each(.account)),
             ]
             try still(MenuView(content: looks), appearance: appearance, to: folder.appending(path: "menu-looks-more.png"))
             // The pop-up over each pool: one on track, one running out, one still learning.
             for pool in pools where pool.id != "d" {
                 try still(HoverView(content: live, pool: pool), appearance: appearance, to: folder.appending(path: "hover-\(pool.id).png"))
             }
-            // The layout editor, with nothing selected (the palette) and with a block selected.
-            for (name, selected) in [("editor", nil), ("editor-selected", "menu-outlook"), ("editor-menu-bar", "bar-outlook"), ("editor-tile", "menu-pace"), ("editor-pinned", "pinned"), ("editor-pools", "menu-pools"), ("editor-accounts", "menu-accounts")] as [(String, String?)] {
-                var shown = live.layout
-                shown.menu.insert(Block(id: "pinned", kind: .used, subject: .pool("claude-spare")), at: 1)
-                try still(LayoutEditor(layout: .constant(shown), content: live, selection: selected).frame(width: 1100, height: 1100), appearance: appearance, to: folder.appending(path: "\(name).png"))
-            }
-            // Every kind's inspector at full length, on each surface it can go, so every setting
-            // and its previews show; and every look a kind offers, drawn as the block draws it.
+            // Every metric's inspector at full length, on both surfaces, so every setting and its
+            // previews show; and every look a metric offers, drawn as the block draws it.
             for surface in [Surface.menu, .menuBar] {
-                for kind in surface.kinds {
-                    let block = Block(id: "inspected", kind: kind, width: surface == .menuBar ? .regular : .wide)
-                    try still(InspectorStill(block: block, on: surface, content: live), appearance: appearance, to: folder.appending(path: "inspector/\(surface.rawValue)-\(kind.rawValue).png"))
+                for block in LookSheet.blocks + Block.Topic.allCases.map({ Block(id: "\($0.rawValue)-each", each: $0) }) {
+                    var block = block
+                    block.width = surface == .menuBar ? .regular : .wide
+                    try still(InspectorStill(block: block, on: surface, content: live), appearance: appearance, to: folder.appending(path: "inspector/\(surface.rawValue)-\(block.id).png"))
                 }
-                for kind in LookSheet.kinds(on: surface) {
-                    try still(LookSheet(kind: kind, on: surface, content: live), appearance: appearance, to: folder.appending(path: "looks/\(surface.rawValue)-\(kind.rawValue).png"))
+                for block in LookSheet.blocks where LookSheet.hasLooks(block, on: surface) {
+                    try still(LookSheet(block: block, on: surface, content: live), appearance: appearance, to: folder.appending(path: "looks/\(surface.rawValue)-\(block.id).png"))
                 }
+            }
+            // What a new menu bar item about machines or credits starts with, its strip above its menu.
+            for start in [StartingPoint.machines, .credits] {
+                let blocks = start.blocks()
+                let entry = MenuBarEntry(name: start.rawValue, menuBar: blocks.menuBar, columns: [MenuColumn(blocks: blocks.menu)])
+                try still(VStack { MenuBarLabel(entry: entry, content: live); MenuView(content: live, entry: entry) }.padding(8), appearance: appearance, to: folder.appending(path: "item-\(start.rawValue).png"))
             }
             // A pool that runs out, as the headline.
             var runningOut = live
-            runningOut.layout.menu = [Block(kind: .outlook, subject: .pool("claude-spare"), width: .wide), Block(kind: .pools)]
+            runningOut.layout.menu = [Block(.outlook, about: .pool("claude-spare"), width: .wide), Block(each: .budget)]
             try still(MenuView(content: runningOut), appearance: appearance, to: folder.appending(path: "menu-running-out.png"))
             // A budget of three steps is one row: Main and Spare run out, and OpenRouter credits
             // pay until the reset, said in dollars.
@@ -228,7 +229,7 @@ MainActor.assumeIsolated {
             stepped.outlooks["claude"] = PoolOutlook(pool: "claude", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(86_400), spareAtReset: [AccountID(rawValue: "b"): 0])
             stepped.outlooks["claude/2"] = PoolOutlook(pool: "claude/2", runOutChance: 1, runsOutAt: Sample.now.addingTimeInterval(2 * 86_400), spareAtReset: [AccountID(rawValue: "a"): 0])
             stepped.outlooks["claude/3"] = PoolOutlook(pool: "claude/3", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 60], served: 57)
-            stepped.layout.menu = [Block(kind: .pools)]
+            stepped.layout.menu = [Block(each: .budget)]
             try still(MenuView(content: stepped), appearance: appearance, to: folder.appending(path: "menu-budget-steps.png"))
 
             // Multi-column dashboard pane combining AI Quotas, Machines (with T3 threads), and Cloud Credits.
@@ -236,21 +237,21 @@ MainActor.assumeIsolated {
                 id: "dashboard",
                 name: "Dashboard",
                 menuBar: [
-                    Block(kind: .name, width: .compact),
-                    Block(kind: .outlook, width: .regular),
-                    Block(kind: .machineCPU, subject: .machine("mac-studio"), width: .compact),
-                    Block(kind: .creditBalance, subject: .creditAccount("openrouter"), width: .compact),
+                    Block(.name, width: .compact),
+                    Block(.outlook, width: .regular),
+                    Block(.cpu, about: .machine("mac-studio"), width: .compact),
+                    Block(.balance, about: .creditAccount("openrouter"), width: .compact),
                 ],
                 columns: [
                     MenuColumn(id: "c1", title: "AI Quotas", width: 320, blocks: [
-                        Block(kind: .outlook, width: .wide),
-                        Block(kind: .pools, width: .wide),
+                        Block(.outlook, width: .wide),
+                        Block(each: .budget),
                     ]),
                     MenuColumn(id: "c2", title: "Machines & Credits", width: 320, blocks: [
-                        Block(kind: .machines, width: .wide),
-                        Block(kind: .machineProcesses, subject: .machine("mac-studio"), width: .wide),
-                        Block(kind: .credits, width: .wide),
-                        Block(kind: .creditBreakdown, subject: .creditAccount("openrouter"), width: .wide),
+                        Block(each: .machine),
+                        Block(shows: [.init(.threads), .init(.processes)], subject: .machine("mac-studio"), width: .wide),
+                        Block(each: .credit),
+                        Block(.breakdown, about: .creditAccount("openrouter"), width: .wide),
                     ]),
                 ],
                 presentation: .columns
@@ -271,19 +272,19 @@ MainActor.assumeIsolated {
             // Machine and Cloud Credit hover popups.
             if let machine = live.machines.first {
                 let machinePanel = HoverPanelLayout(id: "hover-machine", name: "Machine", trigger: .machine, blocks: [
-                    Block(kind: .machineCPU, width: .regular),
-                    Block(kind: .machineMemory, width: .regular),
-                    Block(kind: .machineDisk, width: .wide),
-                    Block(kind: .machineNetwork, width: .wide),
-                    Block(kind: .machineProcesses, width: .wide),
+                    Block(.cpu, about: .follow(.machine), width: .regular),
+                    Block(.memory, about: .follow(.machine), width: .regular),
+                    Block(.disk, about: .follow(.machine), width: .wide),
+                    Block(.network, about: .follow(.machine), width: .wide),
+                    Block(shows: [.init(.threads), .init(.processes)], subject: .follow(.machine), width: .wide),
                 ])
                 try still(HoverView(content: live, subject: .machine(machine.id), panel: machinePanel), appearance: appearance, to: folder.appending(path: "hover-machine.png"))
             }
             if let credit = live.credits.first {
                 let creditPanel = HoverPanelLayout(id: "hover-credit", name: "Credits", trigger: .creditAccount, blocks: [
-                    Block(kind: .creditBalance, width: .regular),
-                    Block(kind: .creditBurn, width: .regular),
-                    Block(kind: .creditBreakdown, width: .wide),
+                    Block(.balance, about: .follow(.credit), width: .regular),
+                    Block(.burn, about: .follow(.credit), width: .regular),
+                    Block(.breakdown, about: .follow(.credit), width: .wide),
                 ])
                 try still(HoverView(content: live, subject: .creditAccount(credit.sourceID), panel: creditPanel), appearance: appearance, to: folder.appending(path: "hover-credit.png"))
             }
@@ -291,10 +292,10 @@ MainActor.assumeIsolated {
             // Multi-window limits still: shows both 5-hour and Weekly bars in Used/Left and Pools.
             var multiWindow = live
             multiWindow.layout.menu = [
-                Block(id: "mw-used-all", kind: .used, subject: .pool("claude-spare"), width: .wide, options: ["count": "down", "window": "all"]),
-                Block(id: "mw-used-5h", kind: .used, subject: .pool("claude-spare"), width: .regular, options: ["count": "up", "window": "short"]),
-                Block(id: "mw-reset-all", kind: .reset, subject: .pool("claude-spare"), width: .regular, options: ["count": "down", "window": "all"]),
-                Block(id: "mw-pools-all", kind: .pools, width: .wide, options: ["answer": "left", "window": "all"]),
+                Block(id: "mw-used-all", .used, about: .pool("claude-spare"), width: .wide, options: ["count": "down", "window": "all"]),
+                Block(id: "mw-used-5h", .used, about: .pool("claude-spare"), width: .regular, options: ["count": "up", "window": "short"]),
+                Block(id: "mw-reset-all", .reset, about: .pool("claude-spare"), width: .regular, options: ["count": "down", "window": "all"]),
+                Block(id: "mw-pools-all", .used, about: .each(.budget), width: .wide, options: ["count": "down", "window": "all"]),
             ]
             try still(MenuView(content: multiWindow), appearance: appearance, to: folder.appending(path: "menu-multi-window.png"))
 

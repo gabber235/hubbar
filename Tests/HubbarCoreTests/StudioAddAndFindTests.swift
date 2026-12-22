@@ -59,6 +59,22 @@ struct StudioAddAndFindTests {
         #expect(StudioCommand.score("show", title: "Show everything", detail: "") == 3)
     }
 
+    /// A new menu bar item is about what was chosen, and shows it right away.
+    @Test func aNewItemStartsWithWhatItIsAbout() throws {
+        let content = StudioAndBlocksViewTests().richContent()
+        for (choice, topic) in [(StudioItemChoice.budgets, Block.Topic.budget), (.machines, .machine), (.credits, .credit)] {
+            let stage = Stage(content.layout)
+            stage.studio(content: content).addItem(choice, at: CanvasPoint(x: 1, y: 2))
+            let item = try #require(stage.layout.items.last)
+            #expect(item.menuBar.allSatisfy { $0.subject.topic == topic && BlockView.shows($0, content, on: .menuBar) })
+            #expect(item.columns[0].blocks.contains { $0.subject == .each(topic) && BlockView.shows($0, content) })
+            #expect(stage.layout.canvas[.item(item.id)] == CanvasPoint(x: 1, y: 2))
+        }
+        let stage = Stage(content.layout)
+        stage.studio(content: content).addItem(.empty, at: CanvasPoint(x: 0, y: 0))
+        #expect(stage.layout.items.last?.menuBar.isEmpty == true && stage.layout.items.last?.columns.flatMap(\.blocks).isEmpty == true)
+    }
+
     /// Every kind in the Add menu makes one thing of that kind and selects it; a source and a
     /// budget go to the app to save.
     @Test func theAddMenuMakesEachKind() {

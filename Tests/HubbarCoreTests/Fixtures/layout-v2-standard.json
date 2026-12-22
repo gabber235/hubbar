@@ -1,0 +1,138 @@
+{
+  "canvas": {
+    "positions": {}
+  },
+  "hoverPanels": [
+    {
+      "id": "pool-default",
+      "name": "Pool details",
+      "trigger": "pool",
+      "width": 300,
+      "blocks": [
+        {
+          "id": "hover-name",
+          "kind": "name",
+          "subject": "inUse",
+          "width": "wide",
+          "options": {}
+        },
+        {
+          "id": "hover-today",
+          "kind": "today",
+          "subject": "inUse",
+          "width": "wide",
+          "options": {}
+        },
+        {
+          "id": "hover-pace",
+          "kind": "pace",
+          "subject": "inUse",
+          "width": "regular",
+          "options": {}
+        },
+        {
+          "id": "hover-per-day",
+          "kind": "perDay",
+          "subject": "inUse",
+          "width": "regular",
+          "options": {}
+        },
+        {
+          "id": "hover-past-days",
+          "kind": "pastDays",
+          "subject": "inUse",
+          "width": "wide",
+          "options": {}
+        },
+        {
+          "id": "hover-spend",
+          "kind": "spend",
+          "subject": "inUse",
+          "width": "regular",
+          "options": {}
+        },
+        {
+          "id": "hover-models",
+          "kind": "models",
+          "subject": "inUse",
+          "width": "regular",
+          "options": {}
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "main",
+      "name": "Main",
+      "defaultHoverID": "pool-default",
+      "presentation": "columns",
+      "menuBar": [
+        {
+          "id": "bar-name",
+          "kind": "name",
+          "subject": "inUse",
+          "width": "compact",
+          "options": {}
+        },
+        {
+          "id": "bar-outlook",
+          "kind": "outlook",
+          "subject": "inUse",
+          "width": "regular",
+          "options": {}
+        }
+      ],
+      "columns": [
+        {
+          "id": "col-1",
+          "width": 320,
+          "blocks": [
+            {
+              "id": "menu-outlook",
+              "kind": "outlook",
+              "subject": "inUse",
+              "width": "wide",
+              "options": {}
+            },
+            {
+              "id": "menu-pace",
+              "kind": "pace",
+              "subject": "inUse",
+              "width": "regular",
+              "options": {}
+            },
+            {
+              "id": "menu-per-day",
+              "kind": "perDay",
+              "subject": "inUse",
+              "width": "regular",
+              "options": {}
+            },
+            {
+              "id": "menu-days",
+              "kind": "days",
+              "subject": "inUse",
+              "width": "wide",
+              "options": {}
+            },
+            {
+              "id": "menu-pools",
+              "kind": "pools",
+              "subject": "inUse",
+              "width": "wide",
+              "options": {}
+            },
+            {
+              "id": "menu-accounts",
+              "kind": "accounts",
+              "subject": "inUse",
+              "width": "wide",
+              "options": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

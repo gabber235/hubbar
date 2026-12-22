@@ -25,62 +25,58 @@ public enum StartingPoint: String, CaseIterable, Identifiable, Sendable {
         case .aiSubscriptions:
             let hub = SourceConfig.cliProxy(id: "hub", url: URL(string: "https://cliproxy.example.net")!)
             let budget = Config.Budget(id: "claude", name: "Claude", short: "C", steps: [.accounts([])])
-            let pool = Block.Subject.pool(budget.id)
-            let itemID = Self.place(
-                name: "Claude",
-                menuBar: [Block(kind: .name, subject: pool, width: .compact), Block(kind: .outlook, subject: pool, width: .regular)],
-                menu: [
-                    Block(kind: .outlook, subject: pool, width: .wide),
-                    Block(kind: .pace, subject: pool, width: .regular),
-                    Block(kind: .perDay, subject: pool, width: .regular),
-                    Block(kind: .pools, width: .wide),
-                    Block(kind: .accounts, width: .wide),
-                ],
-                in: &layout
-            )
+            let itemID = Self.place(name: "Claude", blocks(about: .pool(budget.id)), in: &layout)
             return Setup(sources: [hub], budgets: [budget], layout: layout, itemID: itemID)
         case .machines:
             let mac = SourceConfig(id: "this-mac", kind: .machine, name: thisMac, options: ["url": "http://localhost:9410"])
-            let machine = Block.Subject.machine(mac.id)
-            let itemID = Self.place(
-                name: thisMac,
-                menuBar: [Block(kind: .machineCPU, subject: machine, width: .compact), Block(kind: .machineMemory, subject: machine, width: .compact)],
-                menu: [
-                    Block(kind: .machineCPU, subject: machine, width: .wide),
-                    Block(kind: .machineMemory, subject: machine, width: .wide),
-                    Block(kind: .machineDisk, subject: machine, width: .wide),
-                    Block(kind: .machineProcesses, subject: machine, width: .wide),
-                    Block(kind: .machines, width: .wide),
-                ],
-                in: &layout
-            )
+            let itemID = Self.place(name: thisMac, blocks(), in: &layout)
             return Setup(sources: [mac], budgets: [], layout: layout, itemID: itemID)
         case .credits:
             let openRouter = SourceConfig(id: "openrouter", kind: .cloudCredits, name: "OpenRouter", options: ["provider": "openrouter"])
-            let account = Block.Subject.creditAccount(openRouter.id)
-            let itemID = Self.place(
-                name: "Credits",
-                menuBar: [Block(kind: .creditBalance, subject: account, width: .compact)],
-                menu: [
-                    Block(kind: .creditBalance, subject: account, width: .wide),
-                    Block(kind: .creditBurn, subject: account, width: .wide),
-                    Block(kind: .creditBreakdown, subject: account, width: .wide),
-                ],
-                in: &layout
-            )
+            let itemID = Self.place(name: "Credits", blocks(), in: &layout)
             return Setup(sources: [openRouter], budgets: [], layout: layout, itemID: itemID)
         }
     }
 
+    /// The strip and menu of a menu bar item about this: the budget in use (or `budget`), every
+    /// machine, or every credit account. Ones added later show up by themselves.
+    public func blocks(about budget: Block.Subject = .inUse) -> (menuBar: [Block], menu: [Block]) {
+        switch self {
+        case .aiSubscriptions:
+            ([Block(.name, about: budget, width: .compact), Block(.outlook, about: budget)], [
+                Block(.outlook, about: budget, width: .wide),
+                Block(.pace, about: budget),
+                Block(.perDay, about: budget),
+                Block(each: .budget),
+                Block(each: .account),
+            ])
+        case .machines:
+            ([Block(shows: [Block.Shown(.cpu), Block.Shown(.memory)], subject: .each(.machine), width: .compact)], [
+                Block(each: .machine),
+                Block(.cpu, about: .follow(.machine)),
+                Block(.memory, about: .follow(.machine)),
+                Block(.disk, about: .follow(.machine), width: .wide),
+                Block(shows: [Block.Shown(.threads), Block.Shown(.processes)], subject: .follow(.machine), width: .wide),
+            ])
+        case .credits:
+            ([Block(.balance, about: .each(.credit), width: .compact)], [
+                Block(each: .credit),
+                Block(.spend, about: .all(.credit)),
+                Block(.burn, about: .all(.credit)),
+                Block(.breakdown, about: .all(.credit), width: .wide),
+            ])
+        }
+    }
+
     /// Fills the untouched first item, or adds a new one, and returns its id.
-    private static func place(name: String, menuBar: [Block], menu: [Block], in layout: inout Layout) -> String {
+    private static func place(name: String, _ blocks: (menuBar: [Block], menu: [Block]), in layout: inout Layout) -> String {
         let standard = Layout.standard.items[0]
         if layout.items.count == 1, layout.items[0] == standard {
             layout.items[0].name = name
-            layout.items[0].menuBar = menuBar
-            layout.items[0].columns = [MenuColumn(id: "col-1", blocks: menu)]
+            layout.items[0].menuBar = blocks.menuBar
+            layout.items[0].columns = [MenuColumn(id: "col-1", blocks: blocks.menu)]
             return layout.items[0].id
         }
-        return layout.addMenuBarItem(name: name, menuBar: menuBar, blocks: menu)
+        return layout.addMenuBarItem(name: name, menuBar: blocks.menuBar, blocks: blocks.menu)
     }
 }

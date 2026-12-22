@@ -1,0 +1,30 @@
+{
+  "canvas": { "positions": { "item:main": { "x": 10, "y": 20 } } },
+  "hoverPanels": [
+    { "id": "pool-default", "name": "Budget details", "trigger": "pool", "width": 300, "blocks": [{ "id": "h1", "kind": "today", "subject": "inUse", "width": "wide", "options": {} }] }
+  ],
+  "items": [
+    {
+      "id": "main", "name": "Budgets", "defaultHoverID": "pool-default", "presentation": "columns",
+      "menuBar": [{ "id": "g", "kind": "gauge", "subject": "inUse", "width": "regular", "options": {} }],
+      "columns": [{ "id": "col-1", "width": 320, "blocks": [
+        { "id": "p", "kind": "pools", "subject": "inUse", "width": "wide", "options": { "answer": "left", "look": "cells", "hoverPanel": "pool-default" } },
+        { "id": "p-all", "kind": "pools", "subject": "inUse", "width": "wide", "options": { "answer": "used", "window": "all" } },
+        { "id": "a", "kind": "accounts", "subject": "inUse", "width": "wide", "options": { "look": "numbers", "plan": "off" } },
+        { "id": "c", "kind": "credits", "subject": "inUse", "width": "wide", "options": {} },
+        { "id": "s", "kind": "spend", "subject": "pool:claude/2", "width": "regular", "options": { "look": "total" } }
+      ] }]
+    },
+    {
+      "id": "item-2", "name": "Machines", "defaultHoverID": "pool-default", "presentation": "columns",
+      "menuBar": [],
+      "columns": [{ "id": "item-2-col-1", "width": 320, "blocks": [
+        { "id": "m1", "kind": "machineCPU", "subject": "machine:build-one", "width": "regular", "options": {} },
+        { "id": "m2", "kind": "machineCPU", "subject": "machine:build-two", "width": "regular", "options": {} },
+        { "id": "m3", "kind": "machineProcesses", "subject": "inUse", "width": "wide", "options": {} },
+        { "id": "b", "kind": "creditBalance", "subject": "credit:router", "width": "compact", "options": {} },
+        { "id": "ms", "kind": "machines", "subject": "inUse", "width": "wide", "options": {} }
+      ] }]
+    }
+  ]
+}

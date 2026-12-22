@@ -1,153 +1,223 @@
 import HubbarCore
 import SwiftUI
 
-/// Draws one block in the menu or the pop-up, by kind. A kind this version does not know draws
-/// nothing.
+/// Draws one block in a menu or a hover panel: its metrics under each other, or a list with a row
+/// for each it is about. What this version does not know draws nothing.
 struct BlockView: View {
     let block: Block
     let content: MenuContent
 
     var body: some View {
-        let wide = block.width == .wide
-        let look = block.look(on: .menu)
-        switch block.kind {
-        case .name: NameBlock(block: block, content: content)
-        case .used: UsedBlock.View(block: block, content: content)
-        case .reset: ResetBlock.View(block: block, content: content)
-        case .outlook: OutlookBlock.View(block: block, content: content)
-        case .pools: PoolsBlock(block: block, content: content)
-        case .accounts: AccountsBlock(block: block, content: content)
-        case .gauge: GaugeBlock.View(block: block, content: content)
-        case .pastDays: PastDaysBlock(block: block, content: content)
-        case .days: DaysBlock(block: block, content: content)
-        case .today:
-            stat { pool in
-                if look == .line {
-                    TodayBlock.Graph(pool: pool, content: content, wide: wide)
-                } else {
-                    figure(pool, look)
+        let entities = content.entities(block.subject)
+        if block.isList, let topic = block.subject.topic {
+            VStack(alignment: .leading, spacing: 0) {
+                ListTitle(text: topic.listTitle)
+                ForEach(entities, id: \.key) { ListRow(entity: $0, block: block, content: content) }
+            }
+        } else if let entity = entities.first {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(block.uses(on: .menu)) { use in
+                    MetricView(use: use, readings: use.readings(of: entity, content))
                 }
             }
-        case .models:
-            stat { ModelsBlock.graphic($0, content, figure: Self.figure(block, content), legend: block.isOn(.legend, on: .menu)) }
-        case .machines:
-            MachinesBlock(block: block, content: content)
-        case .machineCPU:
-            if let machine = content.machine(block.subject) {
-                MachineCPUBlock.View(machine: machine, width: block.width)
-            }
-        case .machineMemory:
-            if let machine = content.machine(block.subject) {
-                MachineMemoryBlock.View(machine: machine, width: block.width)
-            }
-        case .machineDisk:
-            if let machine = content.machine(block.subject) {
-                MachineDiskBlock.View(machine: machine, width: block.width)
-            }
-        case .machineNetwork:
-            if let machine = content.machine(block.subject) {
-                MachineNetworkBlock.View(machine: machine, width: block.width)
-            }
-        case .machineProcesses:
-            if let machine = content.machine(block.subject) {
-                MachineProcessesBlock(machine: machine)
-            }
-        case .credits:
-            CreditsBlock(block: block, content: content)
-        case .creditBalance:
-            if let credit = content.credit(block.subject) {
-                CreditBalanceBlock.View(credit: credit, width: block.width)
-            }
-        case .creditBurn:
-            if let credit = content.credit(block.subject) {
-                CreditBurnBlock.View(credit: credit, width: block.width)
-            }
-        case .creditBreakdown:
-            if let credit = content.credit(block.subject) {
-                CreditBreakdownBlock(credit: credit)
-            }
-        default:
-            stat { figure($0, look) }
-        }
-    }
-
-    @ViewBuilder
-    private func stat<Graphic: View>(@ViewBuilder graphic: @escaping (Pool) -> Graphic) -> some View {
-        if let pool = content.pool(block.subject), let reading = Self.reading(block, content) {
-            StatView(reading: reading, width: block.width) { graphic(pool) }
-        }
-    }
-
-    @ViewBuilder
-    private func figure(_ pool: Pool, _ look: Look) -> some View {
-        if let figure = Self.figure(block, content) {
-            FigureView(figure: figure, height: block.width == .wide ? 40 : 28)
-        }
-    }
-
-    /// The block's reading, for the kinds that have one, counted the way it is set on `surface`.
-    @MainActor
-    static func reading(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Reading? {
-        switch block.kind {
-        case .machineCPU:
-            return content.machine(block.subject).map(MachineCPUBlock.reading)
-        case .machineMemory:
-            return content.machine(block.subject).map(MachineMemoryBlock.reading)
-        case .machineDisk:
-            return content.machine(block.subject).flatMap(MachineDiskBlock.reading)
-        case .machineNetwork:
-            return content.machine(block.subject).flatMap(MachineNetworkBlock.reading)
-        case .creditBalance:
-            return content.credit(block.subject).map(CreditBalanceBlock.reading)
-        case .creditBurn:
-            return content.credit(block.subject).map(CreditBurnBlock.reading)
-        default:
-            break
-        }
-        guard let pool = content.pool(block.subject) else { return nil }
-        let down = block.countsDown(on: surface)
-        let window = block.windowSelection(on: surface)
-        return switch block.kind {
-        case .name: Reading(title: "Name", value: pool.name, help: pool.name)
-        case .outlook: OutlookBlock.reading(pool, content, down: down)
-        case .used: UsedBlock.reading(pool, content, down: down, window: window)
-        case .pace: PaceBlock.reading(pool, content)
-        case .perDay: PerDayBlock.reading(pool, content)
-        case .today: TodayBlock.reading(pool, content)
-        case .spend: SpendBlock.reading(pool, content)
-        case .models: ModelsBlock.reading(pool, content)
-        case .chance: ChanceBlock.reading(pool, content, down: down)
-        case .reset: ResetBlock.reading(pool, content, down: down, window: window)
-        case .days: DaysBlock.reading(pool, content)
-        case .pastDays: PastDaysBlock.reading(pool, content, days: surface == .menuBar ? 7 : DaysBlock.count(block))
-        default: nil
         }
     }
 
     /// Whether the block has anything to draw, so an empty one does not leave a gap.
     @MainActor
-    static func shows(_ block: Block, _ content: MenuContent) -> Bool {
-        switch block.kind {
-        case .pools: !content.pools.isEmpty
-        case .accounts: !content.accounts.isEmpty
-        case .gauge: content.pool(block.subject) != nil
-        case .machines: !content.machines.isEmpty
-        case .machineCPU, .machineMemory: content.machine(block.subject) != nil
-        case .machineDisk: content.machine(block.subject).map { !$0.snapshot.disks.isEmpty } ?? false
-        case .machineNetwork: content.machine(block.subject)?.snapshot.network != nil
-        case .machineProcesses:
-            content.machine(block.subject).map { !$0.snapshot.topCPUProcesses.isEmpty || !$0.snapshot.t3Threads.isEmpty } ?? false
-        case .credits: !content.credits.isEmpty
-        case .creditBalance, .creditBurn: content.credit(block.subject) != nil
-        case .creditBreakdown:
-            content.credit(block.subject).map { !$0.breakdown.isEmpty } ?? false
-        default: reading(block, content) != nil
+    static func shows(_ block: Block, _ content: MenuContent, on surface: Surface = .menu) -> Bool {
+        let entities = content.entities(block.subject)
+        if block.isList, surface != .menuBar { return !entities.isEmpty }
+        return block.uses(on: surface).contains { use in entities.contains { !use.readings(of: $0, content).isEmpty } }
+    }
+}
+
+/// One metric in a menu: a name as a heading, one reading as a tile, several under each other.
+private struct MetricView: View {
+    let use: MetricUse
+    let readings: [Reading]
+
+    var body: some View {
+        let (width, number) = (use.block.width, use.isOn(.number))
+        if use.info?.place == .name, let name = readings.first {
+            HStack(alignment: .firstTextBaseline) {
+                Text(name.value).font(width == .wide ? .system(size: 17, weight: .semibold, design: .rounded) : .headline)
+                Spacer(minLength: 8)
+                if let caption = name.caption {
+                    Text(verbatim: caption).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                }
+            }
+        } else if readings.count > 1 {
+            ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
+                WindowStatView(reading: reading, width: width, figure: use.figure(reading), number: number)
+            }
+        } else if let reading = readings.first {
+            StatView(reading: reading, width: width, figure: use.figure(reading), number: number, legend: use.isOn(.legend))
+        }
+    }
+}
+
+/// One of a list on one line: its mark and name, then what its block shows about it. One graph
+/// stands before the text; more go on a line of their own.
+struct ListRow: View {
+    let entity: any BlockEntity
+    let block: Block
+    let content: MenuContent
+
+    @MainActor
+    private struct Item: Identifiable {
+        nonisolated let id: Int
+        let use: MetricUse
+        let readings: [Reading]
+        let figures: [Figure]
+
+        var tone: Reading.Tone { readings.map(\.tone).max { $0.weight < $1.weight } ?? .plain }
+        /// Of several limits on one line no single tone would be true.
+        var textTone: Reading.Tone { readings.count == 1 ? tone : .plain }
+    }
+
+    var body: some View {
+        let items = block.uses(on: .menu).map { use in
+            let readings = use.readings(of: entity, content)
+            return Item(id: use.id, use: use, readings: readings, figures: readings.compactMap(use.figure))
+        }.filter { !$0.readings.isEmpty }
+        let ends = items.filter { $0.use.info?.place == .end }
+        let drawn = ends.filter { !$0.figures.isEmpty }
+        let texts = ends.filter { $0.use.isOn(.number) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if let color = dot(ends.first?.tone ?? .plain) {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                        .accessibilityLabel(entity is Account ? (isBusy ? "Serving requests now" : "Idle") : "")
+                }
+                ForEach(items.filter { $0.use.info?.place == .lead }) { item in
+                    ForEach(Array(item.readings.compactMap { $0.graph[.symbol] }.enumerated()), id: \.offset) { _, mark in
+                        FigureView(figure: mark, size: .row(width: 64)).foregroundStyle(.secondary)
+                    }
+                }
+                Text(entity.name).fontWeight(entity is MachineState || entity is CreditSnapshot ? .medium : .regular).lineLimit(1)
+                ForEach(items.filter { $0.use.info?.place == .badge }) { item in
+                    if let reading = item.readings.first {
+                        Text(verbatim: reading.value + (reading.barUnit ?? ""))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                            .lineLimit(1)
+                            .fixedSize()
+                            .help(reading.help)
+                    }
+                }
+                if let account = entity as? Account, case let .unavailable(until) = account.status {
+                    Text(verbatim: until.map { "back at \(content.moment($0))" } ?? "unavailable")
+                        .font(.caption)
+                        .foregroundStyle(Palette.tight)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if drawn.count == 1 { figures(drawn[0], .row(width: drawn[0].figures.count > 1 && !stacks(drawn[0]) ? 28 : 64)) }
+                ForEach(texts) { item in
+                    let leads = item.id == texts.first?.id && item.use.info?.rowTitle == nil
+                    Text(verbatim: Self.text(item.readings, item.use.info?.rowTitle))
+                        .font(leads ? .callout : .caption)
+                        .foregroundStyle(item.textTone.weight > 0 ? item.textTone.text : leads && drawn.isEmpty ? .primary : .secondary)
+                        .frame(minWidth: leads && drawn.count == 1 ? 92 : leads ? nil : 34, alignment: .trailing)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .layoutPriority(1)
+                        .help(item.readings.first?.help ?? "")
+                }
+                .lineLimit(1)
+            }
+            if drawn.count > 1 {
+                HStack(spacing: 8) { ForEach(drawn) { figures($0, .line) } }
+            }
+        }
+        .font(.callout)
+        .modifier(HoverHighlight())
+        .hoverPopUp(for: hovered, content: content, panelID: block.hoverPanelID)
+    }
+
+    private func figures(_ item: Item, _ size: FigureSize) -> some View {
+        let layout = stacks(item) ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            ForEach(Array(item.figures.enumerated()), id: \.offset) { index, figure in
+                FigureView(figure: figure, size: size)
+                    .help(item.readings[safe: index]?.help ?? "")
+                    .accessibilityLabel(item.readings[safe: index]?.help ?? "")
+            }
         }
     }
 
-    /// Kinds that always take a row of their own.
-    static func takesRow(_ kind: Block.Kind) -> Bool {
-        [.pools, .accounts, .machines, .machineProcesses, .credits, .creditBreakdown].contains(kind)
+    /// A budget's limits lie over each other, so they compare; an account's stand in line.
+    private func stacks(_ item: Item) -> Bool {
+        entity is Pool && item.figures.count > 1 && [.bar, .cells].contains(item.use.look)
+    }
+
+    /// "38% spare", "CPU 12%", "5h 55% · 7d 88%".
+    static func text(_ readings: [Reading], _ title: String?) -> String {
+        let values = readings.count > 1
+            ? readings.map { "\($0.window?.shortLabel ?? "") \($0.value)" }.joined(separator: " · ")
+            : readings.first.map { $0.row ?? $0.value + ($0.barUnit ?? "") } ?? ""
+        return title.map { "\($0) \(values)" } ?? values
+    }
+
+    private var isBusy: Bool { (entity as? Account).map { $0.id == content.busy } ?? false }
+
+    /// What the dot before the name says: whether an account is at work, or how a machine or
+    /// credit account is doing. A budget's own graph says that already.
+    private func dot(_ tone: Reading.Tone) -> Color? {
+        switch entity {
+        case is Pool: nil
+        case is Account: isBusy ? Palette.used : Color.secondary.opacity(0.35)
+        default: tone.fill
+        }
+    }
+
+    /// An account opens the panel of its budget.
+    private var hovered: Block.Subject? {
+        guard let account = entity as? Account else { return entity.subject }
+        return content.pools.first { $0.accounts.contains(account.id) }?.subject
+    }
+}
+
+private extension Reading.Tone {
+    /// How much it asks for attention.
+    var weight: Int {
+        switch self {
+        case .plain, .quiet: 0
+        case .tight: 1
+        case .out: 2
+        }
+    }
+}
+
+/// A block as the studio shows it on `surface`: the block itself, or its name while it has
+/// nothing to draw.
+struct BlockFace: View {
+    let block: Block
+    let surface: Surface
+    let content: MenuContent
+
+    var body: some View {
+        if surface == .menuBar {
+            Group {
+                if BlockView.shows(block, content, on: .menuBar) {
+                    MenuBarItem(block: block, content: content)
+                } else {
+                    Text(block.face.title).foregroundStyle(.secondary)
+                }
+            }
+            .font(.system(size: 13, weight: .medium))
+            .monospacedDigit()
+        } else if BlockView.shows(block, content) {
+            BlockView(block: block, content: content)
+        } else {
+            Label(block.face.title, systemImage: block.face.symbol)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -181,10 +251,9 @@ struct BlockStack: View {
     static func rows(_ blocks: [Block]) -> [[Block]] {
         var rows: [[Block]] = []
         for block in blocks {
-            let alone = block.width == .wide || BlockView.takesRow(block.kind)
             let fits = block.width == .compact ? 3 : 2
-            if !alone, let last = rows.last, let first = last.first, first.width == block.width,
-               first.width != .wide, !BlockView.takesRow(first.kind), last.count < fits {
+            if block.width != .wide, !block.takesRow, let last = rows.last, let first = last.first,
+               first.width == block.width, !first.takesRow, last.count < fits {
                 rows[rows.count - 1].append(block)
             } else {
                 rows.append([block])

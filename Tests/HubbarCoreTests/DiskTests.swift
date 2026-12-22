@@ -84,31 +84,27 @@ struct DiskTests {
             DiskUsage(name: "Macintosh HD", mountPoint: "/", totalBytes: 1000 * gib, availableBytes: 400 * gib),
             DiskUsage(name: "Archive", mountPoint: "/Volumes/Archive", totalBytes: 4000 * gib, availableBytes: 200 * gib),
         ]
-        let reading = MachineDiskBlock.reading(machine(disks))
+        let reading = Block(.disk, about: .machine("build")).reading(of: machine(disks))
         #expect(reading?.value == 95.0.percent)
         #expect(reading?.caption == "200 GB free on Archive")
         #expect(reading?.tone == .out)
-        #expect(MachineDiskBlock.reading(machine([])) == nil)
-        #expect(MachineDiskBlock.tone(50) == .plain && MachineDiskBlock.tone(82) == .tight)
+        #expect(Block(.disk, about: .machine("build")).reading(of: machine([])) == nil)
+        #expect(Reading.Tone.of(50, tight: 80, out: 90) == .plain && Reading.Tone.of(82, tight: 80, out: 90) == .tight)
 
         var content = StudioAndBlocksViewTests().richContent()
         content.machines = [machine(disks), machine([])]
         content.machines[1].id = "empty"
-        let block = Block(kind: .machineDisk, subject: .machine("build"), width: .wide)
+        let block = Block(.disk, about: .machine("build"), width: .wide)
         #expect(BlockView.shows(block, content))
-        #expect(!BlockView.shows(Block(kind: .machineDisk, subject: .machine("empty")), content))
-        #expect(MenuBarItem.shows(Block(kind: .machineDisk, subject: .machine("build"), width: .compact), content))
-        #expect(BlockInfo.of(.machineDisk).title == "Machine Disk")
-        for surface in [Surface.menuBar, .menu, .hover] {
-            #expect(surface.studioKinds.contains(.machineDisk))
-        }
+        #expect(!BlockView.shows(Block(.disk, about: .machine("empty")), content))
+        #expect(showsInBar(Block(.disk, about: .machine("build"), width: .compact), content))
         for width in Block.Width.allCases {
-            let drawn = render(BlockView(block: Block(kind: .machineDisk, subject: .machine("build"), width: width), content: content), size: CGSize(width: 360, height: 200))
+            let drawn = render(BlockView(block: Block(.disk, about: .machine("build"), width: width), content: content), size: CGSize(width: 360, height: 200))
             #expect(drawn.width > 0)
         }
-        let bar = render(MenuBarItem(block: Block(kind: .machineDisk, subject: .machine("build"), width: .compact), content: content), size: CGSize(width: 120, height: 24))
+        let bar = render(MenuBarItem(block: Block(.disk, about: .machine("build"), width: .compact), content: content), size: CGSize(width: 120, height: 24))
         #expect(bar.width > 0)
-        let list = render(MachinesBlock(block: Block(kind: .machines), content: content), size: CGSize(width: 360, height: 200))
+        let list = render(BlockView(block: Block(each: .machine), content: content), size: CGSize(width: 360, height: 200))
         #expect(list.width > 0)
     }
 }

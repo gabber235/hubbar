@@ -4,29 +4,6 @@ import Foundation
 public enum Surface: String, CaseIterable, Sendable, Codable {
     case menuBar, menu, hover
 
-    /// The kinds that make sense here. The menu bar draws only compact readings; a hover pop-up
-    /// focuses on one subject so it skips top-level pool/account lists.
-    public var kinds: [Block.Kind] {
-        let stats: [Block.Kind] = [.pace, .perDay, .today, .spend, .models, .chance, .reset]
-        return switch self {
-        case .menuBar: [.name, .used, .outlook, .gauge] + stats + [.days, .pastDays]
-        case .menu: [.outlook, .days, .pools, .used, .name, .gauge, .accounts] + stats + [.pastDays]
-        case .hover: [.outlook, .days, .used, .name, .gauge] + stats + [.pastDays]
-        }
-    }
-
-    /// All block kinds including machines and cloud credits, used by the unified studio.
-    public var studioKinds: [Block.Kind] {
-        switch self {
-        case .menuBar:
-            kinds + [.machineCPU, .machineMemory, .machineDisk, .machineNetwork, .creditBalance]
-        case .menu:
-            kinds + [.machines, .machineCPU, .machineMemory, .machineDisk, .machineNetwork, .machineProcesses, .credits, .creditBalance, .creditBurn, .creditBreakdown]
-        case .hover:
-            kinds + [.machineCPU, .machineMemory, .machineDisk, .machineNetwork, .machineProcesses, .creditBalance, .creditBurn, .creditBreakdown]
-        }
-    }
-
     /// Whether blocks here choose their subject; in a hover pop-up the hovered row is the subject.
     public var choosesSubject: Bool { self != .hover }
 }
@@ -46,25 +23,8 @@ public enum SurfaceTarget: Hashable, Sendable {
     }
 }
 
-/// Every change the layout editor and infinite canvas studio make, as plain operations on `Layout`.
+/// Every change the studio makes, as plain operations on `Layout`.
 public extension Layout {
-    subscript(surface: Surface) -> [Block] {
-        get {
-            switch surface {
-            case .menuBar: menuBar
-            case .menu: menu
-            case .hover: hover
-            }
-        }
-        set {
-            switch surface {
-            case .menuBar: menuBar = newValue
-            case .menu: menu = newValue
-            case .hover: hover = newValue
-            }
-        }
-    }
-
     subscript(target: SurfaceTarget) -> [Block] {
         get {
             switch target {
@@ -91,14 +51,6 @@ public extension Layout {
         }
     }
 
-    /// Where a block is across the primary item's surfaces (legacy single-item API).
-    func locate(_ id: String) -> (surface: Surface, index: Int)? {
-        for surface in Surface.allCases {
-            if let index = self[surface].firstIndex(where: { $0.id == id }) { return (surface, index) }
-        }
-        return nil
-    }
-
     /// Where a block lives anywhere across all menu bar items, columns, and hover panels.
     func locateAnywhere(_ id: String) -> (target: SurfaceTarget, index: Int)? {
         for item in items {
@@ -123,16 +75,6 @@ public extension Layout {
         locateAnywhere(id).map { self[$0.target][$0.index] }
     }
 
-    /// Adds a new block of `kind` at `index` (clamped), unless the surface does not take that kind.
-    /// Returns the new block's id.
-    @discardableResult
-    mutating func insert(_ kind: Block.Kind, into surface: Surface, at index: Int) -> String? {
-        guard surface.kinds.contains(kind) else { return nil }
-        let block = Block(kind: kind, width: surface == .menuBar ? .compact : .regular)
-        self[surface].insert(block, at: min(max(index, 0), self[surface].count))
-        return block.id
-    }
-
     /// Whether `target` currently exists in this layout.
     func targetExists(_ target: SurfaceTarget) -> Bool {
         switch target {
@@ -145,57 +87,41 @@ public extension Layout {
         }
     }
 
-    /// Inserts a new block of `kind` into any menu bar item, column, or hover panel.
+    /// Whether `target` can show `block`. Every block fits every menu bar and menu; a hover panel
+    /// only takes what it can say about the rows it opens over.
+    func takes(_ block: Block, at target: SurfaceTarget) -> Bool {
+        guard case let .hover(panelID) = target else { return targetExists(target) }
+        guard let panel = hoverPanels.first(where: { $0.id == panelID }) else { return false }
+        return panel.trigger.topic == nil || panel.trigger.topic == block.subject.topic || panel.blocks.contains { $0.id == block.id }
+    }
+
+    /// Puts a new block at `index` (clamped). Returns its id, or nil when `target` cannot take it.
     @discardableResult
-    mutating func insert(_ kind: Block.Kind, into target: SurfaceTarget, at index: Int, subject: Block.Subject = .inUse) -> String? {
-        guard targetExists(target), target.surface.studioKinds.contains(kind) else { return nil }
-        let block = Block(kind: kind, subject: subject, width: target.surface == .menuBar ? .compact : .regular)
-        var list = self[target]
-        list.insert(block, at: min(max(index, 0), list.count))
-        self[target] = list
+    mutating func insert(_ block: Block, into target: SurfaceTarget, at index: Int) -> String? {
+        guard takes(block, at: target) else { return nil }
+        self[target].insert(block, at: min(max(index, 0), self[target].count))
         return block.id
     }
 
-    /// Moves a block to `index` on `surface` (legacy single-item API).
-    mutating func move(_ id: String, to surface: Surface, at index: Int) {
-        guard let from = locate(id) else { return }
-        let block = self[from.surface][from.index]
-        guard surface.kinds.contains(block.kind) else { return }
-        self[from.surface].remove(at: from.index)
-        var target = index
-        if from.surface == surface, from.index < index { target -= 1 }
-        self[surface].insert(block, at: min(max(target, 0), self[surface].count))
-    }
-
-    /// Moves a block across any menu bar items, columns, or hover panels.
+    /// Moves a block to `index` in any menu bar item, column or hover panel; a position after the
+    /// block's own counts it as still there.
     mutating func move(_ id: String, to target: SurfaceTarget, at index: Int) {
         guard let from = locateAnywhere(id) else { return }
         let block = self[from.target][from.index]
-        guard target.surface.studioKinds.contains(block.kind) else { return }
-        var sourceList = self[from.target]
-        sourceList.remove(at: from.index)
-        self[from.target] = sourceList
-
-        var destIndex = index
-        if from.target == target, from.index < index { destIndex -= 1 }
-        var destList = self[target]
-        destList.insert(block, at: min(max(destIndex, 0), destList.count))
-        self[target] = destList
+        guard takes(block, at: target) else { return }
+        self[from.target].remove(at: from.index)
+        insert(block, into: target, at: from.target == target && from.index < index ? index - 1 : index)
     }
 
     mutating func remove(_ id: String) {
         guard let at = locateAnywhere(id) else { return }
-        var list = self[at.target]
-        list.remove(at: at.index)
-        self[at.target] = list
+        self[at.target].remove(at: at.index)
     }
 
     /// Replaces the block with the same id anywhere in the layout.
     mutating func update(_ block: Block) {
         guard let at = locateAnywhere(block.id) else { return }
-        var list = self[at.target]
-        list[at.index] = block
-        self[at.target] = list
+        self[at.target][at.index] = block
     }
 
     // MARK: Multi-Menu-Bar, Columns & Hover Panels
@@ -208,8 +134,7 @@ public extension Layout {
             name: name,
             menuBar: menuBar,
             columns: [MenuColumn(id: "\(id)-col-1", blocks: blocks)],
-            presentation: presentation,
-            defaultHoverID: hoverPanels.first?.id
+            presentation: presentation
         )
         items.append(entry)
         return id
@@ -253,10 +178,27 @@ public extension Layout {
     }
 
     mutating func removeHoverPanel(_ id: String) {
+        let trigger = hoverPanels.first { $0.id == id }?.trigger
         hoverPanels.removeAll { $0.id == id }
         for index in items.indices where items[index].defaultHoverID == id {
-            items[index].defaultHoverID = hoverPanels.first?.id
+            items[index].defaultHoverID = hoverPanels.first { $0.trigger == trigger }?.id
         }
         canvas[.hover(id)] = nil
+    }
+}
+
+public extension HoverPanelLayout {
+    /// Opens the panel over other rows. Blocks that say nothing about those go, and a panel left
+    /// empty starts with what such rows usually want.
+    mutating func open(over trigger: Trigger) {
+        self.trigger = trigger
+        guard let topic = trigger.topic else { return }
+        blocks.removeAll { $0.subject.topic != topic }
+        guard blocks.isEmpty else { return }
+        blocks = Self.startingBlocks(about: topic).map { block in
+            var block = block
+            block.id = UUID().uuidString
+            return block
+        }
     }
 }

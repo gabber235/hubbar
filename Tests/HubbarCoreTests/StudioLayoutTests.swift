@@ -8,8 +8,8 @@ struct StudioLayoutTests {
         var layout = Layout.standard
         let secondID = layout.addMenuBarItem(
             name: "Machines",
-            menuBar: [Block(kind: .machineCPU, subject: .machine("mac-studio"), width: .compact)],
-            blocks: [Block(kind: .machines, width: .wide)],
+            menuBar: [Block(.cpu, about: .machine("mac-studio"), width: .compact)],
+            blocks: [Block(each: .machine, width: .wide)],
             presentation: .pages
         )
         #expect(layout.items.count == 2)
@@ -18,13 +18,13 @@ struct StudioLayoutTests {
         let col2Optional = layout.addColumn(to: secondID, title: "Processes", width: 360)
         let col2 = try #require(col2Optional)
         let colTarget = SurfaceTarget.column(itemID: secondID, columnID: col2)
-        let insertedOptional = layout.insert(.machineProcesses, into: colTarget, at: 0, subject: .machine("mac-studio"))
+        let insertedOptional = layout.insert(Block(.processes, about: .machine("mac-studio")), into: colTarget, at: 0)
         let inserted = try #require(insertedOptional)
         #expect(layout.locateAnywhere(inserted)?.target == colTarget)
         #expect(layout.block(inserted)?.subject == .machine("mac-studio"))
 
-        let hoverID = layout.addHoverPanel(name: "Machine Details", trigger: .machine, blocks: [Block(kind: .machineCPU)])
-        #expect(layout.hoverPanel(trigger: .machine)?.id == hoverID)
+        let hoverID = layout.addHoverPanel(name: "Machine Details", trigger: .machine, blocks: [Block(.cpu, about: .follow(.machine))])
+        #expect(layout.hoverPanel(about: .machine)?.id == hoverID)
 
         // Round-trip through JSON
         let data = try JSONEncoder().encode(layout)
@@ -53,9 +53,9 @@ struct StudioLayoutTests {
         #expect(!layout.menu.contains(where: { $0.id == "menu-outlook" }))
 
         var updated = try #require(layout.block("menu-outlook"))
-        updated.options["hoverPanel"] = "pool-default"
+        updated.hoverPanelID = "pool-default"
         layout.update(updated)
-        #expect(layout.block("menu-outlook")?.options["hoverPanel"] == "pool-default")
+        #expect(layout.block("menu-outlook")?.hoverPanelID == "pool-default")
     }
 
     @Test func removingAHoverPanelRepointsMenusThatOpenedIt() {
@@ -92,9 +92,9 @@ struct StudioLayoutTests {
         var column = MenuColumn(id: "c")
         #expect(column.topic == nil)
         #expect(column.shownTitle(at: 1) == "Column 2")
-        column.blocks = [Block(kind: .outlook, subject: .pool("claude")), Block(kind: .pace, subject: .pool("claude"))]
+        column.blocks = [Block(.outlook, about: .pool("claude")), Block(.pace, about: .pool("claude"))]
         #expect(column.topic == .one(.pool("claude")))
-        column.blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
+        column.blocks.append(Block(.cpu, about: .machine("mac-studio")))
         #expect(column.topic == .mixed)
         column.title = "Claude"
         #expect(column.shownTitle(at: 1) == "Claude")
@@ -110,14 +110,11 @@ struct StudioLayoutTests {
         #expect(placed.layout.items[0].columns.last?.blocks == [moved])
         #expect(!placed.layout.items[0].columns[0].blocks.contains { $0.id == moved.id })
 
-        let fresh = StudioBlockDrag(paletteKind: .pace, start: .zero, frame: .zero)
+        let fresh = StudioBlockDrag(palette: Block(.pace), start: .zero, frame: .zero)
         let added = try #require(fresh.applyAsNewColumn(in: "main", to: layout))
-        #expect(added.layout.items[0].columns.last?.blocks.map(\.kind) == [.pace])
+        #expect(added.layout.items[0].columns.last?.blocks.flatMap(\.shows) == [.init(.pace)])
         #expect(added.layout.items[0].columns[0] == layout.items[0].columns[0])
 
-        // A kind that does not fit a menu makes no column.
-        let unknown = StudioBlockDrag(paletteKind: Block.Kind(rawValue: "nope"), start: .zero, frame: .zero)
-        #expect(unknown.applyAsNewColumn(in: "main", to: layout) == nil)
         #expect(fresh.applyAsNewColumn(in: "gone", to: layout) == nil)
     }
 
@@ -149,7 +146,7 @@ struct StudioLayoutTests {
         #expect(drag.apply(to: layout).block(moved.id) == nil)
 
         // A new block from the Block panel has no view to keep, so it is drawn where it lands.
-        var fresh = StudioBlockDrag(paletteKind: .pace, start: .zero, frame: .zero)
+        var fresh = StudioBlockDrag(palette: Block(.pace), start: .zero, frame: .zero)
         fresh.dropTarget = StudioBlockDrag.DropTarget(target: other, index: 0)
         #expect(fresh.heldID == nil && fresh.preview(of: layout) == fresh.apply(to: layout))
     }

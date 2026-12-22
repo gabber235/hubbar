@@ -2,22 +2,24 @@ import HubbarCore
 import SwiftUI
 
 /// The one Add menu: every kind of thing the studio makes, each with a line on what it is for.
-/// Source asks which kind next, in the same panel.
+/// Source asks which kind next, and a menu bar item what it is about, in the same panel.
 struct StudioAddMenu: View {
     let add: (StudioAddKind) -> Void
     let addSource: (StudioSourceChoice) -> Void
+    var addItem: (StudioItemChoice) -> Void = { _ in }
     let close: () -> Void
 
     @State var choosingSource = false
+    @State var choosingItem = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                if choosingSource {
+                if choosingSource || choosingItem {
                     Button {
-                        choosingSource = false
+                        (choosingSource, choosingItem) = (false, false)
                     } label: {
-                        Label("Add a source", systemImage: "chevron.left")
+                        Label(choosingSource ? "Add a source" : "Add a menu bar item", systemImage: "chevron.left")
                     }
                     .buttonStyle(.plain)
                     .font(.headline)
@@ -40,10 +42,18 @@ struct StudioAddMenu: View {
                 ForEach(StudioSourceChoice.allCases) { choice in
                     StudioMenuRow(title: choice.title, summary: choice.summary, symbol: choice.symbol) { addSource(choice) }
                 }
+            } else if choosingItem {
+                ForEach(StudioItemChoice.allCases) { choice in
+                    StudioMenuRow(title: choice.title, summary: choice.summary, symbol: choice.symbol) { addItem(choice) }
+                }
             } else {
                 ForEach(StudioAddKind.allCases) { kind in
-                    StudioMenuRow(title: kind.title, summary: kind.summary, symbol: kind.symbol, more: kind == .source) {
-                        if kind == .source { choosingSource = true } else { add(kind) }
+                    StudioMenuRow(title: kind.title, summary: kind.summary, symbol: kind.symbol, more: kind == .source || kind == .menuBarItem) {
+                        switch kind {
+                        case .source: choosingSource = true
+                        case .menuBarItem: choosingItem = true
+                        default: add(kind)
+                        }
                     }
                 }
             }
@@ -253,7 +263,7 @@ struct StudioLiveMenuBar: View {
 
     @ViewBuilder
     private func itemLabel(_ item: MenuBarEntry) -> some View {
-        let shown = item.menuBar.filter { MenuBarItem.shows($0, content) }
+        let shown = item.menuBar.filter { BlockView.shows($0, content, on: .menuBar) }
         if shown.isEmpty {
             Text(item.name).font(.system(size: 13, weight: .medium))
         } else {

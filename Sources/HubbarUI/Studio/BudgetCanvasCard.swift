@@ -512,7 +512,7 @@ struct BudgetCanvasCard: View {
         case .accounts:
             let pool = content.pools.first { $0.id == Pool.stepID(budget: budget.id, index: index) }
             let title = content.stepTitle(step, budgets: budgets)
-            let answer = pool.map { PoolsBlock.answer($0, content, "outlook") }
+            let answer = pool.map { content.answer($0) }
             let out = pool.flatMap { content.outlooks[$0.id]?.runsOutAt } != nil
             return StepWords(title: title, value: answer, warn: out)
         case .credits:

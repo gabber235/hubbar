@@ -1,0 +1,113 @@
+{
+  "menuBar": [
+    {
+      "id": "bar-name",
+      "kind": "name",
+      "subject": "inUse",
+      "width": "compact",
+      "options": {}
+    },
+    {
+      "id": "bar-outlook",
+      "kind": "outlook",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    }
+  ],
+  "menu": [
+    {
+      "id": "menu-outlook",
+      "kind": "outlook",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "menu-pace",
+      "kind": "pace",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    },
+    {
+      "id": "menu-per-day",
+      "kind": "perDay",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    },
+    {
+      "id": "menu-days",
+      "kind": "days",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "menu-pools",
+      "kind": "pools",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "menu-accounts",
+      "kind": "accounts",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    }
+  ],
+  "hover": [
+    {
+      "id": "hover-name",
+      "kind": "name",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "hover-today",
+      "kind": "today",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "hover-pace",
+      "kind": "pace",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    },
+    {
+      "id": "hover-per-day",
+      "kind": "perDay",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    },
+    {
+      "id": "hover-past-days",
+      "kind": "pastDays",
+      "subject": "inUse",
+      "width": "wide",
+      "options": {}
+    },
+    {
+      "id": "hover-spend",
+      "kind": "spend",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    },
+    {
+      "id": "hover-models",
+      "kind": "models",
+      "subject": "inUse",
+      "width": "regular",
+      "options": {}
+    }
+  ]
+}

@@ -35,10 +35,9 @@ func playStudioMenu(to folder: URL) async throws -> [String] {
     // 2. Its plus line opens the block library there; a click on the first block adds it and closes it.
     try await rig.click(card(MenuSpots.columnX(1) + 60, MenuSpots.emptyPlusY))
     try rig.snapshot("menu-3-library-open")
-    let firstKind = Surface.menu.studioKinds.first
     try await rig.click(MenuSpots.firstTile(below: card(MenuSpots.columnX(1) + 10, MenuSpots.emptyPlusY + 8), in: rig))
     try rig.snapshot("menu-4-block-added")
-    rig.check(columns().last?.blocks.map(\.kind) == firstKind.map { [$0] }, "the plus line's library adds the clicked block in that column")
+    rig.check(columns().last?.blocks.map(\.subject) == [.each(.budget)], "the plus line's library adds the clicked block in that column")
 
     // 3. Drag the first column's top block onto the ghost column: it lands in a column of its own.
     let moved = firstBlocks.first

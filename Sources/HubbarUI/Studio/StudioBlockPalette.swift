@@ -12,7 +12,8 @@ struct StudioBlockPalette: View {
     /// The spot a plus line opened the panel for, or nil when the toolbar opened it.
     var insertAt: StudioBlockDrag.DropTarget? = nil
     let dragCallbacks: StudioDragCallbacks
-    let draggingPaletteKind: Block.Kind?
+    /// The palette's block being dragged, if any.
+    let dragging: Block?
     let rootSpace: String
     let close: () -> Void
 
@@ -54,13 +55,13 @@ struct StudioBlockPalette: View {
             }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(shownKinds(for: target), id: \.self) { kind in
-                        tile(kind, into: target)
+                    ForEach(shown(for: target)) { template in
+                        tile(template, into: target)
                     }
                 }
             }
             .scrollIndicators(.never)
-            .scrollDisabled(draggingPaletteKind != nil)
+            .scrollDisabled(dragging != nil)
         }
         .padding(14)
         .frame(width: Self.width)
@@ -70,21 +71,34 @@ struct StudioBlockPalette: View {
         .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
     }
 
-    /// The kinds the surface takes whose name or line fits the search, best fit first.
-    private func shownKinds(for target: SurfaceTarget) -> [Block.Kind] {
-        StudioCommand.ranked(target.surface.studioKinds, by: search, title: { BlockInfo.of($0).title }, detail: { BlockInfo.of($0).summary })
+    /// One of each kind of block, by what it is about: a list, then each metric.
+    static let templates: [Block] = Block.Topic.allCases.flatMap { topic in
+        [Block(id: "each \(topic.rawValue)", each: topic)] + MetricInfo.all.filter { $0.topic == topic }.map {
+            Block(id: "\(topic.rawValue) \($0.metric.rawValue)", $0.metric, about: .follow(topic))
+        }
     }
 
-    private func tile(_ kind: Block.Kind, into target: SurfaceTarget) -> some View {
-        let info = BlockInfo.of(kind)
+    /// The blocks the surface takes whose name, topic or line fits the search, best fit first.
+    private func shown(for target: SurfaceTarget) -> [Block] {
+        StudioCommand.ranked(Self.templates.filter { layout.takes($0, at: target) }, by: search, title: Self.title, detail: { $0.face.summary })
+    }
+
+    /// Several topics have a name, a use or a spend, so a machine's, credit's or account's says whose.
+    static func title(_ template: Block) -> String {
+        guard !template.isList, let topic = template.subject.topic, topic != .budget else { return template.face.title }
+        return "\(topic.noun.split(separator: " ")[0].capitalized) \(template.face.title)"
+    }
+
+    private func tile(_ template: Block, into target: SurfaceTarget) -> some View {
+        let face = template.face
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Image(systemName: info.symbol).foregroundStyle(Palette.used)
-                Text(info.title)
+                Image(systemName: face.symbol).foregroundStyle(Palette.used)
+                Text(Self.title(template))
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
-            Text(info.summary)
+            Text(face.summary)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -94,16 +108,16 @@ struct StudioBlockPalette: View {
         .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.10)))
-        .opacity(draggingPaletteKind == kind ? 0.45 : 1)
+        .opacity(dragging == template ? 0.45 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .onTapGesture {
-            if let id = layout.insert(kind, into: target, at: insertAt?.index ?? layout[target].count) {
+            if let id = layout.insert(template.placed(on: target.surface, id: UUID().uuidString), into: target, at: insertAt?.index ?? layout[target].count) {
                 selection = .block(id)
             }
             if insertAt != nil { close() }
         }
-        .studioBlockDrag(.palette(kind: kind), space: rootSpace, callbacks: dragCallbacks)
-        .help(info.summary)
+        .studioBlockDrag(.palette(template), space: rootSpace, callbacks: dragCallbacks)
+        .help(face.summary)
     }
 
     /// Where a click adds a block: the surface last edited, else the first item's first column.
@@ -130,5 +144,19 @@ struct StudioBlockPalette: View {
         guard let item = layout.items.first(where: { $0.id == itemID }),
               let index = item.columns.firstIndex(where: { $0.id == columnID }) else { return "a column" }
         return "\(item.columns[index].shownTitle(at: index)) in \(item.name)"
+    }
+}
+
+extension Block {
+    /// A palette's block as it lands on `surface`: narrow in a menu bar, where a list shows only
+    /// its first number for each.
+    func placed(on surface: Surface, id: String) -> Block {
+        var block = self
+        block.id = id
+        block.width = surface == .menuBar ? .compact : isList ? .wide : .regular
+        if surface == .menuBar, isList, let topic = subject.topic {
+            block.shows = [Shown(topic == .machine ? .cpu : topic == .credit ? .balance : topic == .budget ? .outlook : .used)]
+        }
+        return block
     }
 }

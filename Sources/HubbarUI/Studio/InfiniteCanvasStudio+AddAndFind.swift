@@ -31,6 +31,10 @@ extension InfiniteCanvasStudio {
                 closeAddMenu()
                 addSource(choice.kind, at: spot?.world)
             },
+            addItem: { choice in
+                closeAddMenu()
+                addItem(choice, at: spot?.world ?? visibleCenter)
+            },
             close: closeAddMenu
         )
         .transition(.opacity)
@@ -60,18 +64,12 @@ extension InfiniteCanvasStudio {
             if editor.notice == nil { place(.pool(id), at: spot) }
             selection = .pool(id)
         case .menuBarItem:
-            let id = layout.addMenuBarItem(
-                name: "Item \(layout.items.count + 1)",
-                menuBar: [Block(kind: .name, width: .compact), Block(kind: .outlook, width: .regular)],
-                blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]
-            )
-            place(.item(id), at: spot)
-            selection = .menuItem(id)
+            addItem(.budgets, at: spot)
         case .hoverPanel:
             let id = layout.addHoverPanel(
                 name: "Hover \(layout.hoverPanels.count + 1)",
                 trigger: .pool,
-                blocks: [Block(kind: .name, width: .wide), Block(kind: .today, width: .wide)]
+                blocks: [Block(.name, width: .wide), Block(.today, width: .wide)]
             )
             place(.hover(id), at: spot)
             selection = .hoverPanel(id)
@@ -87,6 +85,15 @@ extension InfiniteCanvasStudio {
             editCanvas { id = $0.addNote(centeredOn: spot) }
             selection = .note(id)
         }
+    }
+
+    /// Makes a menu bar item with a useful strip and menu about what was chosen, and selects it.
+    func addItem(_ choice: StudioItemChoice, at spot: CanvasPoint) {
+        let blocks = choice.start?.blocks() ?? (menuBar: [], menu: [])
+        let name = choice == .machines || choice == .credits ? choice.title : "Item \(layout.items.count + 1)"
+        let id = layout.addMenuBarItem(name: name, menuBar: blocks.menuBar, blocks: blocks.menu)
+        place(.item(id), at: spot)
+        selection = .menuItem(id)
     }
 
     /// Puts a new box's top left at `spot`.
@@ -199,9 +206,14 @@ extension InfiniteCanvasStudio {
             })
         }
 
-        for kind in StudioAddKind.allCases where kind != .source {
+        for kind in StudioAddKind.allCases where kind != .source && kind != .menuBarItem {
             found.append(StudioCommand(id: "add:\(kind.rawValue)", title: "Add a \(kind.title.lowercased())", detail: kind.summary, symbol: kind.symbol, group: .add) {
                 add(kind)
+            })
+        }
+        for choice in StudioItemChoice.allCases {
+            found.append(StudioCommand(id: "add-item:\(choice.rawValue)", title: "Add a menu bar item: \(choice.title)", detail: choice.summary, symbol: choice.symbol, group: .add) {
+                addItem(choice, at: visibleCenter)
             })
         }
         for choice in StudioSourceChoice.allCases {

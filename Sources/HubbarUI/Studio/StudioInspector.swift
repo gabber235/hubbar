@@ -24,7 +24,7 @@ struct StudioInspector: View {
         case let .block(id):
             if let located = layout.locateAnywhere(id), let block = layout.block(id) {
                 let count = layout[located.target].count
-                let destinations = compatibleTargets(for: block.kind)
+                let destinations = compatibleTargets(for: block)
                 VStack(spacing: 0) {
                     if count > 1 || destinations.count > 1 {
                         HStack(spacing: 8) {
@@ -167,24 +167,11 @@ struct StudioInspector: View {
         }
     }
 
-    private func compatibleTargets(for kind: Block.Kind) -> [SurfaceTarget] {
-        var targets: [SurfaceTarget] = []
-        for item in layout.items {
-            if Surface.menuBar.studioKinds.contains(kind) {
-                targets.append(.menuBar(itemID: item.id))
-            }
-            if Surface.menu.studioKinds.contains(kind) {
-                for col in item.columns {
-                    targets.append(.column(itemID: item.id, columnID: col.id))
-                }
-            }
-        }
-        if Surface.hover.studioKinds.contains(kind) {
-            for panel in layout.hoverPanels {
-                targets.append(.hover(panelID: panel.id))
-            }
-        }
-        return targets
+    private func compatibleTargets(for block: Block) -> [SurfaceTarget] {
+        let targets = layout.items.flatMap { item in
+            [.menuBar(itemID: item.id)] + item.columns.map { SurfaceTarget.column(itemID: item.id, columnID: $0.id) }
+        } + layout.hoverPanels.map { .hover(panelID: $0.id) }
+        return targets.filter { layout.takes(block, at: $0) }
     }
 
     private func targetLabel(_ target: SurfaceTarget) -> String {
@@ -774,7 +761,7 @@ private struct HoverPanelInspectorView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Trigger").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Trigger", selection: $panel.trigger) {
+                    Picker("Trigger", selection: Binding(get: { panel.trigger }, set: { panel.open(over: $0) })) {
                         Text("Budget Row").tag(HoverPanelLayout.Trigger.pool)
                         Text("Machine Row").tag(HoverPanelLayout.Trigger.machine)
                         Text("Cloud Credits Row").tag(HoverPanelLayout.Trigger.creditAccount)

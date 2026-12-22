@@ -236,7 +236,7 @@ public struct InfiniteCanvasStudio: View {
             activeTarget: activeTarget,
             insertAt: palettePlace?.insertAt,
             dragCallbacks: dragCallbacks,
-            draggingPaletteKind: blockDrag?.paletteKind,
+            dragging: blockDrag?.paletteBlock,
             rootSpace: Self.rootSpace,
             close: closePalette
         )
@@ -666,8 +666,8 @@ public struct InfiniteCanvasStudio: View {
             let started: StudioBlockDrag? = switch source {
             case let .existing(id, _):
                 StudioBlockDrag(existingBlockID: id, in: layout, start: value.startLocation, frame: frame)
-            case let .palette(kind):
-                StudioBlockDrag(paletteKind: kind, start: value.startLocation, frame: frame)
+            case let .palette(template):
+                StudioBlockDrag(palette: template, start: value.startLocation, frame: frame)
             }
             guard let started else { return }
             blockDrag = started
@@ -717,7 +717,7 @@ public struct InfiniteCanvasStudio: View {
 
     /// The menu whose ghost column a dragged block is over, when it is over no other spot.
     private func ghostTarget(of drag: StudioBlockDrag?) -> String? {
-        guard let drag, drag.dropTarget == nil, Surface.menu.studioKinds.contains(drag.block.kind) else { return nil }
+        guard let drag, drag.dropTarget == nil else { return nil }
         return ghostFrames.first { $0.value.contains(drag.location) }?.key
     }
 
@@ -913,34 +913,15 @@ private struct LiftedStudioBlock: View {
             case .palette: .menu
             }
         }()
-        var block = drag.block
-        if drag.isNew {
-            block.width = surface == .menuBar ? .compact : .regular
-        }
+        let block = drag.shown(on: surface)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Group {
             if surface == .menuBar {
-                Group {
-                    if MenuBarItem.shows(block, content) {
-                        MenuBarItem(block: block, content: content)
-                    } else {
-                        Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 13, weight: .medium))
-                .monospacedDigit()
+                BlockFace(block: block, surface: surface, content: content)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
             } else {
-                Group {
-                    if BlockView.shows(block, content) {
-                        BlockView(block: block, content: content)
-                    } else {
-                        Label(BlockInfo.of(block.kind).title, systemImage: BlockInfo.of(block.kind).symbol)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                BlockFace(block: block, surface: surface, content: content)
                 .padding(8)
                 .frame(width: max(140, drag.size.width), alignment: .leading)
             }
@@ -1092,7 +1073,7 @@ private struct SourceCanvasCard: View {
                         Text(verbatim: "CPU \(snapshot.cpuPercent.percent)")
                         if let disk = snapshot.fullestDisk {
                             Text(verbatim: "Disk \(disk.usedPercent.percent)")
-                                .foregroundStyle(disk.usedPercent >= 80 ? MachineDiskBlock.tone(disk.usedPercent).text : .secondary)
+                                .foregroundStyle(disk.tone == .plain ? .secondary : disk.tone.text)
                         }
                     }
                     .font(.caption2.monospacedDigit())
@@ -1166,11 +1147,11 @@ struct PoolCanvasCard: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer()
-                Text(verbatim: PoolsBlock.answer(pool, content, "outlook"))
+                Text(verbatim: content.answer(pool))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            PoolShape(pool: pool, content: content, look: .bar)
+            PoolMeter(pool: pool, content: content, height: 5).frame(width: 64)
             HStack(spacing: 6) {
                 Text("\(pool.accounts.count) account\(pool.accounts.count == 1 ? "" : "s")")
                     .font(.caption2)
@@ -1310,27 +1291,11 @@ struct StudioBlockChip: View {
         let surface = target.surface
         Group {
             if surface == .menuBar {
-                Group {
-                    if MenuBarItem.shows(block, content) {
-                        MenuBarItem(block: block, content: content)
-                    } else {
-                        Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 13, weight: .medium))
-                .monospacedDigit()
+                BlockFace(block: block, surface: surface, content: content)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
             } else {
-                Group {
-                    if BlockView.shows(block, content) {
-                        BlockView(block: block, content: content)
-                    } else {
-                        Label(BlockInfo.of(block.kind).title, systemImage: BlockInfo.of(block.kind).symbol)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                BlockFace(block: block, surface: surface, content: content)
                 .padding(6)
             }
         }

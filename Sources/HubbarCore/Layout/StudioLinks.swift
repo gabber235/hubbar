@@ -131,9 +131,13 @@ public enum StudioLinks {
             for hoverID in linked {
                 links.append(StudioLink(from: .item(item.id), to: .hover(hoverID), kind: .hover))
             }
-            // With no panel picked, the item still opens the layout's fallback panel, so that wire
-            // is shown but cannot be removed.
-            if linked.isEmpty, let fallback = document.layout.hoverPanel() {
+            // With no panel picked, the item's rows still open the layout's panel for what they are
+            // about, so that wire is shown but cannot be removed.
+            let topics = Set((item.menuBar + item.columns.flatMap(\.blocks)).filter(\.isList).compactMap { $0.subject.topic == .account ? .budget : $0.subject.topic })
+            let fallbacks = document.layout.hoverPanels.filter { panel in
+                (topics.isEmpty ? [.budget] : topics).contains { document.layout.hoverPanel(about: $0)?.id == panel.id }
+            }
+            for fallback in linked.isEmpty ? fallbacks : [] {
                 links.append(StudioLink(
                     from: .item(item.id),
                     to: .hover(fallback.id),
@@ -226,15 +230,15 @@ public enum StudioLinks {
 
         case let (.pool(poolID), .item(itemID)):
             guard pools.contains(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
-            return add(Block(kind: .outlook, subject: .pool(poolID), width: .wide), showing: .pool(poolID), to: itemID, in: result)
+            return add(Block(.outlook, about: .pool(poolID), width: .wide), showing: .pool(poolID), to: itemID, in: result)
 
         case let (.source(sourceID), .item(itemID)):
             guard let source = world.source(sourceID) else { return .failure(StudioRefusal("That source no longer exists.")) }
             switch source.kind {
             case .machine:
-                return add(Block(kind: .machineCPU, subject: .machine(sourceID), width: .wide), showing: .machine(sourceID), to: itemID, in: result)
+                return add(Block(.cpu, about: .machine(sourceID), width: .wide), showing: .machine(sourceID), to: itemID, in: result)
             case .cloudCredits:
-                return add(Block(kind: .creditBalance, subject: .creditAccount(sourceID), width: .wide), showing: .creditAccount(sourceID), to: itemID, in: result)
+                return add(Block(.balance, about: .creditAccount(sourceID), width: .wide), showing: .creditAccount(sourceID), to: itemID, in: result)
             default:
                 return .failure(StudioRefusal("Quotas reach a menu through a budget. Link \(source.displayName) to a budget, then the budget to the menu bar item."))
             }
@@ -293,8 +297,8 @@ public enum StudioLinks {
                 result.layout.items[index].defaultHoverID = nil
             }
             func unhook(_ blocks: inout [Block]) {
-                for i in blocks.indices where blocks[i].options["hoverPanel"] == hoverID {
-                    blocks[i].options.removeValue(forKey: "hoverPanel")
+                for i in blocks.indices where blocks[i].hoverPanelID == hoverID {
+                    blocks[i].hoverPanelID = nil
                 }
             }
             unhook(&result.layout.items[index].menuBar)
@@ -327,40 +331,36 @@ public enum StudioLinks {
         }
 
         for block in blocks {
-            let title = blockTitle(block.kind)
+            let title = block.shows.first?.metric.rawValue ?? ""
             switch block.subject {
-            case let .pool(id) where poolIDs.contains(id):
-                specific.append(.pool(id))
-            case let .machine(id), let .creditAccount(id):
+            case let .one(.budget, id):
+                if poolIDs.contains(id) { specific.append(.pool(id)) }
+            case let .one(.machine, id), let .one(.credit, id):
                 if world.source(id) != nil { specific.append(.source(id)) }
-            case .inUse:
-                switch block.kind {
-                case .pools, .accounts:
-                    for id in poolIDs.sorted() { lock(.pool(id), "The \(title) block in this menu shows every budget. Remove that block to unlink.") }
-                case .machines:
-                    for source in world.sources where source.kind == .machine {
-                        lock(.source(source.id), "The \(title) block in this menu shows every machine. Remove that block to unlink.")
-                    }
-                case .credits:
-                    for source in world.sources where source.kind == .cloudCredits {
-                        lock(.source(source.id), "The \(title) block in this menu shows every credit provider. Remove that block to unlink.")
-                    }
-                case .machineCPU, .machineMemory, .machineDisk, .machineNetwork, .machineProcesses:
-                    // A machine block with no machine picked shows the first machine.
-                    if let first = world.sources.first(where: { $0.kind == .machine }) {
-                        lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")
-                    }
-                case .creditBalance, .creditBurn, .creditBreakdown:
-                    if let first = world.sources.first(where: { $0.kind == .cloudCredits }) {
-                        lock(.source(first.id), "The \(title) block shows the first credit provider. Pick one for that block to unlink this one.")
-                    }
-                default:
-                    if let active = world.inUsePoolID, poolIDs.contains(active) {
-                        lock(.pool(active), "The \(title) block follows the budget in use. Pick a budget for that block to unlink this one.")
-                    }
+            case .each(.budget), .all(.budget), .each(.account), .all(.account):
+                let name = block.subject.topic == .budget ? "All budgets" : "All accounts"
+                for id in poolIDs.sorted() { lock(.pool(id), "The \(name) block in this menu shows every budget. Remove that block to unlink.") }
+            case .each(.machine), .all(.machine):
+                for source in world.sources where source.kind == .machine {
+                    lock(.source(source.id), "The Machines block in this menu shows every machine. Remove that block to unlink.")
                 }
-            default:
-                break
+            case .each(.credit), .all(.credit):
+                for source in world.sources where source.kind == .cloudCredits {
+                    lock(.source(source.id), "The Credits block in this menu shows every credit provider. Remove that block to unlink.")
+                }
+            case .follow(.machine):
+                if let first = world.sources.first(where: { $0.kind == .machine }) {
+                    lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")
+                }
+            case .follow(.credit):
+                if let first = world.sources.first(where: { $0.kind == .cloudCredits }) {
+                    lock(.source(first.id), "The \(title) block shows the first credit provider. Pick one for that block to unlink this one.")
+                }
+            case .follow(.budget), .follow(.account):
+                if let active = world.inUsePoolID, poolIDs.contains(active) {
+                    lock(.pool(active), "The \(title) block follows the budget in use. Pick a budget for that block to unlink this one.")
+                }
+            case .one(.account, _), .unknown: break
             }
         }
 
@@ -376,7 +376,7 @@ public enum StudioLinks {
         var ids: [String] = []
         if let id = item.defaultHoverID { ids.append(id) }
         for block in item.menuBar + item.columns.flatMap(\.blocks) {
-            if let id = block.options["hoverPanel"], !id.isEmpty, !ids.contains(id) { ids.append(id) }
+            if let id = block.hoverPanelID, !ids.contains(id) { ids.append(id) }
         }
         return ids
     }
@@ -432,16 +432,6 @@ public enum StudioLinks {
     private static func own(_ pool: Pool, in budgets: inout [Config.Budget]) -> StepRef {
         budgets.append(Config.Budget(lone: pool))
         return StepRef(budget: budgets.count - 1, step: 0)
-    }
-
-    private static func blockTitle(_ kind: Block.Kind) -> String {
-        switch kind {
-        case .pools: "All budgets"
-        case .accounts: "All accounts"
-        case .machines: "Machines"
-        case .credits: "Credits"
-        default: kind.rawValue
-        }
     }
 }
 
