@@ -9,99 +9,65 @@ struct StudioStartView: View {
     let startEmpty: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("What do you want to keep an eye on?")
-                    .font(.system(size: 26, weight: .bold))
-                Text("Pick a starting point. It sets up the sources, a budget and a menu bar item, all on this canvas, so you can see how they fit together and change anything after.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 680, alignment: .leading)
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("What do you want to keep an eye on?").font(Scale.hero).accessibilityAddTraits(.isHeader)
+                Text("One click sets it up. You can change everything after.").font(Scale.body).foregroundStyle(Palette.caption)
             }
             HStack(alignment: .top, spacing: 14) {
-                ForEach(StartingPoint.allCases) { point in
-                    card(point)
-                }
+                ForEach(StartingPoint.allCases) { card($0) }
             }
             .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 24) {
-                Button(action: startEmpty) {
-                    Text("**Start empty** and add things with ⌘N")
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Close this and start from an empty canvas")
-                Text("**Hover anything** to see what it does")
-                Text("**⌘K** finds and does anything")
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            Button("Start empty", action: startEmpty)
+                .buttonStyle(.studio(.quiet))
+                .padding(.leading, -8)
+                .help("Start from an empty canvas")
         }
-        .frame(maxWidth: 840)
+        .frame(maxWidth: 880)
         .padding(32)
     }
 
     private func card(_ point: StartingPoint) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(point.title)
-                .font(.headline)
-            Text(point.summary)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 14) {
+            Tile(face: .symbol(point.symbol), size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(point.chain(thisMac: thisMac).enumerated()), id: \.offset) { _, link in
-                    switch link {
-                    case let .box(title, role):
-                        HStack {
-                            Text(title).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(role).foregroundStyle(.secondary)
-                        }
-                        .font(.callout)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-                    case let .joint(words):
-                        Text(words)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .padding(.leading, 10)
+                Text(point.title).font(Scale.compact)
+                Text(point.summary).font(Scale.body).foregroundStyle(Palette.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(point.chain(thisMac: thisMac).enumerated()), id: \.offset) { index, box in
+                    if index > 0 { Capsule().fill(Palette.used).frame(width: 2.5, height: 10).padding(.leading, 20) }
+                    HStack(spacing: 8) {
+                        Image(systemName: box.symbol).frame(width: 18).foregroundStyle(Palette.caption)
+                        Text(box.title).lineLimit(1)
+                        Spacer(minLength: 0)
                     }
+                    .font(Scale.body)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Ground.well, in: Corner.shape(8))
+                    .outline(Corner.shape(8).strokeBorder(Ground.edge))
                 }
             }
-            .padding(10)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            HStack {
-                Text(point.needs)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if point == .aiSubscriptions {
-                    Button("Set up") { setUp(point) }
-                        .buttonStyle(.borderedProminent)
-                        .help("Make \(point.title.lowercased()) on the canvas")
-                } else {
-                    Button("Set up") { setUp(point) }
-                        .buttonStyle(.bordered)
-                        .help("Make \(point.title.lowercased()) on the canvas")
-                }
+            VStack(alignment: .leading, spacing: 8) {
+                Note(point.needs)
+                Button("Set up") { setUp(point) }
+                    .buttonStyle(.studio(point == .aiSubscriptions ? .primary : .plain, fills: true))
             }
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .cardFace()
         .findable("start:\(point)")
-        .studioPanel()
     }
 }
 
-/// One line of a starting point's picture: a box it makes, or the words between two boxes.
-enum StartingPointLink: Equatable {
-    case box(String, String)
-    case joint(String)
+/// One box of a starting point's picture.
+struct StartingPointBox: Equatable {
+    let title: String
+    let symbol: String
 }
 
 extension StartingPoint {
@@ -113,11 +79,19 @@ extension StartingPoint {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .aiSubscriptions: "gauge.with.dots.needle.33percent"
+        case .machines: "desktopcomputer"
+        case .credits: "creditcard"
+        }
+    }
+
     var summary: String {
         switch self {
-        case .aiSubscriptions: "Claude, Codex or Gemini accounts, through a CLIProxy hub or the Antigravity CLI. See if they last to the reset."
-        case .machines: "CPU, memory and disk of your Macs and Linux boxes, through the small hubbar-node helper."
-        case .credits: "OpenRouter, Anthropic or OpenAI balances: daily spend and how long the money lasts."
+        case .aiSubscriptions: "Will Claude, Codex or Gemini last until the reset?"
+        case .machines: "CPU, memory and disk of your Macs and Linux boxes."
+        case .credits: "What you spend a day, and how long the money lasts."
         }
     }
 
@@ -131,14 +105,15 @@ extension StartingPoint {
     }
 
     /// The boxes it makes, in the order they feed each other.
-    func chain(thisMac: String) -> [StartingPointLink] {
-        switch self {
+    func chain(thisMac: String) -> [StartingPointBox] {
+        let menu = "menubar.rectangle"
+        return switch self {
         case .aiSubscriptions:
-            [.box("CLIProxy Hub", "source"), .joint("feeds"), .box("Claude budget", "in order"), .joint("shown in"), .box("Menu bar: Claude", "menu")]
+            [.init(title: "CLIProxy Hub", symbol: "server.rack"), .init(title: "Claude budget", symbol: "square.stack.3d.up"), .init(title: "Your menu bar", symbol: menu)]
         case .machines:
-            [.box(thisMac, "this Mac"), .box("More machines", "add later"), .joint("shown in"), .box("Menu bar: CPU and memory", "menu")]
+            [.init(title: thisMac, symbol: "desktopcomputer"), .init(title: "Your menu bar", symbol: menu)]
         case .credits:
-            [.box("OpenRouter", "source"), .joint("shown in"), .box("Menu bar: balance", "menu")]
+            [.init(title: "OpenRouter", symbol: "creditcard"), .init(title: "Your menu bar", symbol: menu)]
         }
     }
 }

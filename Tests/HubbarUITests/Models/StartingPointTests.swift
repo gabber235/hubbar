@@ -79,7 +79,7 @@ struct StartingPointTests {
         try await draw(StudioLiveMenuBar(items: [], content: empty, selectedItemID: nil, open: { _ in }), 1100, 48, says: ["Nothing here yet"])
         for point in StartingPoint.allCases {
             #expect(!point.title.isEmpty && !point.summary.isEmpty && !point.needs.isEmpty)
-            #expect(point.chain(thisMac: "Mac Studio").contains { if case .box = $0 { true } else { false } })
+            #expect(point.chain(thisMac: "Mac Studio").count >= 2)
         }
     }
 }

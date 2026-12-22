@@ -44,6 +44,12 @@ struct CanvasMotion: Equatable, Sendable {
         if case let .fly(_, to, _) = drive { to } else { viewport }
     }
 
+    /// Looks somewhere else at once.
+    mutating func jump(to target: CanvasViewport) {
+        stop()
+        viewport = target
+    }
+
     // MARK: What input asks for
 
     /// Moves with the fingers, point for point.

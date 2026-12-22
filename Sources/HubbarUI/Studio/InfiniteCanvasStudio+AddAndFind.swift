@@ -108,6 +108,7 @@ extension InfiniteCanvasStudio {
         let arranged = StudioGraph.arrangedPositions(
             sources: scene.content.sources,
             pools: scene.pools,
+            budgets: document.budgets,
             items: layout.items,
             hoverPanels: layout.hoverPanels,
             links: links(in: layout),
@@ -146,7 +147,7 @@ extension InfiniteCanvasStudio {
         let world = camera.viewport.worldPoint(for: point)
         let scene = scene
         guard let frame = scene.box(at: CGPoint(x: world.x, y: world.y)) else { return camera.fit(scene.bounds) }
-        let close = CanvasViewport.fit(bounds: frame, in: camera.size, closest: 1)
+        let close = CanvasViewport.fit(bounds: frame, in: camera.room, closest: 1)
         if CanvasViewsStrip.same(close.camera, camera.destination.camera) { camera.fit(scene.bounds) } else { camera.fly(to: close) }
     }
 
@@ -166,7 +167,7 @@ extension InfiniteCanvasStudio {
     /// Selects a box and slides the camera so the box sits in the middle of the canvas.
     func goTo(_ target: StudioSelection) {
         selection = target
-        if let frame = scene.frame(of: target) { camera.fly(to: camera.destination.centered(on: frame, in: camera.size)) }
+        if let frame = scene.frame(of: target) { camera.fly(to: camera.destination.centered(on: frame, in: camera.room)) }
     }
 
     /// Everything Find or do anything offers: each box and saved view to go to, each kind to add,
@@ -180,10 +181,10 @@ extension InfiniteCanvasStudio {
             })
         }
         for source in scene.content.sources {
-            goTo(StudioNode.source(source.id).id, source.displayName, "Source", "server.rack", .source(source.id))
+            goTo(StudioNode.source(source.id).id, source.displayName, source.kind.word, source.kind.symbol, .source(source.id))
         }
         for pool in scene.pools {
-            goTo(StudioNode.pool(pool.id).id, pool.name, "Budget", "square.stack.3d.up", .pool(pool.id))
+            goTo(StudioNode.pool(pool.id).id, pool.name, scene.budgets.budget(pool.id) == nil ? "Account" : "Budget", "square.stack.3d.up", .pool(pool.id))
         }
         for item in layout.items {
             goTo(StudioNode.item(item.id).id, item.name, "Menu bar item", "menubar.rectangle", .menuItem(item.id))
@@ -205,7 +206,7 @@ extension InfiniteCanvasStudio {
         }
 
         for kind in StudioAddKind.allCases where kind != .source && kind != .menuBarItem {
-            found.append(StudioCommand(id: "add:\(kind.rawValue)", title: "Add a \(kind.title.lowercased())", detail: kind.summary, symbol: kind.symbol, group: .add) {
+            found.append(StudioCommand(id: "add:\(kind.rawValue)", title: "Add \(kind == .area ? "an" : "a") \(kind.title.lowercased())", detail: kind.summary, symbol: kind.symbol, group: .add) {
                 add(kind)
             })
         }
@@ -221,21 +222,21 @@ extension InfiniteCanvasStudio {
         }
 
         found += [
-            StudioCommand(id: "do:arrange", title: "Arrange", detail: "Tidy every box left to right by what feeds what", symbol: "sparkles.rectangle.stack", group: .act) {
+            StudioCommand(id: "do:arrange", title: "Arrange", detail: "Tidy every box", symbol: "rectangle.3.group", group: .act) {
                 arrange()
             },
-            StudioCommand(id: "do:everything", title: "Show everything", detail: "Fit all boxes in view (Command 1)", symbol: "arrow.up.left.and.arrow.down.right", group: .act) {
+            StudioCommand(id: "do:everything", title: "Show everything", detail: "Command 1", symbol: "arrow.up.left.and.arrow.down.right", group: .act) {
                 showEverything()
             },
-            StudioCommand(id: "do:selection", title: "Zoom to selection", detail: "Bring the selected box close (Command 2)", symbol: "viewfinder", group: .act) { showSelection() },
-            StudioCommand(id: "do:full-size", title: "Zoom to 100%", detail: "Show boxes at their full size (Command 0)", symbol: "1.magnifyingglass", group: .act) { camera.zoom(to: 1) },
+            StudioCommand(id: "do:selection", title: "Zoom to selection", detail: "Command 2", symbol: "viewfinder", group: .act) { showSelection() },
+            StudioCommand(id: "do:full-size", title: "Zoom to 100%", detail: "Command 0", symbol: "1.magnifyingglass", group: .act) { camera.zoom(to: 1) },
             StudioCommand(id: "do:save-view", title: "Save view", detail: "Keep where the canvas looks now", symbol: "plus.rectangle.on.rectangle", group: .act) {
                 saveView()
             },
-            StudioCommand(id: "do:undo", title: "Undo", detail: "Take back the last change", symbol: "arrow.uturn.backward", group: .act) { undoStep() },
-            StudioCommand(id: "do:redo", title: "Redo", detail: "Make the change you took back again", symbol: "arrow.uturn.forward", group: .act) { redoStep() },
-            StudioCommand(id: "do:zoom-in", title: "Zoom in", detail: "Look closer", symbol: "plus.magnifyingglass", group: .act) { camera.zoom(by: Self.zoomStep) },
-            StudioCommand(id: "do:zoom-out", title: "Zoom out", detail: "See more", symbol: "minus.magnifyingglass", group: .act) { camera.zoom(by: 1 / Self.zoomStep) },
+            StudioCommand(id: "do:undo", title: "Undo", detail: "Command Z", symbol: "arrow.uturn.backward", group: .act) { undoStep() },
+            StudioCommand(id: "do:redo", title: "Redo", detail: "Shift Command Z", symbol: "arrow.uturn.forward", group: .act) { redoStep() },
+            StudioCommand(id: "do:zoom-in", title: "Zoom in", detail: "Command plus", symbol: "plus.magnifyingglass", group: .act) { camera.zoom(by: Self.zoomStep) },
+            StudioCommand(id: "do:zoom-out", title: "Zoom out", detail: "Command minus", symbol: "minus.magnifyingglass", group: .act) { camera.zoom(by: 1 / Self.zoomStep) },
         ]
         return found
     }

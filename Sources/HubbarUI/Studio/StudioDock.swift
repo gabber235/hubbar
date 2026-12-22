@@ -3,73 +3,50 @@ import SwiftUI
 
 /// What floats over the canvas along its bottom edge, and the block that follows the pointer.
 extension InfiniteCanvasStudio {
-    var dock: some View {
-        HStack(spacing: 8) {
-            Button { undoStep() } label: {
-                Image(systemName: "arrow.uturn.backward")
+    /// The one bar along the bottom: take back, make, find, go somewhere, zoom. In a narrow window
+    /// the places to go fold into a menu.
+    func dock(_ scene: StudioScene) -> some View {
+        ViewThatFits(in: .horizontal) {
+            dockBar(scene, folded: false)
+            dockBar(scene, folded: true)
+        }
+    }
+
+    private func dockBar(_ scene: StudioScene, folded: Bool) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 0) {
+                IconButton("arrow.uturn.backward", "Undo (Command Z)", size: 28) { undoStep() }.disabled(!editor.history.canUndo)
+                IconButton("arrow.uturn.forward", "Redo (Shift Command Z)", size: 28) { redoStep() }.disabled(!editor.history.canRedo)
             }
-            .buttonStyle(.plain)
-            .disabled(!editor.history.canUndo)
-            .help("Undo (Command Z)")
-
-            Button { redoStep() } label: {
-                Image(systemName: "arrow.uturn.forward")
-            }
-            .buttonStyle(.plain)
-            .disabled(!editor.history.canRedo)
-            .help("Redo (Shift Command Z)")
-
-            Divider().frame(height: 16)
-
-            Button { toggleAddMenu() } label: {
-                // The whole label takes the click, the gap between icon and word too.
-                Label("Add", systemImage: "plus").contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(addMenuPlace != nil ? Color.accentColor : Color.primary)
-            .help("Add a source, budget, menu, hover panel, block, area or note (Command N)")
-
-            Button { toggleCommands() } label: {
-                Label("Find", systemImage: "magnifyingglass").contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(commandsOpen ? Color.accentColor : Color.primary)
-            .help("Find a box or do anything (Command K)")
-
-            Divider().frame(height: 16)
-
-            Button { arrange() } label: {
-                Label("Arrange", systemImage: "sparkles.rectangle.stack")
-            }
-            .buttonStyle(.plain)
-            .help("Arrange and center all connected nodes")
-
-            Divider().frame(height: 16)
-
-            HStack(spacing: 4) {
-                Button { camera.zoom(by: 1 / Self.zoomStep) } label: {
-                    Image(systemName: "minus.magnifyingglass")
-                }
-                .buttonStyle(.plain)
-                .help("Zoom out (Command minus)")
-
-                ZoomLabel(camera: camera)
-                    .onTapGesture { showEverything() }
-                    .help("Fit canvas to view (Command 1)")
-
-                Button { camera.zoom(by: Self.zoomStep) } label: {
-                    Image(systemName: "plus.magnifyingglass")
-                }
-                .buttonStyle(.plain)
-                .help("Zoom in (Command plus)")
+            separator
+            Button { toggleAddMenu() } label: { Label("Add", systemImage: "plus") }
+                .buttonStyle(.studio(.primary))
+                .help("Add anything (Command N)")
+            Button { toggleCommands() } label: { Label("Find", systemImage: "magnifyingglass") }
+                .buttonStyle(.studio(.quiet))
+                .help("Find a box or do anything (Command K)")
+            Button { arrange() } label: { Label("Arrange", systemImage: "rectangle.3.group") }
+                .buttonStyle(.studio(.quiet))
+                .help("Tidy every box, left to right by what feeds what")
+            separator
+            viewsStrip(scene, folded: folded)
+            separator
+            HStack(spacing: 0) {
+                IconButton("minus", "Zoom out (Command minus)", size: 28) { camera.zoom(by: 1 / Self.zoomStep) }
+                Button { showEverything() } label: { ZoomLabel(camera: camera) }
+                    .buttonStyle(.plain)
+                    .help("Show everything (Command 1)")
+                IconButton("plus", "Zoom in (Command plus)", size: 28) { camera.zoom(by: Self.zoomStep) }
             }
         }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+        .padding(6)
+        .fixedSize()
+        .studioPanel()
+        .findable("dock")
+    }
+
+    private var separator: some View {
+        Rectangle().fill(Ground.edge).frame(width: 1, height: 18).padding(.horizontal, 2)
     }
 
     /// How much one press zooms: every press looks like the same step, near or far.
@@ -77,34 +54,30 @@ extension InfiniteCanvasStudio {
 
     /// Where a dragged block can be dropped to remove it.
     func removeZoneView(hot: Bool) -> some View {
-        Label("Drop here to remove the block", systemImage: "trash")
-            .font(.callout.weight(.medium))
+        Label("Drop here to remove", systemImage: "trash")
+            .font(Scale.body.weight(.medium))
             .foregroundStyle(hot ? Color.white : Palette.out)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .background(hot ? Palette.out : Color(nsColor: .windowBackgroundColor), in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.out.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: hot ? [] : [5, 4])))
+            .background(hot ? Palette.out : Ground.raised, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.out.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: hot ? [] : [5, 4])))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(StudioSpace.root)) } action: { frame in
                 measures.removeZone = frame.offsetBy(dx: 0, dy: -Self.liveBarHeight)
             }
             .transition(.opacity)
     }
 
-    func viewsStrip(_ scene: StudioScene) -> some View {
+    private func viewsStrip(_ scene: StudioScene, folded: Bool) -> some View {
         CanvasViewsStrip(
             views: scene.layout.canvas.views,
             camera: camera,
-            everything: CanvasViewport.fit(bounds: scene.bounds, in: camera.size).camera,
+            everything: CanvasViewport.fit(bounds: scene.bounds, in: camera.room).camera,
+            folded: folded,
             open: { camera.fly(to: CanvasViewport(camera: $0)) },
             save: saveView,
             rename: { id, name in editCanvas { $0.renameView(id, to: name) } },
             remove: { id in editCanvas { $0.removeView(id) } }
         )
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10)))
-        .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
     }
 }
 
@@ -114,8 +87,9 @@ private struct ZoomLabel: View {
 
     var body: some View {
         Text("\(camera.percent)%")
-            .font(.caption.monospacedDigit())
-            .frame(width: 38)
+            .font(Scale.body.monospacedDigit())
+            .frame(width: 42, height: 28)
+            .contentShape(Rectangle())
     }
 }
 
@@ -148,7 +122,9 @@ private struct LiftedStudioBlock: View {
         let block = drag.shown(on: surface)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Group {
-            if surface == .menuBar {
+            if !BlockView.shows(block, content, on: surface) {
+                NoNumbers(block: block, surface: surface).padding(8).frame(width: surface == .menuBar ? nil : max(140, drag.size.width))
+            } else if surface == .menuBar {
                 BlockFace(block: block, surface: surface, content: content)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -158,9 +134,8 @@ private struct LiftedStudioBlock: View {
                     .frame(width: max(140, drag.size.width), alignment: .leading)
             }
         }
-        .background(.regularMaterial, in: shape)
-        .overlay(shape.strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.24), radius: 18, y: 10)
+        .background { shape.fill(Ground.raised.shadow(.drop(color: .black.opacity(0.3), radius: 18, y: 10))) }
+        .overlay(shape.strokeBorder(Color.accentColor, lineWidth: 1.5))
         .scaleEffect(1.03)
         .opacity(drag.dropTarget == nil && !drag.isNew ? 0.72 : 1)
     }

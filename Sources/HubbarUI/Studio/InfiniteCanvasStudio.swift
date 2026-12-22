@@ -28,6 +28,8 @@ public struct InfiniteCanvasStudio: View {
     @State var keeper = KeyKeeper()
     /// Whether the person chose to start empty instead of from a starting point.
     @State var startDismissed = false
+    /// Whether the canvas has its size on screen.
+    @State private var measured = false
     /// This Mac's name, for the Machines starting point.
     let thisMac: String
     @Environment(\.accessibilityReduceMotion) var reduceMotion
@@ -80,7 +82,7 @@ public struct InfiniteCanvasStudio: View {
             }
             ZStack(alignment: .bottom) {
                 if showsStart {
-                    CanvasGrid()
+                    CanvasGrid().background(Ground.canvas)
                     StudioStartView(thisMac: thisMac, setUp: { start($0) }, startEmpty: {
                         withAnimation(.snappy(duration: 0.2)) { startDismissed = true }
                     })
@@ -88,11 +90,16 @@ public struct InfiniteCanvasStudio: View {
                     .transition(.opacity)
                 } else {
                     CanvasSurface(camera: camera, keeper: keeper, press: press, smartZoom: smartZoom(at:), tap: clearSelection, openMenu: openAddMenu(at:), content: world(scene, wires: wires))
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(Ground.canvas)
                 }
                 panels(scene)
             }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { camera.size = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                camera.size = size
+                measured = true
+                openCanvas()
+            }
+            .onChange(of: scene.nodes.allSatisfy { measures.sizes[$0] != nil }, initial: true) { openCanvas() }
             .overlay(alignment: .topLeading) {
                 if case let .spot(spot) = addMenuPlace {
                     let origin = spot.menuOrigin(in: camera.size)
@@ -144,24 +151,37 @@ public struct InfiniteCanvasStudio: View {
     private func panels(_ scene: StudioScene) -> some View {
         VStack(spacing: 10) {
             if let notice = editor.notice {
-                Label(notice, systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.out.opacity(0.5)))
-                    .transition(.opacity)
-                    .onTapGesture { editor.notice = nil }
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Palette.out)
+                    Text(notice).font(Scale.body).fixedSize(horizontal: false, vertical: true)
+                    IconButton("xmark", "Close") { editor.notice = nil }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .frame(maxWidth: 520)
+                .fixedSize(horizontal: false, vertical: true)
+                .studioPanel(corner: Corner.group)
+                .transition(.opacity)
             }
             if palettePlace == .toolbar { palette }
             if addMenuPlace == .toolbar { addMenuPanel(for: nil) }
             if let block = drags.block, !block.isNew { removeZoneView(hot: drags.overRemoveZone) }
             if !showsStart {
-                viewsStrip(scene)
-                dock
+                dock(scene)
             }
         }
-        .padding(.bottom, 18)
+        .padding(.horizontal, 16)
+        .padding(.bottom, Self.dockMargin)
+    }
+
+    private static let dockMargin: CGFloat = 16
+
+    /// Looks at what there is once the window and every box have a size, before anyone moves it.
+    private func openCanvas() {
+        let scene = scene
+        guard !showsStart, measured, scene.nodes.allSatisfy({ measures.sizes[$0] != nil }), camera.open(on: scene.bounds) else { return }
+        revealEditor()
     }
 
     /// The Add a block panel: for the spot a plus line chose, else for Block in the Add menu.
@@ -287,13 +307,16 @@ public struct InfiniteCanvasStudio: View {
                     layout.items[index].presentation = layout.items[index].presentation == .columns ? .pages : .columns
                 }
             },
-            openLibrary: { spot, point in
-                let corner = drags.onScreen(point)
-                withAnimation(.snappy(duration: 0.2)) {
-                    palettePlace = .plusLine(spot, anchor: CGPoint(x: corner.x, y: corner.y + Self.liveBarHeight))
-                }
-            }
+            openLibrary: openLibrary
         )
+    }
+
+    /// Opens the block library for one spot, under a point in the world.
+    func openLibrary(for spot: StudioBlockDrag.DropTarget, under point: CGPoint) {
+        let corner = drags.onScreen(point)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
+            palettePlace = .plusLine(spot, anchor: CGPoint(x: corner.x, y: corner.y + Self.liveBarHeight))
+        }
     }
 
     /// Makes a source of `kind` and selects it, with its card's top left where the canvas was

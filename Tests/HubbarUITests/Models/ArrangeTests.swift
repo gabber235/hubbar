@@ -86,6 +86,20 @@ struct ArrangeTests {
         let panel = try #require(content.layout.hoverPanels.first)
         let menu = try #require(arranged.positions[.item("main")])
         let hover = try #require(arranged.positions[.hover(panel.id)])
-        #expect(hover.x >= menu.x + columns + Double(MenuItemCanvasCard.ghostSpace) + 28)
+        // An editor opens between them, so it covers neither.
+        #expect(hover.x >= menu.x + columns + Double(MenuItemCanvasCard.ghostSpace) + 28 + 340 + 2 * 18)
+    }
+
+    /// A budget with more steps has a taller card, and the one under it moves down for it.
+    @Test func aLongBudgetPushesTheNextOneDown() throws {
+        let budgets = [
+            Config.Budget(id: "long", name: "Long", steps: [.accounts(["a"]), .accounts(["b"]), .accounts(["c"]), .credits("openrouter")]),
+            Config.Budget(id: "next", name: "Next", steps: [.accounts(["d"])]),
+        ]
+        let content = Sample.live
+        let scene = StudioScene(layout: .standard, content: MenuContent(connection: .live, accounts: content.accounts, busy: nil, quotas: [:], now: now, pools: Pool.resolve(budgets: budgets, accounts: content.accounts), layout: .standard, sources: content.sources), budgets: budgets)
+        let card = BudgetCanvasCard(budget: budgets[0], budgets: budgets, content: scene.content, open: false, portY: 30, onSelect: {}, edit: { _ in }, wire: WirePort(drag: CanvasDragHandler(changed: { _, _ in }, ended: {})))
+        let height = size(of: card, offered: CGSize(width: 400, height: 600)).height
+        #expect(scene.origin(.pool("next")).y >= scene.origin(.pool("long")).y + height)
     }
 }

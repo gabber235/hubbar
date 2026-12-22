@@ -28,8 +28,12 @@ final class StudioCamera {
     private(set) var restingZoom = CanvasViewport.defaultZoom
     /// The canvas's size on screen.
     var size = CGSize(width: 900, height: 760)
+    /// What of that nothing floats over: all but the strip the dock takes at the bottom.
+    var room: CGSize { CGSize(width: size.width, height: max(1, size.height - Self.dockRoom)) }
+    static let dockRoom: CGFloat = 64
 
     @ObservationIgnored private var motion = CanvasMotion()
+    @ObservationIgnored private var opened = false
     @ObservationIgnored private var input = CanvasInput()
     @ObservationIgnored private weak var screen: (any CanvasScreen)?
     @ObservationIgnored private var restTask: Task<Void, Never>?
@@ -41,7 +45,7 @@ final class StudioCamera {
     /// Where it will look once it lands.
     var destination: CanvasViewport { motion.destination }
 
-    var center: CGPoint { CGPoint(x: size.width / 2, y: size.height / 2) }
+    var center: CGPoint { CGPoint(x: room.width / 2, y: room.height / 2) }
 
     /// Whether it still moves, or has yet to come to rest where it stopped.
     var isMoving: Bool { restTask != nil || motion.isMoving }
@@ -80,13 +84,32 @@ final class StudioCamera {
     func zoom(by factor: CGFloat) { fly(to: destination.zoomed(to: destination.zoom * factor, around: center)) }
     func zoom(to zoom: CGFloat) { fly(to: destination.zoomed(to: zoom, around: center)) }
 
+    /// Where a studio first looks: at everything when that can be read, else at the top left of it,
+    /// close enough to read. Only the first call moves it; false after that.
+    func open(on bounds: CGRect) -> Bool {
+        guard !opened else { return false }
+        opened = true
+        guard bounds.width > 1, bounds.height > 1 else { return true }
+        let whole = CanvasViewport.fit(bounds: bounds, in: room)
+        // A little smaller when that keeps the tallest card clear of the dock.
+        let margin: CGFloat = 40
+        let readable = min(CanvasViewport.defaultZoom, max(0.6, (room.height - margin - 12) / bounds.height))
+        motion.jump(to: whole.zoom >= readable ? whole : CanvasViewport(
+            pan: CGSize(width: margin - bounds.minX * readable, height: margin - bounds.minY * readable), zoom: readable
+        ))
+        screen?.show(motion.viewport)
+        percent = Int((motion.viewport.zoom * 100).rounded())
+        rest()
+        return true
+    }
+
     /// Fits `bounds` in view, or goes back to the start when there is nothing to fit.
     func fit(_ bounds: CGRect, closest: CGFloat = 0.85) {
-        fly(to: CanvasViewport.fit(bounds: bounds, in: size, closest: closest))
+        fly(to: CanvasViewport.fit(bounds: bounds, in: room, closest: closest))
     }
 
     /// Brings `frame` whole into view, moving no more than it takes.
-    func reveal(_ frame: CGRect, margin: CGFloat, bottom: CGFloat) {
+    func reveal(_ frame: CGRect, margin: CGFloat) {
         let target = destination
         let topLeft = target.screenPoint(for: CanvasPoint(x: frame.minX, y: frame.minY))
         func shift(_ start: CGFloat, _ length: CGFloat, _ end: CGFloat) -> CGFloat {
@@ -94,8 +117,8 @@ final class StudioCamera {
             max(margin - start, min(0, end - start - length))
         }
         let delta = CGSize(
-            width: shift(topLeft.x, frame.width * target.zoom, size.width - margin),
-            height: shift(topLeft.y, frame.height * target.zoom, size.height - bottom)
+            width: shift(topLeft.x, frame.width * target.zoom, room.width - margin),
+            height: shift(topLeft.y, frame.height * target.zoom, room.height - margin)
         )
         if delta != .zero { fly(to: target.translated(by: delta)) }
     }

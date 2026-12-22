@@ -6,7 +6,30 @@ import Synchronization
 /// The plays' window. It never is the real key window, so the person's keyboard stays with their
 /// own app, yet it tells SwiftUI it is, so focus, text fields and keys behave as for a person.
 final class PlayWindow: QuietWindow {
+    let trace = PlayTrace()
+
     override var isKeyWindow: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        let kind: String? = switch event.type {
+        case .leftMouseDown, .rightMouseDown: "press"
+        case .leftMouseUp, .rightMouseUp: "release"
+        default: nil
+        }
+        if let kind {
+            let late = Int((ProcessInfo.processInfo.systemUptime - event.timestamp) * 1000)
+            trace.note("\(kind) reaches the window \(late) ms late, over \(PlayTrace.under(event.locationInWindow, in: self))")
+        }
+        super.sendEvent(event)
+        if let kind { trace.note("\(kind) done, keyboard: \(PlayTrace.name(firstResponder))") }
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let before = PlayTrace.name(firstResponder)
+        let took = super.makeFirstResponder(responder)
+        trace.note("keyboard asked for \(PlayTrace.name(responder)): \(before) to \(PlayTrace.name(firstResponder))\(took ? "" : ", refused")")
+        return took
+    }
 }
 
 /// Delivers a play's key presses to its window. AppKit hands a key press to the real key window,

@@ -57,8 +57,8 @@ struct CanvasAreaView: View {
         let tint = Palette.tint(area.tint)
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         shape
-            .fill(tint.opacity(0.035))
-            .overlay(shape.strokeBorder(tint.opacity(selected ? 0.55 : 0.22), lineWidth: selected ? 1.5 : 1))
+            .fill(tint.opacity(0.07))
+            .overlay(shape.strokeBorder(selected ? Color.accentColor : tint.opacity(Contrast.isIncreased ? 0.9 : 0.4), lineWidth: selected ? 2 : 1))
             .allowsHitTesting(false)
             .frame(width: area.width, height: area.height)
             .overlay(alignment: .topLeading) {
@@ -91,7 +91,7 @@ struct CanvasAreaView: View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 7, height: 7)
             if renaming {
-                KeyboardField(prompt: "Area name", text: $draft, font: .preferredFont(.callout, weight: .semibold)) { _ in finishRename() }
+                KeyboardField(prompt: "Area name", text: $draft, font: .systemFont(ofSize: 13, weight: .semibold)) { _ in finishRename() }
                     .frame(minWidth: 90)
                     .fixedSize()
             } else {
@@ -99,12 +99,12 @@ struct CanvasAreaView: View {
                     .lineLimit(1)
             }
         }
-        .font(.callout.weight(.semibold))
+        .font(Scale.body.weight(.semibold))
         .foregroundStyle(.primary)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
-        .overlay(Capsule().strokeBorder(selected ? Color.accentColor : tint.opacity(0.35), lineWidth: 1))
+        .background(Ground.card, in: Capsule())
+        .outline(Capsule().strokeBorder(selected ? Color.accentColor : tint.opacity(0.6), lineWidth: selected ? 2 : 1))
         .contentShape(Capsule())
         .onTapGesture(count: 2, perform: startRename)
         .onTapGesture(perform: select)
@@ -113,13 +113,16 @@ struct CanvasAreaView: View {
             Button("Rename", action: startRename)
             Menu("Color") {
                 ForEach(CanvasTint.allCases, id: \.self) { tint in
-                    Button(tint.rawValue.capitalized) { retint(tint) }
+                    Button { retint(tint) } label: {
+                        if tint == area.tint { Label(tint.rawValue.capitalized, systemImage: "checkmark") } else { Text(tint.rawValue.capitalized) }
+                    }
                 }
             }
             Divider()
-            Button("Delete Area", role: .destructive, action: remove)
+            Button("Delete area", role: .destructive, action: remove)
         }
-        .help("Drag to move the area and what is inside it. Double click to rename.")
+        .help("Drag to move it with what is inside. Double click to rename.")
+        .accessibilityAddTraits(.isButton)
         .findable("area:\(area.id)")
     }
 
@@ -182,10 +185,8 @@ struct CanvasNoteView: View {
         .frame(width: note.width, alignment: .topLeading)
         .frame(minHeight: 72, alignment: .topLeading)
         .foregroundStyle(Palette.noteText)
-        .background(Palette.noteFill, in: shape)
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Palette.noteBorder, lineWidth: selected ? 1.5 : 1))
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
+        .background { shape.fill(Palette.noteFill.shadow(.drop(color: .black.opacity(selected ? 0.2 : 0.1), radius: selected ? 12 : 4, y: selected ? 6 : 2))) }
+        .outline(shape.strokeBorder(selected ? Color.accentColor : Palette.noteBorder, lineWidth: selected ? 2 : 1))
         .contentShape(shape)
         .onTapGesture(perform: select)
         .canvasDrag(minimum: 3, drag(.moveNote(note.id)), including: editing ? .subviews : .all)
@@ -220,14 +221,14 @@ struct CanvasNoteView: View {
         VStack(alignment: .leading, spacing: 4) {
             if note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Empty note")
-                    .font(.system(size: 12))
+                    .font(Scale.body)
                     .opacity(0.5)
             } else {
                 if !note.title.isEmpty {
-                    Text(note.title).font(.system(size: 13, weight: .bold))
+                    Text(note.title).font(Scale.body.weight(.semibold))
                 }
                 if !note.body.isEmpty {
-                    Text(note.body).font(.system(size: 12))
+                    Text(note.body).font(Scale.body)
                 }
             }
         }
@@ -238,14 +239,14 @@ struct CanvasNoteView: View {
         // The hidden copy of the text sizes the note and the editor fills just that, since a text
         // editor would otherwise take all the height it is offered.
         Text(draft + "\n")
-            .font(.system(size: 12))
+            .font(Scale.body)
             .padding(.horizontal, 5)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
             .hidden()
             .overlay {
                 TextEditor(text: $draft)
-                    .font(.system(size: 12))
+                    .font(Scale.body)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     .focused($focused)

@@ -82,6 +82,8 @@ public struct StudioLink: Hashable, Sendable, Identifiable {
     public enum Kind: Hashable, Sendable {
         /// The source's accounts are members of the pool.
         case members
+        /// The budget pays from the credit source once its accounts run out.
+        case credits
         /// The pool overflows into the other pool.
         case overflow
         /// The menu bar item shows the pool or source.
@@ -128,6 +130,9 @@ public enum StudioLinks {
             for owner in owners.sorted() where world.source(owner) != nil {
                 links.append(StudioLink(from: .source(owner), to: .pool(pool.id), kind: .members))
             }
+            if let credits = pool.credits, world.source(credits) != nil {
+                links.append(StudioLink(from: .source(credits), to: .pool(pool.id), kind: .credits))
+            }
         }
         for pool in pools {
             if let overflow = pool.overflow {
@@ -167,10 +172,11 @@ public enum StudioLinks {
         switch (from, to) {
         case let (.source(sourceID), .pool(poolID)):
             guard let source = world.source(sourceID) else { return .failure(StudioRefusal("That source no longer exists.")) }
+            if source.kind == .cloudCredits { return payFromCredits(source, in: poolID, of: document, pools: pools) }
             let members = world.accounts(of: sourceID)
             guard !members.isEmpty else {
-                if source.kind == .machine || source.kind == .cloudCredits {
-                    return .failure(StudioRefusal("\(source.displayName) has no quota accounts. Link it to a menu bar item instead."))
+                if source.kind == .machine {
+                    return .failure(StudioRefusal("\(source.displayName) has no accounts for a budget. Link it to a menu bar item instead."))
                 }
                 return .failure(StudioRefusal("\(source.displayName) has no accounts yet. Wait until it connects."))
             }
@@ -279,6 +285,12 @@ public enum StudioLinks {
             }
             result.budgets[ref.budget].steps[ref.step] = .accounts(ids.filter { !members.contains($0) })
 
+        case let (.credits, .source(sourceID), .pool(poolID)):
+            guard let ref = step(of: poolID, in: document.budgets), document.budgets[ref.budget].steps[ref.step] == .credits(sourceID) else {
+                return .failure(StudioRefusal("That budget no longer pays from these credits."))
+            }
+            result.budgets = document.budgets.removingStep(ref.step, from: document.budgets[ref.budget].id)
+
         case let (.overflow, .pool(poolID), _):
             guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
             guard let ref = step(of: poolID, in: document.budgets), isLastStep(ref, in: document.budgets) else {
@@ -321,6 +333,20 @@ public enum StudioLinks {
 
     // MARK: Helpers
 
+    /// The document with the budget paying from `source` once its accounts run out: its last step.
+    private static func payFromCredits(_ source: SourceConfig, in poolID: String, of document: StudioDocument, pools: [Pool]) -> Result<StudioDocument, StudioRefusal> {
+        guard let pool = pools.first(where: { $0.id == poolID }) else { return .failure(StudioRefusal("That budget no longer exists.")) }
+        var budgets = document.budgets
+        let budget = budgets[(step(of: poolID, in: budgets) ?? own(pool, in: &budgets)).budget]
+        switch budget.steps.last {
+        case .credits(source.id): return .success(document)
+        case .credits: return .failure(StudioRefusal("\(budget.name) already pays from other credits. Remove that step first."))
+        case .budget: return .failure(StudioRefusal("\(budget.name) already hands over to another budget. Remove that step first."))
+        case .accounts, nil: break
+        }
+        return .success(StudioDocument(budgets: budgets.addingCredits(source.id, to: budget.id), layout: document.layout))
+    }
+
     private struct Shown {
         let node: StudioNode
         let locked: String?
@@ -338,14 +364,13 @@ public enum StudioLinks {
         }
 
         for block in blocks {
-            let title = block.shows.first?.metric.rawValue ?? ""
             switch block.subject {
             case let .one(.budget, id):
                 if poolIDs.contains(id) { specific.append(.pool(id)) }
             case let .one(.machine, id), let .one(.credit, id):
                 if world.source(id) != nil { specific.append(.source(id)) }
             case .each(.budget), .all(.budget), .each(.account), .all(.account):
-                let name = block.subject.topic == .budget ? "All budgets" : "All accounts"
+                let name = block.subject.topic == .budget ? "Budgets" : "Accounts"
                 for id in poolIDs.sorted() { lock(.pool(id), "The \(name) block in this menu shows every budget. Remove that block to unlink.") }
             case .each(.machine), .all(.machine):
                 for source in world.sources where source.kind == .machine {
@@ -357,15 +382,15 @@ public enum StudioLinks {
                 }
             case .follow(.machine):
                 if let first = world.first(.machine) {
-                    lock(.source(first.id), "The \(title) block shows the first machine. Pick a machine for that block to unlink this one.")
+                    lock(.source(first.id), "A block in this menu shows the first machine. Pick a machine for that block to unlink this one.")
                 }
             case .follow(.credit):
                 if let first = world.first(.cloudCredits) {
-                    lock(.source(first.id), "The \(title) block shows the first credit provider. Pick one for that block to unlink this one.")
+                    lock(.source(first.id), "A block in this menu shows the first credit provider. Pick one for that block to unlink this one.")
                 }
             case .follow(.budget), .follow(.account):
                 if let active = world.inUsePoolID, poolIDs.contains(active) {
-                    lock(.pool(active), "The \(title) block follows the budget in use. Pick a budget for that block to unlink this one.")
+                    lock(.pool(active), "A block in this menu follows the budget in use. Pick a budget for that block to unlink this one.")
                 }
             case .one(.account, _), .unknown: break
             }

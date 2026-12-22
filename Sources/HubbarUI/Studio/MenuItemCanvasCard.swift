@@ -42,13 +42,11 @@ struct MenuItemCanvasCard: View {
     /// The column whose menu is open.
     @State var columnMenu: String?
 
-    nonisolated static let ghostWidth: CGFloat = 180
+    nonisolated static let ghostWidth: CGFloat = 44
     /// The width the ghost column adds to a card in columns mode, with its gap.
     nonisolated static let ghostSpace: CGFloat = ghostWidth + 12
 
     var body: some View {
-        let selected = selection == .menuItem(entry.id)
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let clampedPage = min(max(activePage, 0), max(0, entry.columns.count - 1))
         let displayedCols: [(offset: Int, element: MenuColumn)] = if entry.presentation == .pages, !entry.columns.isEmpty {
             [(clampedPage, entry.columns[clampedPage])]
@@ -60,17 +58,14 @@ struct MenuItemCanvasCard: View {
         let innerWidth = CGFloat(columnsWidth) + (ghost ? Self.ghostSpace : 0)
 
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "menubar.rectangle").foregroundStyle(.secondary)
-                Text(entry.name).font(.subheadline.weight(.semibold))
-                Spacer()
-                Button(action: edit.togglePresentation) {
-                    Label(entry.presentation == .columns ? "Columns" : "Swipe Pages", systemImage: entry.presentation == .columns ? "rectangle.split.2x1" : "rectangle.stack")
-                        .font(.caption)
+            CardHeader(.symbol("menubar.rectangle"), entry.name, open: select) {
+                // With one column there is nothing to lay out yet.
+                if entry.columns.count > 1 || !ghost {
+                    Segments("Show its columns", selection: Binding(
+                        get: { entry.presentation },
+                        set: { if $0 != entry.presentation { edit.togglePresentation() } }
+                    ), fills: false, [(.columns, "Columns"), (.pages, "Pages")])
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .help("Show the columns side by side, or as pages to swipe")
             }
 
             menuBarStrip
@@ -87,25 +82,19 @@ struct MenuItemCanvasCard: View {
                 }
                 if ghost { ghostColumn }
             }
+            // Every column is as tall as the tallest, so an empty one is a place to fill.
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(width: innerWidth + 28, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: shape)
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
-        .compositingGroup()
-        .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
-        .overlay(alignment: .topLeading) {
-            CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
-        }
-        .overlay(alignment: .topTrailing) {
-            CanvasPort(color: Palette.series(1), wire: wire).offset(x: 5, y: portY - 5)
-        }
-        .wireTarget(wire)
-        .contentShape(shape)
-        .onTapGesture {
-            columnMenu = nil
-            selection = .menuItem(entry.id)
-        }
+        .cardFace(selected: selection == .menuItem(entry.id))
+        .ports(in: Palette.used, out: Palette.series(3), at: portY, wire)
+        .onTapGesture(perform: select)
+    }
+
+    private func select() {
+        columnMenu = nil
+        selection = .menuItem(entry.id)
     }
 
     // MARK: Menu bar strip
@@ -117,22 +106,15 @@ struct MenuItemCanvasCard: View {
                 chip(block, in: target)
             }
             if entry.menuBar.isEmpty {
-                Text("Drag or click blocks to add to menu bar")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                AddToStrip(rootSpace: rootSpace) { point in
+                    edit.openLibrary(StudioBlockDrag.DropTarget(target: target, index: 0), point)
+                }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 6)
+        .frame(height: 34)
         .frame(minWidth: 200, alignment: .leading)
-        .background(
-            highlightedTarget == target ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.05),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(highlightedTarget == target || activeTarget == target ? Color.accentColor : Color.clear, lineWidth: 1.5)
-        )
+        .dropWell(hot: highlightedTarget == target, active: activeTarget == target)
         .reportTargetFrame(target, in: rootSpace)
         .onTapGesture {
             activeTarget = target
@@ -150,11 +132,11 @@ struct MenuItemCanvasCard: View {
                     activeTarget = .column(itemID: entry.id, columnID: column.id)
                 } label: {
                     Text(column.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Page \(index + 1)")
-                        .font(.caption2.weight(index == current ? .semibold : .regular))
-                        .foregroundStyle(index == current ? .primary : .secondary)
+                        .font(Scale.small.weight(index == current ? .semibold : .regular))
+                        .foregroundStyle(index == current ? Color.primary : Palette.caption)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(index == current ? Color.primary.opacity(0.12) : Color.clear))
+                        .background(Capsule().fill(index == current ? AnyShapeStyle(Ground.tint) : AnyShapeStyle(.clear)))
                 }
                 .buttonStyle(.plain)
             }
@@ -163,13 +145,9 @@ struct MenuItemCanvasCard: View {
                 activePage = entry.columns.count
             } label: {
                 Label("Page", systemImage: "plus")
-                    .font(.caption2)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.studio(.quiet))
+            .foregroundStyle(Palette.caption)
             .help("Add a page")
         }
     }
@@ -205,25 +183,19 @@ struct MenuItemCanvasCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 if column.blocks.isEmpty {
-                    Text(active ? "Add a block with the plus below, or drop one here" : "Drop blocks here, or click to add one")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, minHeight: 72)
-                }
-                if active {
+                    EmptySurface(rootSpace: rootSpace) { point in
+                        columnMenu = nil
+                        activeTarget = target
+                        edit.openLibrary(StudioBlockDrag.DropTarget(target: target, index: 0), point)
+                    }
+                } else if active {
                     plusLine(at: column.blocks.count, in: target)
                 }
             }
             .padding(10)
             .frame(width: CGFloat(max(240, column.width)))
-            .background(
-                dropHover ? Color.accentColor.opacity(0.07) : Color.primary.opacity(0.03),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(dropHover || active ? Color.accentColor : Color.primary.opacity(0.07), lineWidth: dropHover || active ? 1.5 : 1)
-            )
+            .frame(maxHeight: .infinity, alignment: .top)
+            .dropWell(hot: dropHover, active: active)
             .reportTargetFrame(target, in: rootSpace)
             .onTapGesture {
                 columnMenu = nil
@@ -235,31 +207,21 @@ struct MenuItemCanvasCard: View {
 
     private func columnHeader(_ index: Int, _ column: MenuColumn) -> some View {
         HStack(spacing: 6) {
-            Text(column.shownTitle(at: index))
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
+            if entry.columns.count > 1 || column.title?.isEmpty == false {
+                Text(column.shownTitle(at: index)).font(Scale.body.weight(.semibold)).lineLimit(1)
+            }
             if let topic = topicLabel(column.topic) {
-                Text(topic)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Text(topic).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
             }
             Spacer(minLength: 4)
-            Button {
+            IconButton("ellipsis", "Move or remove this column", size: 20) {
                 columnMenu = columnMenu == column.id ? nil : column.id
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(width: 22, height: 16)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Move or remove this column")
         }
         .overlay(alignment: .topTrailing) {
             if columnMenu == column.id {
                 columnMenuView(index, column)
-                    .offset(y: 22)
+                    .offset(y: 24)
             }
         }
     }
@@ -275,10 +237,7 @@ struct MenuItemCanvasCard: View {
         }
         .padding(5)
         .frame(width: 168)
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        .studioPanel(corner: Corner.group)
     }
 
     private func menuRow(_ title: String, _ symbol: String, enabled: Bool, destructive: Bool = false, action: @escaping () -> Void) -> some View {
@@ -286,17 +245,15 @@ struct MenuItemCanvasCard: View {
             columnMenu = nil
             action()
         } label: {
-            Label(title, systemImage: symbol)
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 16)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(destructive ? Palette.out : Color.primary)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(destructive ? Palette.out : Color.primary)
+        .buttonStyle(.studio(.quiet, fills: true))
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
     }
 
     /// A thin line between blocks with a plus at its start: a click opens the block library to
@@ -307,21 +264,14 @@ struct MenuItemCanvasCard: View {
         }
     }
 
+    /// The slim column at the end that becomes one: with a click, or with a block dropped on it.
     private var ghostColumn: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(spacing: 4) {
-            Label("Column", systemImage: "plus")
-                .font(.callout.weight(.semibold))
-            Text("or drop a block here")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .foregroundStyle(ghostHot ? Color.accentColor : Color.primary)
+        GhostColumn(hot: ghostHot)
         .frame(width: Self.ghostWidth)
-        .frame(minHeight: 120)
-        .background(ghostHot ? Color.accentColor.opacity(0.08) : Color.clear, in: shape)
-        .overlay(shape.strokeBorder(ghostHot ? Color.accentColor : Color.primary.opacity(0.2), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
-        .contentShape(shape)
+        .frame(minHeight: 120, maxHeight: .infinity)
+        // Beside the columns, not beside their names.
+        .padding(.top, 26)
+        .contentShape(Rectangle())
         .onTapGesture {
             columnMenu = nil
             edit.addColumn()
@@ -331,8 +281,11 @@ struct MenuItemCanvasCard: View {
                 Color.clear.preference(key: StudioGhostFramesKey.self, value: [entry.id: geometry.frame(in: .named(rootSpace))])
             }
         }
-        .help("Add a column")
-        .findable("ghost-column")
+        .help("Add a column, or drop a block here to make one")
+        .accessibilityElement()
+        .accessibilityLabel("Add a column")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("ghost-column")
     }
 
     private func chip(_ block: Block, in target: SurfaceTarget) -> some View {
@@ -363,6 +316,34 @@ struct MenuItemCanvasCard: View {
         case .mixed?: return "Mixed"
         case nil: return nil
         }
+    }
+}
+
+private struct GhostColumn: View {
+    let hot: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = Corner.shape(Corner.group)
+        let lit = hot || hovering
+        shape
+            .fill(hot ? Color.accentColor.opacity(0.14) : Color.primary.opacity(hovering ? 0.06 : 0))
+            .overlay(shape.strokeBorder(lit ? Color.accentColor : Ground.control, style: StrokeStyle(lineWidth: lit ? 2 : 1, dash: [5, 4])))
+            .overlay { Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(lit ? Color.accentColor : Palette.caption) }
+            .onHover { hovering = $0 }
+    }
+}
+
+/// The one thing in an empty menu bar strip: a button that adds its first block.
+private struct AddToStrip: View {
+    let rootSpace: String
+    let add: (CGPoint) -> Void
+    @State private var frame = CGRect.zero
+
+    var body: some View {
+        Button { add(CGPoint(x: frame.minX, y: frame.maxY)) } label: { Label("Add to the menu bar", systemImage: "plus") }
+            .buttonStyle(.studio(.quiet))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(rootSpace)) } action: { frame = $0 }
     }
 }
 

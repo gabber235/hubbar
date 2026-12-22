@@ -26,6 +26,8 @@ final class StudioDrags {
     private(set) var canvas: CanvasLayout?
     private(set) var wire: Wire?
     private(set) var wireTarget: WireTarget?
+    /// The wire under the pointer, by id, which stands out while it is.
+    var hoveredWire: String?
     /// The block being dragged. It changes only when the spot it would drop on does.
     var block: StudioBlockDrag?
     /// The menu whose ghost column the block is over, and whether it is over the remove zone.

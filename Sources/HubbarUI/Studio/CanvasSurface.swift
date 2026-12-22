@@ -433,6 +433,6 @@ struct CanvasGrid: NSViewRepresentable {
     }
 
     static func color(in environment: EnvironmentValues) -> CGColor {
-        Color.primary.opacity(0.11).resolve(in: environment).cgColor
+        Color.primary.opacity(0.13).resolve(in: environment).cgColor
     }
 }

@@ -18,17 +18,16 @@ struct InspectorSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title).font(Scale.body.weight(.semibold))
             content
             if let note {
-                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Note(note)
             }
         }
     }
 }
 
-/// The selected block large, on the surface it sits on: a stretch of menu bar over the desktop,
-/// or a menu panel.
+/// The selected block as it looks on its surface, or why it shows nothing now.
 struct Hero: View {
     let block: Block
     let surface: Surface
@@ -37,24 +36,29 @@ struct Hero: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         Group {
-            if surface == .menuBar {
-                // A stretch of menu bar, the item in it drawn larger; no made-up desktop behind.
+            if !BlockView.shows(block, content, on: surface) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(NoNumbers.reason(block)).font(Scale.body.weight(.medium))
+                    Note("It shows in the menu once there is something to say.")
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if surface == .menuBar {
                 TilePreview(block: block, surface: surface, content: content, anchor: .center)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 14)
                     .frame(height: 56)
-                    .background(Color.primary.opacity(0.05))
             } else {
-                // One panel, the block on it at its width in the menu.
+                // The block at its width in the menu.
                 BlockView(block: block, content: content)
                     .allowsHitTesting(false)
                     .frame(maxWidth: Self.width(block) - 32, alignment: .leading)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.regularMaterial)
             }
         }
+        .background(Ground.well)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.07)))
+        .outline(shape.strokeBorder(Ground.edge))
     }
 
     /// The block's width in the menu, so the preview keeps its real proportions.
@@ -80,10 +84,18 @@ struct TilePreview: View {
     var body: some View {
         Group {
             if surface == .menuBar {
-                BlockFace(block: block, surface: surface, content: content)
-                    .fixedSize()
-                    // Menu bar items are tiny; drawn larger, the differences between tiles show.
-                    .scaleEffect(1.4, anchor: anchor)
+                // Menu bar items are tiny; drawn larger, the differences between tiles show. One about
+                // every budget is as long as there are budgets, so it only grows while it fits and
+                // fades out where the tile ends.
+                ViewThatFits(in: .horizontal) {
+                    ForEach([1.4, 1], id: \.self) { Scaled(by: $0) { face } }
+                    Color.clear
+                        .frame(height: 22)
+                        .overlay(alignment: .leading) { face }
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0.85), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+                }
+                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: anchor == .center ? .center : .leading, vertical: .center))
             } else {
                 BlockView(block: block, content: content)
                     .environment(\.blockTitleHidden, true)
@@ -92,6 +104,10 @@ struct TilePreview: View {
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private var face: some View {
+        BlockFace(block: block, surface: surface, content: content).fixedSize()
     }
 }
 
@@ -137,12 +153,12 @@ struct ChoiceTile<Preview: View>: View {
                     .frame(maxWidth: .infinity, minHeight: 52, maxHeight: .infinity, alignment: .leading)
                     .padding(10)
                     .clipShape(shape)
-                    .background(Color.primary.opacity(hovering ? 0.07 : 0.045), in: shape)
-                    .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.14 : 0.06), lineWidth: selected ? 2 : 1))
+                    .background(Ground.well, in: shape)
+                    .outline(shape.strokeBorder(selected ? Color.accentColor : hovering ? Ground.control : Ground.edge, lineWidth: selected ? 2 : 1))
                 HStack(spacing: 4) {
                     Text(label)
-                        .font(.caption.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? .primary : .secondary)
+                        .font(Scale.small.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.primary : Palette.caption)
                         .lineLimit(1)
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
@@ -170,7 +186,7 @@ struct SubjectFace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(Color.primary.opacity(0.6))
-            Text(verbatim: detail).font(.callout).lineLimit(1)
+            Text(verbatim: detail).font(Scale.body).lineLimit(1)
         }
     }
 }
@@ -188,11 +204,11 @@ struct ChoiceRow: View {
                 Text(title)
                 if let detail {
                     Text(detail)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(Scale.small.weight(.medium))
+                        .foregroundStyle(Palette.caption)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(Color.primary.opacity(0.07), in: Capsule())
+                        .background(Ground.tint, in: Capsule())
                 }
                 Spacer()
                 if selected {
@@ -218,7 +234,9 @@ struct RowGroup<Item, Row: View>: View {
                 row(item).padding(.horizontal, 12).padding(.vertical, 9)
             }
         }
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .font(Scale.body)
+        .background(Ground.well, in: Corner.shape(Corner.group))
+        .outline(Corner.shape(Corner.group).strokeBorder(Ground.edge))
     }
 }
 
@@ -240,57 +258,35 @@ struct OrderListSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(title).font(.subheadline.weight(.semibold))
+                Text(title).font(Scale.body.weight(.semibold))
                 Spacer()
                 if let onReset {
-                    Button("Reset", action: onReset)
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Button("Reset", action: onReset).buttonStyle(.studio(.quiet))
                 }
             }
             RowGroup(rows: Array(entries.enumerated())) { index, entry in
                 HStack(spacing: 8) {
                     Text(entry.title)
-                        .font(.callout)
+                        .font(Scale.body)
                         .lineLimit(1)
                     if let detail = entry.detail, !detail.isEmpty {
                         Text(detail)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .font(Scale.small.weight(.medium))
+                            .foregroundStyle(Palette.caption)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color.primary.opacity(0.07), in: Capsule())
+                            .background(Ground.tint, in: Capsule())
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     HStack(spacing: 2) {
-                        Button {
-                            move(from: index, to: index - 1)
-                        } label: {
-                            Image(systemName: "chevron.up")
-                                .font(.caption2.weight(.semibold))
-                                .frame(width: 20, height: 20)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(index == 0)
-                        .help("Move up")
-
-                        Button {
-                            move(from: index, to: index + 1)
-                        } label: {
-                            Image(systemName: "chevron.down")
-                                .font(.caption2.weight(.semibold))
-                                .frame(width: 20, height: 20)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(index >= entries.count - 1)
-                        .help("Move down")
+                        IconButton("chevron.up", "Move up", size: 20) { move(from: index, to: index - 1) }.disabled(index == 0)
+                        IconButton("chevron.down", "Move down", size: 20) { move(from: index, to: index + 1) }.disabled(index >= entries.count - 1)
                     }
                 }
             }
             if let note {
-                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Note(note)
             }
         }
     }

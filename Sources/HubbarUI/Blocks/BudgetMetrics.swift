@@ -47,7 +47,7 @@ extension MetricInfo {
             }
             if let out = outlook.runsOutAt {
                 let headline = Reading.Headline(value: "Runs out \(content.moment(out))", caption: "\((outlook.runOutChance * 100).percent) likely on usual days")
-                return [Reading(title: pool.name, value: content.soonOrDay(out), caption: headline.value, tone: .out, help: help, row: row, headline: headline, graph: graph)]
+                return [Reading(title: pool.name, value: content.soonOrDay(out), caption: headline.value, tone: ask.inRow ? content.answerTone(pool) : .out, help: help, row: row, headline: headline, graph: graph)]
             }
             let amount = (ask.down ? outlook.spare : 100 - outlook.spare).percent
             let caption = "\(((1 - outlook.runOutChance) * 100).percent) likely on usual days"
@@ -375,14 +375,29 @@ extension MenuContent {
             let words = words(hold)
             return ["\(hold.length.shortLabel) \(words.amount)", words.back].compactMap(\.self).joined(separator: ", ")
         }
-        let balances = Dictionary(credits.compactMap { credit in credit.remainingDollars.map { (credit.sourceID, $0) } }) { first, _ in first }
-        return switch BudgetStanding.of(pool, pools: pools, outlooks: outlooks, credits: balances) {
+        return switch standing(pool) {
         case .learning: "learning"
         case let .spare(percent): "\(percent.percent) spare"
         case let .creditsLeft(dollars): "\(BudgetForecast.dollars(dollars)) left"
         case .creditsPay: "credits pay"
         case let .runsOut(out): "Runs out \(soonOrDay(out))"
         }
+    }
+
+    /// How `answer` looks: red when the whole budget runs out or is full now, quiet while it is
+    /// still learning, also when only its first step is known to run out.
+    func answerTone(_ pool: Pool) -> Reading.Tone {
+        if holdOnBudget(pool)?.isFull == true { return .out }
+        return switch standing(pool) {
+        case .learning: .quiet
+        case .runsOut: .out
+        case .spare, .creditsLeft, .creditsPay: .plain
+        }
+    }
+
+    private func standing(_ pool: Pool) -> BudgetStanding {
+        let balances = Dictionary(credits.compactMap { credit in credit.remainingDollars.map { (credit.sourceID, $0) } }) { first, _ in first }
+        return BudgetStanding.of(pool, pools: pools, outlooks: outlooks, credits: balances)
     }
 
     /// The clock within a day of now, the day's name further out.

@@ -1,8 +1,73 @@
 import HubbarCore
 import SwiftUI
 
+/// The way one wire takes between two boxes.
+struct WireRoute {
+    let line: CGPath
+    /// The point at its end, for a wire that ends at an edge without a dot.
+    var arrow: CGPath?
+    let middle: CGPoint
+
+    /// Out of the right of one box and into the left of another.
+    static func across(from start: CGPoint, to end: CGPoint) -> WireRoute {
+        let bow = max(55, abs(end.x - start.x) * 0.48)
+        return curve(from: start, bend: CGPoint(x: start.x + bow, y: start.y), CGPoint(x: end.x - bow, y: end.y), to: end)
+    }
+
+    /// Straight up or down between two boxes in one column.
+    static func along(from start: CGPoint, to end: CGPoint) -> WireRoute {
+        let back: CGFloat = end.y > start.y ? -1 : 1
+        let line = CGMutablePath()
+        line.move(to: start)
+        line.addLine(to: end)
+        return WireRoute(line: line, arrow: head(at: end, wing: CGSize(width: 5, height: 6 * back), upright: true), middle: CGPoint(x: end.x, y: (start.y + end.y) / 2))
+    }
+
+    /// Out of the right of a box and back into the right of another one, past what lies between.
+    static func around(from start: CGPoint, to end: CGPoint) -> WireRoute {
+        let bow = max(start.x, end.x) + min(110, 44 + abs(end.y - start.y) * 0.12)
+        var route = curve(from: start, bend: CGPoint(x: bow, y: start.y), CGPoint(x: bow, y: end.y), to: end)
+        route.arrow = head(at: end, wing: CGSize(width: 6, height: 5), upright: false)
+        return route
+    }
+
+    private static func curve(from start: CGPoint, bend first: CGPoint, _ second: CGPoint, to end: CGPoint) -> WireRoute {
+        let line = CGMutablePath()
+        line.move(to: start)
+        line.addCurve(to: end, control1: first, control2: second)
+        return WireRoute(line: line, middle: CGPoint(
+            x: (start.x + 3 * first.x + 3 * second.x + end.x) / 8, y: (start.y + 3 * first.y + 3 * second.y + end.y) / 8
+        ))
+    }
+
+    private static func head(at tip: CGPoint, wing: CGSize, upright: Bool) -> CGPath {
+        let head = CGMutablePath()
+        head.move(to: CGPoint(x: tip.x + wing.width, y: tip.y + wing.height))
+        head.addLine(to: tip)
+        head.addLine(to: upright ? CGPoint(x: tip.x - wing.width, y: tip.y + wing.height) : CGPoint(x: tip.x + wing.width, y: tip.y - wing.height))
+        return head
+    }
+}
+
+extension StudioScene {
+    func route(_ link: StudioLink) -> WireRoute {
+        let from = frame(link.from), to = frame(link.to)
+        // A budget that hands over to one in its own column would loop back behind both cards.
+        guard link.kind == .overflow, min(from.maxX, to.maxX) - max(from.minX, to.minX) > min(from.width, to.width) / 2 else {
+            return .across(from: outputPort(link.from), to: inputPort(link.to))
+        }
+        let down = to.midY > from.midY
+        let x = max(from.minX, to.minX) + 28
+        let gap = CGRect(x: x - 1, y: min(from.maxY, to.maxY), width: 2, height: max(0, max(from.minY, to.minY) - min(from.maxY, to.maxY)))
+        let blocked = gap.height < 8 || nodes.contains { $0 != link.from && $0 != link.to && frame($0).intersects(gap) }
+        if blocked { return .around(from: outputPort(link.from), to: CGPoint(x: to.maxX + 8, y: to.minY + Self.portY(link.to) + 14)) }
+        return .along(from: CGPoint(x: x, y: down ? from.maxY : from.minY), to: CGPoint(x: x, y: down ? to.minY - 2 : to.maxY + 2))
+    }
+}
+
 /// The wires between boxes, and the one being pulled. They follow a moved box on their own, so the
-/// boxes are not drawn again for it.
+/// boxes are not drawn again for it. Teal is numbers on their way to a menu, indigo is what a budget
+/// uses next, and grey opens a panel.
 struct StudioWires: View {
     let links: [StudioLink]
     let scene: StudioScene
@@ -13,21 +78,26 @@ struct StudioWires: View {
         let scene = scene.moving(drags.canvas)
         // Quiet wires: with a node selected, wires that do not touch it fade back.
         let emphasized = StudioSelection.emphasizedLinks(for: selection, in: links)
-        let lines = links.map { link in
-            let selected = selection == .link(link.id)
-            let faded = emphasized.map { !$0.contains(link.id) } ?? false
-            let (color, dashed) = Self.style(link.kind)
-            return WireLines.Line(
-                id: link.id, path: Self.path(of: link, in: scene),
-                color: selected ? .accentColor : color.opacity(faded ? 0.15 : 0.68),
-                width: selected ? 4 : 2, dash: dashed ? [6, 5] : []
-            )
+        let lines = links.flatMap { link -> [WireLines.Line] in
+            let route = scene.route(link)
+            let selected = selection == .link(link.id), hovered = drags.hoveredWire == link.id
+            let faded = !hovered && emphasized.map { !$0.contains(link.id) } ?? false
+            let (own, dash) = Self.style(link.kind)
+            let color = selected ? Color.accentColor : own.opacity(faded ? 0.22 : hovered ? 1 : 0.88)
+            let width: CGFloat = selected ? 4 : hovered ? 3.5 : 2.5
+            var lines = [
+                // The canvas shows around each wire, so where two cross it is clear which goes where.
+                WireLines.Line(id: "\(link.id) edge", path: route.line, color: Ground.canvas, width: width + 5, dash: []),
+                WireLines.Line(id: link.id, path: route.line, color: color, width: width, dash: dash),
+            ]
+            if let arrow = route.arrow { lines.append(WireLines.Line(id: "\(link.id) arrow", path: arrow, color: color, width: width, dash: [])) }
+            return lines
         }
         let pulled = drags.wire.map { wire in
             WireLines.Line(
-                id: "pulled", path: Self.curve(from: wire.start, to: wire.cursor),
+                id: "pulled", path: WireRoute.across(from: wire.start, to: wire.cursor).line,
                 color: drags.wireTarget.map { $0.refusal == nil ? Palette.used : Palette.out } ?? .accentColor,
-                width: 2.5, dash: [5, 4]
+                width: 3, dash: [5, 5]
             )
         }
         WireLines(lines: lines + [pulled].compactMap(\.self))
@@ -35,25 +105,11 @@ struct StudioWires: View {
             .allowsHitTesting(false)
     }
 
-    static func path(of link: StudioLink, in scene: StudioScene) -> CGPath {
-        curve(from: scene.outputPort(link.from), to: scene.inputPort(link.to), loopsBack: link.kind == .overflow)
-    }
-
-    private static func curve(from start: CGPoint, to end: CGPoint, loopsBack: Bool = false) -> CGPath {
-        let bow = loopsBack && abs(end.x - start.x) < 120
-            ? max(48, abs(end.y - start.y) * 0.35)
-            : max(55, abs(end.x - start.x) * 0.48)
-        let path = CGMutablePath()
-        path.move(to: start)
-        path.addCurve(to: end, control1: CGPoint(x: start.x + bow, y: start.y), control2: CGPoint(x: end.x - bow, y: end.y))
-        return path
-    }
-
-    private static func style(_ kind: StudioLink.Kind) -> (Color, dashed: Bool) {
+    private static func style(_ kind: StudioLink.Kind) -> (Color, dash: [CGFloat]) {
         switch kind {
-        case .members, .shows: (Palette.used, false)
-        case .overflow: (Palette.tight, true)
-        case .hover: (Palette.series(1), true)
+        case .members, .shows: (Palette.used, [])
+        case .overflow, .credits: (Palette.series(1), [7, 6])
+        case .hover: (Palette.series(3), [1, 6])
         }
     }
 }
@@ -62,17 +118,20 @@ struct StudioWires: View {
 struct StudioWireClicks: View {
     let links: [StudioLink]
     let scene: StudioScene
+    let drags: StudioDrags
     let select: (StudioLink) -> Void
 
     var body: some View {
         ForEach(links) { link in
-            let line = StudioWires.path(of: link, in: scene).copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10)
+            let line = scene.route(link).line.copy(strokingWithWidth: 16, lineCap: .round, lineJoin: .round, miterLimit: 10)
             let box = line.boundingBoxOfPath
             Color.clear
                 .frame(width: box.width, height: box.height)
                 .contentShape(Path(line).offsetBy(dx: -box.minX, dy: -box.minY))
                 .onTapGesture { select(link) }
-                .help("Click to select this link")
+                .onHover { inside in
+                    if inside { drags.hoveredWire = link.id } else if drags.hoveredWire == link.id { drags.hoveredWire = nil }
+                }
                 .offset(x: box.minX, y: box.minY)
         }
     }

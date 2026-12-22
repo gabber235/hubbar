@@ -34,14 +34,16 @@ struct BlockInspector: View {
     /// Everything the inspector shows, top to bottom, without the scrolling.
     var form: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Hero(block: current, surface: surface, content: content)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(current.face.title).font(.title3.weight(.semibold))
-                        Text(current.face.summary).font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Tile(face: .symbol(current.face.symbol))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(current.face.title).font(Scale.compact).lineLimit(1).accessibilityAddTraits(.isHeader)
+                            Text(current.face.summary).font(Scale.small).foregroundStyle(Palette.caption).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    Hero(block: current, surface: surface, content: content)
                 }
                 if let topic {
                     if surface.choosesSubject { about(topic) }
@@ -53,11 +55,11 @@ struct BlockInspector: View {
                 orders
                 names
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .padding(.vertical, 16)
             removeButton
-                .padding(.horizontal, 18)
-                .padding(.bottom, 18)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
         }
     }
 
@@ -114,7 +116,7 @@ struct BlockInspector: View {
                 HStack(spacing: 8) {
                     Button { editing = shown.index } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: shown.info?.symbol ?? "").frame(width: 18).foregroundStyle(Palette.used)
+                            Image(systemName: shown.info?.symbol ?? "").frame(width: 18).foregroundStyle(Palette.caption)
                             Text(shown.info?.title ?? "")
                             Spacer()
                         }
@@ -123,10 +125,7 @@ struct BlockInspector: View {
                     }
                     .buttonStyle(.plain)
                     if uses.count > 1 {
-                        Button { update { $0.shows.remove(at: shown.index) } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help("Stop showing \(shown.info?.title ?? "")")
+                        IconButton("xmark", "Stop showing \(shown.info?.title ?? "")", size: 20) { update { $0.shows.remove(at: shown.index) } }
                     }
                 }
             }
@@ -139,7 +138,8 @@ struct BlockInspector: View {
                         }
                     }
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.studio())
                 .fixedSize()
             }
         }
@@ -185,15 +185,7 @@ struct BlockInspector: View {
         if !switches.isEmpty {
             InspectorSection("Details") {
                 RowGroup(rows: switches) { setting in
-                    // The label on the left and the switch at the far right, like System Settings.
-                    HStack {
-                        Text(setting.title)
-                        Spacer(minLength: 12)
-                        Toggle(setting.title, isOn: Binding(get: { use.isOn(setting.key) }, set: { set(use, [setting.key: $0 ? "on" : "off"]) }))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                    }
+                    SwitchRow(setting.title, isOn: Binding(get: { use.isOn(setting.key) }, set: { set(use, [setting.key: $0 ? "on" : "off"]) }))
                 }
             }
         }
@@ -227,9 +219,9 @@ struct BlockInspector: View {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(readings.prefix(2).enumerated()), id: \.offset) { _, reading in
                     HStack(spacing: 6) {
-                        Text(reading.window?.shortLabel ?? "").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(width: 20, alignment: .leading)
+                        Text(reading.window?.shortLabel ?? "").font(Scale.small.weight(.semibold)).foregroundStyle(Palette.caption).frame(width: 20, alignment: .leading)
                         if let bar = reading.graph[.bar] { FigureView(figure: bar, size: .line) }
-                        Text(verbatim: reading.value).font(.caption2.weight(.semibold)).monospacedDigit().fixedSize()
+                        Text(verbatim: reading.value).font(Scale.small.weight(.semibold)).monospacedDigit().fixedSize()
                     }
                 }
             }
@@ -254,10 +246,10 @@ struct BlockInspector: View {
         } else if let reading = readings.first {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(verbatim: reading.value)
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .font(Scale.number)
                     .foregroundStyle(reading.tone.text)
                 if key == .count, let unit = reading.unit {
-                    Text(verbatim: unit).font(.callout).foregroundStyle(.secondary)
+                    Text(verbatim: unit).font(Scale.body).foregroundStyle(Palette.caption)
                 }
             }
             .monospacedDigit()
@@ -287,8 +279,8 @@ struct BlockInspector: View {
         let topic = topic == .account ? .budget : topic
         let panels = layout.hoverPanels.filter { $0.trigger.topic == nil || $0.trigger.topic == topic || $0.id == current.hoverPanelID }
         if !panels.isEmpty {
-            InspectorSection("Hover Submenu") {
-                RowGroup(rows: [("Menu default", nil)] + panels.map { ($0.name, $0.id as String?) }) { name, id in
+            InspectorSection("Pointing at a row opens") {
+                RowGroup(rows: [("What the menu opens", nil)] + panels.map { ($0.name, $0.id as String?) }) { name, id in
                     ChoiceRow(title: name, selected: current.hoverPanelID == id) { update { $0.hoverPanelID = id } }
                 }
             }
@@ -332,18 +324,13 @@ struct BlockInspector: View {
 
     /// Removing ends the inspector, as the last thing in it.
     private var removeButton: some View {
-        Button(role: .destructive) {
+        Button {
             layout.remove(block.id)
             selection = nil
         } label: {
             Label("Remove block", systemImage: "trash")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .foregroundStyle(Palette.out)
-                .background(Palette.out.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.studio(.danger, fills: true))
         .help("Remove this block (Delete)")
     }
 

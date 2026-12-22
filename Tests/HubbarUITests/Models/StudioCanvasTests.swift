@@ -54,11 +54,11 @@ struct StudioCanvasTests {
         camera.zoom(to: 1)
         let start = camera.viewport
         let origin = start.worldPoint(for: CGPoint(x: 300, y: 300))
-        camera.reveal(CGRect(x: origin.x, y: origin.y, width: 200, height: 200), margin: 24, bottom: 90)
+        camera.reveal(CGRect(x: origin.x, y: origin.y, width: 200, height: 200), margin: 24)
         #expect(camera.viewport == start)
-        camera.reveal(CGRect(x: origin.x + 600, y: origin.y + 300, width: 200, height: 200), margin: 24, bottom: 90)
+        camera.reveal(CGRect(x: origin.x + 600, y: origin.y + 300, width: 200, height: 200), margin: 24)
         #expect(abs(camera.viewport.pan.width - start.pan.width + 124) < 0.01)
-        #expect(abs(camera.viewport.pan.height - start.pan.height + 90) < 0.01)
+        #expect(abs(camera.viewport.pan.height - start.pan.height + 24 + StudioCamera.dockRoom) < 0.01, "clear of the dock")
     }
 
     // MARK: Drags

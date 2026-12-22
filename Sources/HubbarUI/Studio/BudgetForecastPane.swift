@@ -13,28 +13,26 @@ struct BudgetForecastPane: View {
         let forecast = content.budgetForecast(budgets: budgets)
         VStack(alignment: .leading, spacing: 12) {
             Text(forecast.sentence(for: budget))
-                .font(.callout)
+                .font(Scale.body)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(content.outlookRows(for: budget, budgets: budgets, forecast: forecast), id: \.index) { row in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(row.title).font(.callout.weight(.semibold)).lineLimit(1)
+                        Text(row.title).font(Scale.body.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 6)
                         Text(verbatim: row.chance)
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(row.warn ? Palette.out : .secondary)
+                            .font(Scale.body)
+                            .foregroundStyle(row.warn ? Palette.out : Palette.caption)
                     }
                     if let pool = content.pools.first(where: { $0.id == Pool.stepID(budget: budget.id, index: row.index) }) {
                         PoolMeter(pool: pool, content: content)
                     }
                     ForEach(row.lines, id: \.self) { line in
-                        Text(verbatim: line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(verbatim: line).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
     }
 }
 

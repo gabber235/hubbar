@@ -246,6 +246,36 @@ struct StudioLinksTests {
         #expect(cleared.layout.items[0].columns[0].blocks.isEmpty)
     }
 
+    /// A credits step is a wire like the accounts are: drawn, seen and removed on the canvas.
+    @Test func aCreditSourceWiredToABudgetIsItsLastStep() throws {
+        let doc = try connect(.source("or"), .pool("main"))
+        #expect(steps("main", in: doc) == [.accounts(["a", "b"]), .credits("or")])
+        let wires = StudioCanvas.links(in: doc, world: world)
+        let wire = try #require(wires.first { $0.from == .source("or") })
+        #expect(wire == StudioLink(from: .source("or"), to: .pool("main"), kind: .credits))
+        #expect(try StudioCanvas.disconnect(wire, in: doc, world: world).get() == document)
+        #expect(try connect(.source("or"), .pool("main"), in: doc) == doc)
+    }
+
+    @Test func creditsMakeABudgetOfALoneAccount() throws {
+        let doc = try connect(.source("or"), .pool("g"))
+        #expect(steps("g", in: doc) == [.accounts(["g"]), .credits("or")])
+    }
+
+    @Test func aBudgetThatAlreadyEndsRefusesCredits() throws {
+        var other = world
+        other.sources.append(SourceConfig(id: "ant", kind: .cloudCredits, name: "Anthropic", options: ["provider": "anthropic"]))
+        for (last, word) in [(Config.Budget.Step.credits("ant"), "other credits"), (.budget("g"), "another budget")] {
+            var start = document
+            start.budgets[0].steps.append(last)
+            guard case let .failure(refusal) = StudioLinks.connect(.source("or"), to: .pool("main"), in: start, world: other) else {
+                Issue.record("a budget that ends took credits after its end")
+                continue
+            }
+            #expect(refusal.message.contains(word))
+        }
+    }
+
     /// Wires that name a source, pool or item that is gone, or a source with nothing to gather, are
     /// refused rather than half applied.
     @Test func wiresToThingsThatAreMissingOrEmptyAreRefused() {
@@ -276,7 +306,7 @@ struct StudioLinksTests {
     }
 
     @Test func wiresThatMakeNoSenseAreRefusedWithAReason() {
-        #expect(refusal(.source("mac"), .pool("main"))?.contains("no quota accounts") == true)
+        #expect(refusal(.source("mac"), .pool("main"))?.contains("no accounts for a budget") == true)
         #expect(refusal(.source("hub"), .item("bar"))?.contains("through a budget") == true)
         #expect(refusal(.pool("main"), .pool("main")) != nil)
         #expect(refusal(.hover("h"), .item("bar")) != nil)
@@ -289,7 +319,7 @@ struct StudioLinksTests {
         var doc = document
         doc.layout.items[0].columns[0].blocks = [Block(each: .budget, width: .wide)]
         let wire = try #require(link(.pool("main"), .item("bar"), in: doc))
-        #expect(wire.locked?.contains("All budgets") == true)
+        #expect(wire.locked?.contains("The Budgets block") == true)
         #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: doc, world: world).get() }
     }
 

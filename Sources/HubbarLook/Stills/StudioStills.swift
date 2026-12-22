@@ -44,17 +44,41 @@ let studioStills: [Still] = [
         return InfiniteCanvasStudio(layout: .constant(.standard), content: empty, actions: actions, thisMac: "Mac Studio")
             .frame(width: StudioStage.size.width, height: StudioStage.size.height)
     },
+    // The smallest window, with an editor open.
+    Still("studio-small-window") { studio(selection: .source("openrouter"), size: CGSize(width: 760, height: 520)) },
+    Still("studio-contrast", contrast: true) { studio(selection: .link("source:hub->pool:claude")) },
+    // Names as long as people make them, a budget that ends in credits, and areas and notes.
+    Still("studio-long-names") { longNames(selection: nil) },
+    Still("studio-budget-credits") { longNames(selection: .pool("claude-spare")) },
 ]
+
+private func longNames(selection: StudioSelection?) -> some View {
+    var budgets = Sample.budgets
+    budgets[0].name = "Everything for the big client project"
+    budgets[1].steps.append(.credits("openrouter"))
+    var content = withProblem
+    content.sources[0].name = "The shared hub in the office cupboard"
+    content.pools = Pool.resolve(budgets: budgets, accounts: content.accounts)
+    var layout = Sample.live.layout
+    layout.items[0].name = "Everything I look at during the day"
+    layout.hoverPanels[0].name = "What a budget did over the past weeks"
+    place(&layout, content: content, budgets: budgets)
+    layout.canvas.areas = [CanvasArea(id: "area", title: "Where the numbers come from", x: 30, y: 10, width: 310, height: 900, tint: .indigo)]
+    layout.canvas.notes = [CanvasNote(id: "note", text: "Ask for a bigger plan in January.", x: 440, y: 760)]
+    return InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, actions: actions, selection: selection)
+        .frame(width: StudioStage.size.width, height: StudioStage.size.height)
+}
 
 private func studio(
     selection: StudioSelection? = nil, activeTarget: SurfaceTarget? = nil, palettePlace: StudioBlockPalettePlace? = nil,
-    addMenuPlace: StudioAddMenuPlace? = nil, commandsOpen: Bool = false
+    addMenuPlace: StudioAddMenuPlace? = nil, commandsOpen: Bool = false,
+    size: CGSize = StudioStage.size
 ) -> some View {
     InfiniteCanvasStudio(
         layout: .constant(arranged), content: withProblem, configuredBudgets: Sample.budgets, actions: actions,
         selection: selection, activeTarget: activeTarget, palettePlace: palettePlace, addMenuPlace: addMenuPlace, commandsOpen: commandsOpen
     )
-    .frame(width: StudioStage.size.width, height: StudioStage.size.height)
+    .frame(width: size.width, height: size.height)
 }
 
 private let actions = StudioActions(reorderPools: { _ in }, reorderAccounts: { _ in })
@@ -73,13 +97,18 @@ private let arranged: HubbarCore.Layout = {
     // A list of accounts beside the budgets, which the standard menu folds into one.
     layout.menu.append(Block(id: "menu-accounts", each: .account))
     _ = layout.addColumn(to: "main", title: "Providers", width: 320)
-    let world = StudioWorld(sources: withProblem.sources, accounts: withProblem.accounts, inUsePoolID: withProblem.pool(.inUse)?.id)
-    layout.canvas.replacePositions(with: StudioGraph.arrangedPositions(
-        sources: withProblem.sources,
-        pools: StudioCanvas.cardPools(withProblem.pools, budgets: Sample.budgets),
-        items: layout.items,
-        hoverPanels: layout.hoverPanels,
-        links: StudioCanvas.links(in: StudioDocument(budgets: Sample.budgets, layout: layout), world: world)
-    ).positions)
+    place(&layout, content: withProblem, budgets: Sample.budgets)
     return layout
 }()
+
+private func place(_ layout: inout HubbarCore.Layout, content: MenuContent, budgets: [Config.Budget]) {
+    let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: content.pool(.inUse)?.id)
+    layout.canvas.replacePositions(with: StudioGraph.arrangedPositions(
+        sources: content.sources,
+        pools: StudioCanvas.cardPools(content.pools, budgets: budgets),
+        budgets: budgets,
+        items: layout.items,
+        hoverPanels: layout.hoverPanels,
+        links: StudioCanvas.links(in: StudioDocument(budgets: budgets, layout: layout), world: world)
+    ).positions)
+}
