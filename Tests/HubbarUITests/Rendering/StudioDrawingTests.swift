@@ -85,6 +85,53 @@ struct StudioDrawingTests {
         #expect(dock.minX >= 0 && dock.maxX <= width, "\(dock)")
     }
 
+    @Observable final class LiveStudio {
+        var layout: HubbarCore.Layout
+        var width: CGFloat = 1100
+
+        init(_ layout: HubbarCore.Layout) { self.layout = layout }
+    }
+
+    struct LiveStudioView: View {
+        @Bindable var live: LiveStudio
+        let content: MenuContent
+
+        var body: some View {
+            InfiniteCanvasStudio(layout: $live.layout, content: content).frame(width: live.width, height: 520)
+        }
+    }
+
+    /// The dock folds and unfolds as its window does, also after its views got other names that take
+    /// exactly as much room, which moves nothing.
+    @Test func theDockFoldsAgainAfterItsViewsAreRenamed() async throws {
+        var layout = layout
+        layout.canvas.views = ["Mornings", "Deep work"].map { CanvasView(id: $0, name: $0, camera: CanvasCamera(x: 0, y: 0, zoom: 0.68)) }
+        let live = LiveStudio(layout)
+        let screen = Screen(LiveStudioView(live: live, content: content), size: CGSize(width: 1100, height: 520))
+        func folds(_ folds: Bool, at width: CGFloat) async throws {
+            live.width = width
+            try await eventually("at \(width) the dock folds: \(folds)") { screen.shows(.words("Everything")) != folds }
+            try await screen.settle()
+            #expect(screen.shows(.words("Everything")) != folds)
+        }
+        try await folds(false, at: 1100)
+        let before = try await screen.element("dock").frame.width
+
+        live.layout.canvas.views[0].name = "Deep work"
+        live.layout.canvas.views[1].name = "Mornings"
+        try await screen.settle()
+        #expect(try await screen.element("dock").frame.width == before)
+
+        try await folds(true, at: 640)
+        try await folds(false, at: 1100)
+        // Renamed while folded, so nothing knows how wide the whole dock is now.
+        try await folds(true, at: 640)
+        live.layout.canvas.views[0].name = "Mornings"
+        live.layout.canvas.views[1].name = "Deep work"
+        try await folds(true, at: 640)
+        try await folds(false, at: 1100)
+    }
+
     /// The studio opens with the tall menu card whole, clear of the dock.
     @Test func theOpeningViewKeepsTheMenuClearOfTheDock() async throws {
         let menu = CGRect(x: 60, y: 60, width: 400, height: 1000)

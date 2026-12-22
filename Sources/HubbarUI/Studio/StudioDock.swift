@@ -12,8 +12,13 @@ extension InfiniteCanvasStudio {
         let whole = measures.dock.flatMap { $0.names == names ? $0.width : nil } ?? 0
         let folded = whole > camera.size.width - 2 * Self.dockMargin
         return dockBar(scene, folded: folded)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                if !folded { measures.dock = (names, width) }
+            .background {
+                // Measured anew for other names: as wide as the old ones, they would report no change.
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if !folded { measures.dock = (names, width) }
+                    }
+                    .id(names)
             }
     }
 
