@@ -51,13 +51,13 @@ let menuBarStills: [Still] = [Still("menu-bar") { label(Sample.live) }]
 // MARK: The menu
 
 let menuStills: [Still] = [
-    Still("menu") { MenuView(content: Sample.live) },
-    Still("menu-not-configured") { MenuView(content: Sample.unconfigured) },
+    Still("menu") { MenuView(content: Sample.live, refresh: {}) },
+    Still("menu-not-configured") { MenuView(content: Sample.unconfigured, openConnection: {}) },
     // A history problem, which opens the connection settings when clicked.
     Still("menu-history-problem") {
         var stale = Sample.live
         stale.historyProblem = "Usage Keeper: The request timed out."
-        return MenuView(content: stale) {}
+        return MenuView(content: stale, openConnection: {}, refresh: {})
     },
     Still("menu-looks") { MenuView(content: menu([
         looked("used-battery", .used, ["look": "battery", "count": "down"]),
@@ -89,10 +89,10 @@ let menuStills: [Still] = [
     // A budget that runs out, as the headline.
     Still("menu-running-out") { MenuView(content: menu([Block(.outlook, about: .pool("claude-spare"), width: .wide), Block(each: .budget)])) },
     Still("menu-budget-steps") { MenuView(content: threeSteps) },
-    Still("menu-multi-column") { MenuView(content: Sample.live, entry: dashboard(.columns)) },
+    Still("menu-multi-column") { MenuView(content: Sample.live, entry: dashboard(.columns), refresh: {}) },
     Still("menu-pages") { MenuView(content: Sample.live, entry: dashboard(.pages)) },
     // Taller than the height it is given: it scrolls under a footer that stays.
-    Still("menu-scrollable") { MenuView(content: Sample.live, maxHeight: 420) },
+    Still("menu-scrollable") { MenuView(content: Sample.live, maxHeight: 420, refresh: {}) },
     // Both the 5 hour and the weekly limit of one budget.
     Still("menu-multi-window") { MenuView(content: menu([
         Block(id: "mw-used-all", .used, about: .pool("claude-spare"), width: .wide, options: ["count": "down", "window": "all"]),
@@ -185,7 +185,7 @@ let hoverStills: [Still] = [
 /// set to one limit say.
 let limitStills: [Still] = [
     Still("limits-full-bar") { label(Sample.fiveHoursFull) },
-    Still("limits-full-menu") { MenuView(content: Sample.fiveHoursFull) },
+    Still("limits-full-menu") { MenuView(content: Sample.fiveHoursFull, refresh: {}) },
     Still("limits-full-hover-claude") { HoverView(content: Sample.fiveHoursFull, subject: .pool("claude")) },
     Still("limits-full-hover-c") { HoverView(content: Sample.fiveHoursFull, subject: .pool("c")) },
     Still("limits-single-bar") { label(singleLimits) },
