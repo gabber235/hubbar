@@ -91,9 +91,11 @@ final class StudioCamera {
         opened = true
         guard bounds.width > 1, bounds.height > 1 else { return true }
         let whole = CanvasViewport.fit(bounds: bounds, in: room)
-        let readable = CanvasViewport.defaultZoom
+        // A little smaller when that keeps the tallest card clear of the dock.
+        let margin: CGFloat = 40
+        let readable = min(CanvasViewport.defaultZoom, max(0.6, (room.height - margin - 12) / bounds.height))
         motion.jump(to: whole.zoom >= readable ? whole : CanvasViewport(
-            pan: CGSize(width: 40 - bounds.minX * readable, height: 40 - bounds.minY * readable), zoom: readable
+            pan: CGSize(width: margin - bounds.minX * readable, height: margin - bounds.minY * readable), zoom: readable
         ))
         screen?.show(motion.viewport)
         percent = Int((motion.viewport.zoom * 100).rounded())

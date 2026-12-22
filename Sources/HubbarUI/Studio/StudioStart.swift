@@ -39,7 +39,7 @@ struct StudioStartView: View {
                     if index > 0 { Capsule().fill(Palette.used).frame(width: 2.5, height: 10).padding(.leading, 20) }
                     HStack(spacing: 8) {
                         Image(systemName: box.symbol).frame(width: 18).foregroundStyle(Palette.caption)
-                        Text(box.title).lineLimit(1).truncationMode(.middle)
+                        Text(box.title).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .font(Scale.body)

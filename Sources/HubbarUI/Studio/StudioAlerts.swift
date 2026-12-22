@@ -51,7 +51,7 @@ struct LiveNotice: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).font(Scale.small)
-                Text(text).lineLimit(1).truncationMode(.middle)
+                Text(text).lineLimit(1)
                 if more > 0 { Text("+\(more)").fontWeight(.semibold).accessibilityLabel("and \(more) more") }
             }
             .font(Scale.body.weight(.medium))

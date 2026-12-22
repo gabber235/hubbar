@@ -121,19 +121,20 @@ struct CardHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        // From the top, so the tile stays level with the card's dots under a name of two lines.
+        HStack(alignment: .top, spacing: 10) {
             Tile(face: face)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(Scale.compact).lineLimit(1).truncationMode(.middle)
+                Text(name).font(Scale.compact).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 caption?.font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
             }
+            .frame(minHeight: 32)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default, open)
             Spacer(minLength: 0)
-            trailing
+            trailing.frame(minHeight: 32)
         }
-        .frame(minHeight: 32)
     }
 }
 
@@ -405,7 +406,7 @@ struct Field: View {
 
 /// An editor: what it edits at the top, its settings, and at the end the button that removes it.
 /// It scrolls when the window is too low for it.
-struct EditorPane<Trailing: View, Content: View>: View {
+struct EditorPane<Trailing: View, Content: View, Footer: View>: View {
     let face: Tile.Face
     let title: String
     let kind: String?
@@ -413,10 +414,13 @@ struct EditorPane<Trailing: View, Content: View>: View {
     var remove: (title: String, action: () -> Void)?
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let content: Content
+    /// Stays in view under the settings while they scroll.
+    @ViewBuilder let footer: Footer
 
     init(
         _ face: Tile.Face, _ title: String, kind: String? = nil, remove: (title: String, action: () -> Void)? = nil,
-        @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+        @ViewBuilder content: () -> Content, @ViewBuilder trailing: () -> Trailing = { EmptyView() },
+        @ViewBuilder footer: () -> Footer = { EmptyView() }
     ) {
         self.face = face
         self.title = title
@@ -424,15 +428,31 @@ struct EditorPane<Trailing: View, Content: View>: View {
         self.remove = remove
         self.content = content()
         self.trailing = trailing()
+        self.footer = footer()
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            settings
+            if Footer.self != EmptyView.self {
+                Divider()
+                VStack(alignment: .leading, spacing: 10) { footer }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+            }
+        }
+    }
+
+    private var settings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 10) {
                     Tile(face: face)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(title).font(Scale.compact).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(title).font(Scale.compact).lineLimit(2).accessibilityAddTraits(.isHeader)
                         if let kind { Text(kind).font(Scale.small).foregroundStyle(Palette.caption) }
                     }
                     Spacer(minLength: 0)

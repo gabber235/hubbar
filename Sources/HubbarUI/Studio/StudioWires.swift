@@ -53,7 +53,7 @@ extension StudioScene {
     func route(_ link: StudioLink) -> WireRoute {
         let from = frame(link.from), to = frame(link.to)
         // A budget that hands over to one in its own column would loop back behind both cards.
-        guard link.kind == .overflow, min(from.maxX, to.maxX) - max(from.minX, to.minX) > from.width / 2 else {
+        guard link.kind == .overflow, min(from.maxX, to.maxX) - max(from.minX, to.minX) > min(from.width, to.width) / 2 else {
             return .across(from: outputPort(link.from), to: inputPort(link.to))
         }
         let down = to.midY > from.midY

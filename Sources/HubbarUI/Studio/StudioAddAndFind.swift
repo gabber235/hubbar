@@ -75,7 +75,7 @@ struct StudioMenuRow: View {
             HStack(spacing: 10) {
                 Tile(face: .symbol(symbol), size: dense ? 22 : 30)
                 if dense {
-                    Text(title).font(Scale.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                    Text(title).font(Scale.body.weight(.medium)).lineLimit(1)
                     Spacer(minLength: 12)
                     Text(summary).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1).layoutPriority(-1)
                 } else {

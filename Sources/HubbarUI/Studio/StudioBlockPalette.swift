@@ -29,7 +29,7 @@ struct StudioBlockPalette: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("Add a block").font(Scale.compact).accessibilityAddTraits(.isHeader)
-                Text("to \(targetLabel(target))").font(Scale.body).foregroundStyle(Palette.caption).lineLimit(1).truncationMode(.middle)
+                Text("to \(targetLabel(target))").font(Scale.body).foregroundStyle(Palette.caption).lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.caption)

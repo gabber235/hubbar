@@ -112,7 +112,7 @@ struct BudgetCanvasCard: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 number(index)
-                Text(words.title).font(Scale.body).lineLimit(1).truncationMode(.middle)
+                Text(words.title).font(Scale.body).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 value(words)
             }
@@ -304,7 +304,7 @@ struct BudgetCanvasCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 number(index)
-                Text(words.title).font(Scale.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                Text(words.title).font(Scale.body.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if let detail = words.detail {
                     Text(detail).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
                 }
@@ -340,7 +340,7 @@ struct BudgetCanvasCard: View {
     /// One of the accounts a step uses together.
     private func account(_ id: String, step: Int) -> some View {
         HStack(spacing: 4) {
-            Text(content.accountName(id)).font(Scale.body).lineLimit(1).truncationMode(.middle)
+            Text(content.accountName(id)).font(Scale.body).lineLimit(1)
             Spacer(minLength: 4)
             IconButton("xmark", "Take \(content.accountName(id)) out of this step", size: 20) {
                 edit { $0.removingAccount(id, fromStep: step, in: budget.id) }

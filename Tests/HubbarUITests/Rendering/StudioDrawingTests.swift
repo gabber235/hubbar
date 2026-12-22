@@ -67,6 +67,44 @@ struct StudioDrawingTests {
         #expect(editor.frame.width >= 300, "\(editor.frame)")
     }
 
+    /// In the smallest window the fields scroll, and Save stays in view under them.
+    @Test func saveStaysInViewInASmallWindow() async throws {
+        let screen = try await draw(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .source("openrouter")), 760, 520, says: []
+        )
+        let editor = try await screen.element("editor").frame, save = try await screen.element(.words("Save source")).frame, dock = try await screen.element("dock").frame
+        #expect(editor.contains(save) && save.minY > dock.maxY, "\(save) in \(editor), over \(dock)")
+    }
+
+    /// The studio opens with the tall menu card whole, clear of the dock.
+    @Test func theOpeningViewKeepsTheMenuClearOfTheDock() async throws {
+        let menu = CGRect(x: 60, y: 60, width: 400, height: 1000)
+        let camera = StudioCamera()
+        camera.size = CGSize(width: 1200, height: 752)
+        #expect(camera.open(on: menu.union(CGRect(x: 60, y: 60, width: 2400, height: 200))))
+        let end = camera.viewport.screenPoint(for: CanvasPoint(x: menu.minX, y: menu.maxY))
+        #expect(end.y <= camera.room.height, "\(end.y) in \(camera.room.height)")
+    }
+
+    /// A long name takes a second line, so more of it can be read.
+    @Test func aLongNameTakesTwoLines() {
+        func height(_ name: String) -> CGFloat {
+            size(of: CardHeader(.letters("AB"), name, caption: Text("Hub"), open: {}).frame(width: 216), offered: CGSize(width: 216, height: 200)).height
+        }
+        #expect(height("The shared hub in the office cupboard") > height("Hub") + 10)
+    }
+
+    /// Not knowing yet is no bad news: credits that pay next leave a budget still learning, also
+    /// when its first step runs out.
+    @Test func aBudgetStillLearningIsNotRed() {
+        let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"]), .credits("openrouter")])
+        var content = content
+        content.pools = Pool.resolve(budgets: [budget], accounts: content.accounts)
+        content.outlooks = ["claude": PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: content.now.addingTimeInterval(86_400), spareAtReset: [:])]
+        #expect(content.answer(content.pools[0]) == "learning")
+        #expect(content.answerTone(content.pools[0]) == .quiet)
+    }
+
     /// A menu bar item about every budget is longer than its choice's tile, and must end in it.
     @Test func aLongMenuBarPreviewStaysInItsTile() throws {
         let block = Block(each: .budget)

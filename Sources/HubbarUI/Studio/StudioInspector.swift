@@ -243,7 +243,9 @@ private struct SourceInspectorView: View {
 
             Field("Name", $name, prompt: source.displayName)
             settings
-
+        } trailing: {
+            Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).help(enabled ? "On" : "Off")
+        } footer: {
             if let error { problem(error) }
 
             HStack(spacing: 8) {
@@ -262,8 +264,6 @@ private struct SourceInspectorView: View {
                 Label("Saved", systemImage: "checkmark.circle.fill").font(Scale.body).foregroundStyle(Palette.used)
             }
             if let check { SourceCheckLabel(check: check) }
-        } trailing: {
-            Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).help(enabled ? "On" : "Off")
         }
         .onAppear { load() }
     }
