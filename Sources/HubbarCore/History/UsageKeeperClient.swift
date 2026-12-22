@@ -21,6 +21,12 @@ public actor UsageKeeperClient {
     /// them in one write, so a sync that fails halfway leaves no gap. Returns how many were new.
     @discardableResult
     public func sync(into store: HistoryStore, now: Date) async throws -> Int {
+        try await syncBatch(into: store, now: now).inserted
+    }
+
+    /// Return the original batch as well as the insert count. The history
+    /// ignores repeat IDs, while evaluation needs to see later corrections.
+    func syncBatch(into store: HistoryStore, now: Date) async throws -> (inserted: Int, events: [UsageEvent]) {
         let stopBefore = try store.span(of: Self.source)?.upperBound.addingTimeInterval(-Self.overlap)
         let days = Self.dayRange(endingAt: now, in: .current)
         var events: [UsageEvent] = []
@@ -34,7 +40,7 @@ public actor UsageKeeperClient {
             cursor = page.nextCursor
             if let stopBefore, let oldest = page.events.last?.timestamp, oldest < stopBefore { break }
         } while cursor != nil
-        return try store.insert(events)
+        return (try store.insert(events), events)
     }
 
     static let source = "keeper:"

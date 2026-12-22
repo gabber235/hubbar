@@ -154,6 +154,7 @@ final class EngineRig {
 
     init(
         _ config: Config? = nil, file json: String? = nil, secrets: [String: String] = [:], historyOpens: Bool = true, historyFile: URL? = nil,
+        evaluationFolder: URL? = nil,
         runCommand: @escaping AntigravityCLI.CommandRunner = { _, _, _ in throw SourceError.cliNotFound("agy") }
     ) throws {
         self.secrets = MemorySecrets(secrets)
@@ -163,7 +164,7 @@ final class EngineRig {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(json.utf8).write(to: file)
         }
-        engine = HubbarEngine(.init(
+        var dependencies = HubbarEngine.Dependencies(
             config: ConfigStore(file: file),
             secrets: SourceSecrets(store: self.secrets),
             openHistory: { [history] in if historyOpens { history } else { throw CocoaError(.fileWriteOutOfSpace) } },
@@ -172,7 +173,12 @@ final class EngineRig {
             clock: clock.clock,
             transport: web.transport,
             runCommand: runCommand
-        ))
+        )
+        if let folder = evaluationFolder {
+            dependencies.evaluation = PredictionEvaluation(file: folder.appending(path: "test.sqlite"),
+                                                           logs: folder, clock: clock.clock)
+        }
+        engine = HubbarEngine(dependencies)
         engine.tell = { [weak self] in self?.told.append($0.id) }
     }
 

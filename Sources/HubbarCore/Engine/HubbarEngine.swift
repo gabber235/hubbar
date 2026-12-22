@@ -8,6 +8,7 @@ import Observation
 @Observable
 public final class HubbarEngine {
     public struct Dependencies: Sendable {
+        var evaluation: PredictionEvaluation?
         public var config: ConfigStore
         public var secrets: SourceSecrets
         public var openHistory: @Sendable () throws -> HistoryStore
@@ -40,7 +41,7 @@ public final class HubbarEngine {
 
         /// The person's own config, Keychain, history and network.
         public static func live() -> Dependencies {
-            Dependencies(
+            var dependencies = Dependencies(
                 config: ConfigStore(),
                 secrets: SourceSecrets(store: LoginKeychain()),
                 openHistory: { try HistoryStore(file: HistoryStore.defaultFile()) },
@@ -50,6 +51,13 @@ public final class HubbarEngine {
                 transport: URLSession.shared.transport,
                 runCommand: AntigravityCLI.runProcess
             )
+            if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                dependencies.evaluation = PredictionEvaluation(
+                    file: cache.appending(path: "hubbar-evaluation/evidence.sqlite"),
+                    logs: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".codex/sessions"),
+                    clock: dependencies.clock)
+            }
+            return dependencies
         }
     }
 
@@ -95,6 +103,8 @@ public final class HubbarEngine {
     @ObservationIgnored private var recorder: HistoryRecorder?
     @ObservationIgnored private var aggregator = SourceAggregator()
     @ObservationIgnored private var pollers: [String: SourcePoller] = [:]
+    @ObservationIgnored private var quotaTimes: [AccountID: Date] = [:]
+    @ObservationIgnored private(set) var evaluationReport: PredictionEvaluation.Report?
     @ObservationIgnored private let forecast = ForecastRunner()
     @ObservationIgnored private var heldAlerts: Set<String>
 
@@ -202,6 +212,9 @@ public final class HubbarEngine {
         poller.readNow()
         if let client = adapter.requestLog, let history {
             let sync = HistorySync(store: history, client: client, clock: dependencies.clock, importLogs: dependencies.importLogs)
+            if source.id == SourceConfig.firstHubID, dependencies.evaluation != nil {
+                sync.observed = { [weak self] batch in self?.evaluate(batch) }
+            }
             syncs[source.id] = sync
             sync.start()
         }
@@ -210,6 +223,10 @@ public final class HubbarEngine {
     private func stopReading(_ id: String) {
         pollers.removeValue(forKey: id)?.stop()
         syncs.removeValue(forKey: id)?.stop()
+        if id == SourceConfig.firstHubID {
+            quotaTimes.removeAll()
+            evaluate(nil)
+        }
         historyProblems[id] = nil
         aggregator.remove(sourceID: id)
         awaited.remove(id)
@@ -220,6 +237,9 @@ public final class HubbarEngine {
         switch outcome {
         case let .answered(snapshot):
             aggregator.observe(snapshot)
+            if id == SourceConfig.firstHubID {
+                for account in snapshot.freshQuotas { quotaTimes[account] = snapshot.observedAt }
+            }
             if historyProblems[id] != snapshot.historyProblem { historyProblems[id] = snapshot.historyProblem }
             lastPoll = snapshot.observedAt
             publish()
@@ -227,6 +247,7 @@ public final class HubbarEngine {
             checkAlerts()
         case let .failed(message):
             // What it said before stays; its age says how old that is.
+            if id == SourceConfig.firstHubID { quotaTimes.removeAll() }
             aggregator.setHealth(.failed(message), for: id)
             publish()
         }
@@ -247,6 +268,20 @@ public final class HubbarEngine {
             lastSeen: aggregator.lastSeen
         )
         if next != readings { readings = next }
+    }
+
+    /// Evaluation has no write path to forecasts, alerts or provider routing.
+    private func evaluate(_ batch: [UsageEvent]?) {
+        guard let evaluation = dependencies.evaluation else { return }
+        let now = dependencies.clock.now()
+        let frame = PredictionEvaluation.Frame(
+            pools: readings.pools, accounts: readings.accounts.filter { $0.sourceID == SourceConfig.firstHubID },
+            quotas: readings.quotas, observed: quotaTimes,
+            balances: readings.credits.filter { readings.health[$0.sourceID]?.isLive == true })
+        Task { [weak self] in
+            let report = try? await evaluation.observe(frame, batch: batch, arrived: now)
+            self?.evaluationReport = report
+        }
     }
 
     private func refreshForecast() {

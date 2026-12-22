@@ -43,6 +43,7 @@ public enum Calibration {
     }
 
     struct Rise {
+        let reset: Date
         let from: Date
         let to: Date
         let percent: Double
@@ -67,10 +68,10 @@ public enum Calibration {
             let latest = group.max { $0.observedAt < $1.observedAt }!
             let start = latest.window.resetsAt!.addingTimeInterval(-Double(latest.window.length.seconds))
             if start >= historyStart {
-                return Rise(from: start, to: latest.observedAt, percent: latest.window.usedPercent)
+                return Rise(reset: latest.window.resetsAt!, from: start, to: latest.observedAt, percent: latest.window.usedPercent)
             }
             let earliest = group.min { $0.observedAt < $1.observedAt }!
-            return Rise(from: earliest.observedAt, to: latest.observedAt, percent: latest.window.usedPercent - earliest.window.usedPercent)
+            return Rise(reset: latest.window.resetsAt!, from: earliest.observedAt, to: latest.observedAt, percent: latest.window.usedPercent - earliest.window.usedPercent)
         }
     }
 }

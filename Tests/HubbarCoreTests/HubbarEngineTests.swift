@@ -401,4 +401,28 @@ struct HubbarEngineTests {
         #expect(rig.engine.editProblem?.hasPrefix("Could not save budget order") == true)
         #expect(rig.engine.config.poolOrder == nil)
     }
+
+    @Test func shadowSyncUsesTheExistingBatchAndLeavesForecastsAlone() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = SourceConfig.cliProxy(url: URL(string: "http://hub.test")!, usageKeeperURL: URL(string: "http://keeper.test")!)
+        let rig = try EngineRig(Config(sources: [source]), secrets: [
+            "source:hub:management-key": "key", "source:hub:usage-keeper-password": "pw"
+        ], evaluationFolder: dir)
+        try answerAsHub(rig.web, "hub.test")
+        rig.web.hold("keeper.test")
+        rig.web.answer("keeper.test", json: #"{"events":[],"has_more":false}"#)
+        rig.engine.start()
+        try await rig.until("hub available") { rig.engine.readings.accounts.count == 3 }
+        let original = rig.engine.readings
+        rig.web.letGo("keeper.test")
+        try await rig.until("completed a local shadow evaluation") { rig.engine.evaluationReport != nil }
+        #expect(rig.engine.readings == original)
+        #expect(rig.engine.problem == nil)
+        #expect(rig.web.requests("keeper.test").filter { $0.url?.path.hasSuffix("/events") == true }.count == 1)
+        guard case .missingCoverage = rig.engine.evaluationReport?.simulated else {
+            Issue.record("A first observation cannot prove continuous coverage")
+            return
+        }
+    }
 }
