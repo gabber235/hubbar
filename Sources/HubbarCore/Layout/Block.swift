@@ -78,10 +78,10 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
         /// What a row of a list says unless the block picks something else.
         public var rowMetrics: [Shown] {
             switch self {
-            case .budget: [Shown(.outlook, ["look": "bar"])]
+            case .budget: [Shown(.outlook, ["look": "bar"]), Shown(.used)]
             case .machine: [Shown(.threads), Shown(.cpu, ["look": "bar"]), Shown(.memory, ["look": "bar"]), Shown(.disk, ["look": "none"])]
             case .credit: [Shown(.balance, ["look": "none"]), Shown(.runway, ["look": "none"])]
-            case .account: [Shown(.provider), Shown(.plan), Shown(.used, ["look": "ring", "window": "all", "number": "off"])]
+            case .account: [Shown(.provider), Shown(.plan), Shown(.used)]
             }
         }
     }
@@ -179,6 +179,8 @@ public struct Metric: RawRepresentable, Codable, Hashable, Sendable {
     public static let name = Metric(rawValue: "name")
     /// How much of a quota window is used now, of a budget or an account.
     public static let used = Metric(rawValue: "used")
+    /// Resets saved up to spend, of a budget or an account.
+    public static let savedResets = Metric(rawValue: "savedResets")
     /// What was spent: a budget's window at list prices, or a credit account's last 30 days.
     public static let spend = Metric(rawValue: "spend")
 

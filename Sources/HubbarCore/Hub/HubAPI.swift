@@ -56,6 +56,15 @@ public struct HubAPI: Sendable {
         try probe.parsePlan(apiCallBody(data, response: response))
     }
 
+    /// Asks when the account's saved resets expire, for a provider that has them.
+    public func savedResetsRequest(_ probe: UsageProbe, account: AccountID) -> URLRequest? {
+        probe.savedResetsURL.map { apiCall($0, header: probe.header, account: account) }
+    }
+
+    public func decodeSoonestExpiry(_ probe: UsageProbe, data: Data, response: HTTPURLResponse, now: Date) throws(HubError) -> Date? {
+        try probe.parseSoonestExpiry(apiCallBody(data, response: response), now: now)
+    }
+
     private func apiCall(_ url: URL, header: [String: String], account: AccountID) -> URLRequest {
         var request = request("v0/management/api-call", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

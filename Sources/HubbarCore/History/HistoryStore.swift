@@ -44,7 +44,7 @@ public struct HistoryStore: Sendable {
         try Self.migrator.migrate(db)
     }
 
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1") { db in
             try db.create(table: "event") { t in
@@ -88,6 +88,25 @@ public struct HistoryStore: Sendable {
                 t.column("load1m", .double).notNull()
                 t.primaryKey(["machineID", "observedAt"])
             }
+        }
+        // A limit on one model has the length of the limit on everything, so what a limit covers
+        // is part of its key. Every reading from before was of a limit on everything ('').
+        migrator.registerMigration("v3") { db in
+            try db.create(table: "quotaSampleScoped") { t in
+                t.column("account", .text).notNull()
+                t.column("windowSeconds", .integer).notNull()
+                t.column("scope", .text).notNull().defaults(to: "")
+                t.column("observedAt", .double).notNull()
+                t.column("usedPercent", .double).notNull()
+                t.column("resetsAt", .double)
+                t.primaryKey(["account", "windowSeconds", "scope", "observedAt"])
+            }
+            try db.execute(sql: """
+                INSERT INTO quotaSampleScoped (account, windowSeconds, observedAt, usedPercent, resetsAt)
+                SELECT account, windowSeconds, observedAt, usedPercent, resetsAt FROM quotaSample
+                """)
+            try db.drop(table: "quotaSample")
+            try db.rename(table: "quotaSampleScoped", to: "quotaSample")
         }
         return migrator
     }
@@ -193,50 +212,49 @@ public struct HistoryStore: Sendable {
 
     public func record(_ samples: [QuotaSample]) throws {
         try db.write { db in
-            for sample in samples {
-                try db.execute(sql: """
-                    INSERT OR REPLACE INTO quotaSample (account, windowSeconds, observedAt, usedPercent, resetsAt)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, arguments: [
-                        sample.account.rawValue, sample.window.length.seconds, sample.observedAt.timeIntervalSince1970,
-                        sample.window.usedPercent, sample.window.resetsAt?.timeIntervalSince1970,
-                    ])
-            }
+            for sample in samples { try Self.insert(sample, in: db) }
         }
     }
 
+    private static func insert(_ sample: QuotaSample, in db: Database) throws {
+        try db.execute(sql: """
+            INSERT OR REPLACE INTO quotaSample (account, windowSeconds, scope, observedAt, usedPercent, resetsAt)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """, arguments: [
+                sample.account.rawValue, sample.window.length.seconds, sample.window.scope.name ?? "", sample.observedAt.timeIntervalSince1970,
+                sample.window.usedPercent, sample.window.resetsAt?.timeIntervalSince1970,
+            ])
+    }
+
+    private static func sample(_ row: Row) -> QuotaSample {
+        let scope: String = row["scope"]
+        return QuotaSample(
+            account: AccountID(rawValue: row["account"]),
+            observedAt: Date(timeIntervalSince1970: row["observedAt"]),
+            window: QuotaWindow(
+                length: .seconds(row["windowSeconds"]),
+                scope: scope.isEmpty ? .everything : .only(scope),
+                usedPercent: row["usedPercent"],
+                resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
+            )
+        )
+    }
+
     /// Stores only samples whose reading changed or whose heartbeat interval elapsed since the
-    /// previous stored reading for that account and window, keeping SQLite compact while preserving
+    /// previous stored reading of that account's limit, keeping SQLite compact while preserving
     /// exact active vs. idle timing for self-bookkeeping.
     @discardableResult
     public func recordIfChanged(_ samples: [QuotaSample], heartbeatInterval: TimeInterval = QuotaBookkeeper.defaultHeartbeat) throws -> Int {
         try db.write { db in
             var written = 0
             for sample in samples {
-                let row = try Row.fetchOne(db, sql: """
-                    SELECT observedAt, usedPercent, resetsAt FROM quotaSample
-                    WHERE account = ? AND windowSeconds = ?
+                let previous = try Row.fetchOne(db, sql: """
+                    SELECT * FROM quotaSample
+                    WHERE account = ? AND windowSeconds = ? AND scope = ?
                     ORDER BY observedAt DESC LIMIT 1
-                    """, arguments: [sample.account.rawValue, sample.window.length.seconds])
-                let previous: QuotaSample? = row.map { row in
-                    QuotaSample(
-                        account: sample.account,
-                        observedAt: Date(timeIntervalSince1970: row["observedAt"]),
-                        window: QuotaWindow(
-                            length: sample.window.length,
-                            usedPercent: row["usedPercent"],
-                            resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
-                        )
-                    )
-                }
+                    """, arguments: [sample.account.rawValue, sample.window.length.seconds, sample.window.scope.name ?? ""]).map(Self.sample)
                 guard QuotaBookkeeper.shouldRecord(sample, after: previous, heartbeatInterval: heartbeatInterval) else { continue }
-                try db.execute(sql: """
-                    INSERT OR REPLACE INTO quotaSample (account, windowSeconds, observedAt, usedPercent, resetsAt)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, arguments: [
-                        sample.account.rawValue, sample.window.length.seconds, sample.observedAt.timeIntervalSince1970,
-                        sample.window.usedPercent, sample.window.resetsAt?.timeIntervalSince1970,
-                    ])
+                try Self.insert(sample, in: db)
                 written += 1
             }
             return written
@@ -251,26 +269,25 @@ public struct HistoryStore: Sendable {
         }
     }
 
-    /// The latest reading of each window length that has not reset by `now`.
+    /// The latest reading of each limit that has not reset by `now`. A limit that stopped being
+    /// read while others went on is one the provider no longer has.
     public func lastKnownWindows(account: AccountID, now: Date) throws -> [QuotaWindow] {
-        let open = try quotaSamples(account: account).filter { ($0.window.resetsAt ?? .distantPast) > now }
-        return Dictionary(grouping: open, by: \.window.length).values.compactMap { $0.last?.window }
-            .sorted { $0.length.seconds < $1.length.seconds }
+        let samples = try allSamples(account: account)
+        guard let last = samples.last?.observedAt else { return [] }
+        let current = Set(samples.filter { last.timeIntervalSince($0.observedAt) <= 2 * QuotaBookkeeper.defaultHeartbeat }.map(\.window.kind))
+        let open = samples.filter { current.contains($0.window.kind) && ($0.window.resetsAt ?? .distantPast) > now }
+        return WindowSelection.all.resolve(from: Dictionary(grouping: open, by: \.window.kind).values.compactMap { $0.last?.window })
     }
 
+    /// The readings of the account's limits on everything, which is what forecasts learn from. A
+    /// limit on one model says nothing about the rest.
     public func quotaSamples(account: AccountID) throws -> [QuotaSample] {
+        try allSamples(account: account).filter { $0.window.scope == .everything }
+    }
+
+    private func allSamples(account: AccountID) throws -> [QuotaSample] {
         try db.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map { row in
-                QuotaSample(
-                    account: account,
-                    observedAt: Date(timeIntervalSince1970: row["observedAt"]),
-                    window: QuotaWindow(
-                        length: WindowLength.seconds(row["windowSeconds"]),
-                        usedPercent: row["usedPercent"],
-                        resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
-                    )
-                )
-            }
+            try Row.fetchAll(db, sql: "SELECT * FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map(Self.sample)
         }
     }
 

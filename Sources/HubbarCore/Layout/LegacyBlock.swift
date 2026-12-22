@@ -55,13 +55,14 @@ struct LegacyBlock {
         var rest = options
         let look = rest.removeValue(forKey: "look").flatMap { ["bar", "ring", "cells"].contains($0) ? $0 : nil } ?? "bar"
         let answer = rest.removeValue(forKey: "answer") ?? "outlook"
-        let window = rest.removeValue(forKey: "window") ?? "weekly"
+        let stored = rest.removeValue(forKey: "window")
+        let window = stored ?? "weekly"
         let counts = answer == "used" ? "up" : answer == "left" ? "down" : nil
         func with(_ settings: [String: String]) -> [String: String] { rest.merging(settings) { $1 } }
         switch (window, counts) {
         case ("weekly", nil), ("primary", nil): return [Block.Shown(.outlook, with(["look": look]))]
         case let ("weekly", counts?), let ("primary", counts?):
-            return [Block.Shown(.outlook, with(["look": look, "number": "off"])), Block.Shown(.used, ["count": counts, "look": "none"])]
+            return [Block.Shown(.outlook, with(["look": look, "number": "off"])), Block.Shown(.used, ["count": counts, "look": "none"].merging(stored.map { ["window": $0] } ?? [:]) { $1 })]
         case ("all", nil):
             return [Block.Shown(.used, with(["look": look, "window": window, "number": "off"])), Block.Shown(.outlook, ["look": "none"])]
         default: return [Block.Shown(.used, with(["look": look, "window": window, "count": counts ?? "up"]))]

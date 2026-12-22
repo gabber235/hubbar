@@ -36,8 +36,10 @@ struct Reading: Equatable {
     var help: String
     /// The answer in a few words, as a list row says it: "38% spare". The number when nil.
     var row: String?
-    /// Which quota window it is about, where a metric reads several at once.
-    var window: WindowLength?
+    /// Which limit it is about, for a metric about limits.
+    var window: LimitKind?
+    /// Whether that limit has to be named, since it is not the weekly one people expect.
+    var named = false
     var headline: Headline?
     var graph = Graph()
     /// The parts a legend names.
@@ -224,6 +226,9 @@ struct WindowStatView: View {
                 }
             }
             .lineLimit(1)
+            if width != .wide, let caption = reading.caption {
+                Text(verbatim: caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
             if width != .compact, let figure {
                 FigureView(figure: figure, size: .menu(height: 22))
             }

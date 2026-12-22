@@ -98,6 +98,11 @@ public struct SourceAggregator: Sendable {
         return merged
     }
 
+    /// Saved resets across all sources.
+    public var savedResets: [AccountID: SavedResets] {
+        snapshots.values.reduce(into: [:]) { $0.merge($1.savedResets) { first, _ in first } }
+    }
+
     /// The machines, by source id.
     public var machines: [MachineState] { snapshots.keys.sorted().compactMap { snapshots[$0]?.machine } }
 

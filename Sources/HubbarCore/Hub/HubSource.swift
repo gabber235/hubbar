@@ -30,6 +30,7 @@ public actor HubSource: SourceAdapter {
     private var askedAt: [AccountID: Date] = [:]
     private var quotas: [AccountID: [QuotaWindow]] = [:]
     private var plans: [AccountID: String] = [:]
+    private var savedResets: [AccountID: SavedResets] = [:]
 
     public init(source: SourceConfig, secrets: [String: String], access: SourceAccess) {
         self.source = source
@@ -71,6 +72,7 @@ public actor HubSource: SourceAdapter {
             },
             quotas: quotas,
             plans: plans,
+            savedResets: savedResets,
             activeAccounts: Set(activity.lastGrown.map(source.accountID)),
             freshQuotas: fresh
         )
@@ -95,7 +97,7 @@ public actor HubSource: SourceAdapter {
                 let needsPlan = plans[source.accountID(account.id)] == nil
                 group.addTask {
                     let plan = needsPlan ? try? await client.plan(for: account) : nil
-                    return (account.id, plan, try? await client.usage(for: account))
+                    return (account.id, plan, try? await client.usage(for: account, now: now))
                 }
             }
             var answers: [(AccountID, plan: String?, usage: AccountUsage?)] = []
@@ -109,6 +111,7 @@ public actor HubSource: SourceAdapter {
             if let plan = usage?.plan ?? plan { plans[id] = plan }
             if let usage {
                 quotas[id] = usage.windows
+                savedResets[id] = usage.savedResets
                 fresh.insert(id)
             } else if quotas[id] == nil, let stored = try? history?.lastKnownWindows(account: id, now: now), !stored.isEmpty {
                 quotas[id] = stored
