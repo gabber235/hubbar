@@ -162,7 +162,7 @@ public struct Outlook: Sendable {
         var stats: [String: PoolStats] = [:]
         for pool in pools where !pool.accounts.isEmpty {
             let starts = try pool.accounts.compactMap { id -> Date? in
-                let window = try quotas[id].flatMap(mainWindow) ?? mainWindow(store.lastKnownWindows(account: id, now: now))
+                let window = try mainWindow(currentLimits(id, store: store, now: now))
                 return window.flatMap { window in window.resetsAt.map { $0.addingTimeInterval(-Double(window.length.seconds)) } }
             }
             let windowStart = starts.min() ?? calendar.date(byAdding: .day, value: -6, to: today)!
@@ -294,13 +294,20 @@ public struct Outlook: Sendable {
         Pool.chain(from: pool, in: pools).last?.overflow == pool.id
     }
 
+    /// The account's limits as last read. Providers sometimes refuse the quota query for a while
+    /// (rate limits); the latest reading of a window that has not reset yet still holds until then.
+    private func currentLimits(_ id: AccountID, store: HistoryStore, now: Date) throws -> [QuotaWindow] {
+        if let live = quotas[id], mainWindow(live) != nil { return live }
+        return try store.lastKnownWindows(account: id, now: now)
+    }
+
     /// Budgets for accounts tracked purely via self-bookkept quota samples (`dollarsPerPercent = 1.0`,
     /// where 1 demand unit equals 1% of the account's main window).
     private func selfBookkeptBudgets(store: HistoryStore, now: Date) throws -> [AccountID: AccountBudget] {
         var result: [AccountID: AccountBudget] = [:]
         for account in accounts {
-            let lastKnown = try mainWindow(store.lastKnownWindows(account: account.id, now: now))
-            guard let window = quotas[account.id].flatMap(mainWindow) ?? lastKnown else { continue }
+            let limits = try currentLimits(account.id, store: store, now: now)
+            guard let window = mainWindow(limits) else { continue }
             let samples = try store.quotaSamples(account: account.id).filter { $0.window.length == window.length }
             guard samples.count >= 2 else { continue }
             result[account.id] = AccountBudget(
@@ -309,7 +316,8 @@ public struct Outlook: Sendable {
                 resetsAt: window.resetsAt ?? now.addingTimeInterval(Double(window.length.seconds)),
                 windowSeconds: window.length.seconds,
                 dollarsPerPercent: 1.0,
-                unseenPerHour: 0
+                unseenPerHour: 0,
+                blockedUntil: LimitHold.blockedUntil(limits, now: now)
             )
         }
         return result
@@ -323,16 +331,15 @@ public struct Outlook: Sendable {
             let window: QuotaWindow
             let samples: [QuotaSample]
             let outside: Bool
+            let blockedUntil: Date?
         }
         var known: [Known] = []
         for account in accounts {
             let stored = try store.quotaSamples(account: account.id)
-            // Providers sometimes refuse the quota query for a while (rate limits); the latest
-            // reading of a window that has not reset yet still holds until then.
-            let lastKnown = try mainWindow(store.lastKnownWindows(account: account.id, now: now))
-            guard let window = quotas[account.id].flatMap(mainWindow) ?? lastKnown else { continue }
+            let limits = try currentLimits(account.id, store: store, now: now)
+            guard let window = mainWindow(limits) else { continue }
             let samples = stored.filter { $0.window.length == window.length }
-            known.append(Known(account: account, window: window, samples: samples, outside: settings[account.id.rawValue]?.usedOutsideHub == true))
+            known.append(Known(account: account, window: window, samples: samples, outside: settings[account.id.rawValue]?.usedOutsideHub == true, blockedUntil: LimitHold.blockedUntil(limits, now: now)))
         }
 
         func spent(_ id: AccountID) -> (Date, Date) -> Double {
@@ -357,7 +364,8 @@ public struct Outlook: Sendable {
                 resetsAt: item.window.resetsAt ?? now.addingTimeInterval(Double(item.window.length.seconds)),
                 windowSeconds: item.window.length.seconds,
                 dollarsPerPercent: rate,
-                unseenPerHour: unseen
+                unseenPerHour: unseen,
+                blockedUntil: item.blockedUntil
             )
         }
         return budgets

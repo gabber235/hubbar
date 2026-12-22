@@ -34,6 +34,16 @@ struct OutlookTests {
         try store.insert(events)
     }
 
+    /// With its 5-hour limit full until noon, a misses the payment of 16 Nov 10:00 and lasts one longer.
+    @Test func aFullFiveHourLimitIsPartOfTheForecast() throws {
+        try fillHistory()
+        let week = weekly(60, resets: "2026-11-20T00:00:00Z")
+        try store.record([QuotaSample(account: a, observedAt: now, window: week)])
+        let full = QuotaWindow(length: .fiveHours, usedPercent: 100, resetsAt: date("2026-11-16T12:00:00Z"))
+        let outlook = Outlook(pools: Pool.resolve(budgets: [], accounts: [account(a)]), accounts: [account(a)], quotas: [a: [full, week]], settings: [:], calendar: utc)
+        #expect(try outlook.compute(store: store, now: now)["a"]?.runsOutAt == date("2026-11-18T10:00:00Z"))
+    }
+
     @Test func playsUsualDaysThroughThePoolAndItsOverflow() throws {
         try fillHistory()
         // a's window began 13 Nov: 120 dollars since then read 60%, so a percent is 2 dollars.

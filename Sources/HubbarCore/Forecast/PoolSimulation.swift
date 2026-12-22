@@ -10,14 +10,18 @@ public struct AccountBudget: Hashable, Sendable {
     public var dollarsPerPercent: Double
     /// Use the hub does not see (the account is also used elsewhere), per hour.
     public var unseenPerHour: Double
+    /// Until when a shorter limit that is full keeps the account from serving, whatever room this
+    /// window has.
+    public var blockedUntil: Date?
 
-    public init(id: AccountID, usedPercent: Double, resetsAt: Date, windowSeconds: Int, dollarsPerPercent: Double, unseenPerHour: Double = 0) {
+    public init(id: AccountID, usedPercent: Double, resetsAt: Date, windowSeconds: Int, dollarsPerPercent: Double, unseenPerHour: Double = 0, blockedUntil: Date? = nil) {
         self.id = id
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
         self.windowSeconds = windowSeconds
         self.dollarsPerPercent = dollarsPerPercent
         self.unseenPerHour = unseenPerHour
+        self.blockedUntil = blockedUntil
     }
 }
 
@@ -74,6 +78,11 @@ public struct DayOutlook: Hashable, Sendable {
 public enum PoolSimulation {
     /// A budget's pools in the order demand reaches them, each with its members.
     public typealias Chain = [(pool: String, accounts: [AccountBudget])]
+
+    /// Whether the account serves in the hour from `slot`: its short limit is back before half of it.
+    private static func serves(_ account: AccountBudget, in slot: Date) -> Bool {
+        account.blockedUntil.map { $0 < slot + 1800 } ?? true
+    }
 
     public static func run(chain: Chain, demand: DemandPaths, calendar: Calendar = .current) -> [PoolOutlook] {
         run(together: [(chain, demand)], calendar: calendar)[0]
@@ -148,7 +157,7 @@ public enum PoolSimulation {
                 for c in playing {
                     var left = plays[c].demand.paths[path][hour]
                     for p in pools[c].indices {
-                        for a in pools[c][p].indices.sorted(by: { pools[c][p][$0].resetsAt < pools[c][p][$1].resetsAt }) where left > 0 {
+                        for a in pools[c][p].indices.sorted(by: { pools[c][p][$0].resetsAt < pools[c][p][$1].resetsAt }) where left > 0 && serves(pools[c][p][a], in: plays[c].demand.slots[hour]) {
                             let k = key[pools[c][p][a].id]!
                             let take = min(room[k], left)
                             room[k] -= take
