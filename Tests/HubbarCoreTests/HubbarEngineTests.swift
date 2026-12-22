@@ -303,7 +303,7 @@ struct HubbarEngineTests {
         try await rig.until("the machine answers") { rig.engine.readings.machines.count == 1 }
         let asked = rig.web.requests("build.test").count
 
-        #expect(rig.engine.upsertSource(SourceConfig(id: "agy", kind: .antigravity), secrets: [:]) == nil)
+        #expect(rig.engine.upsertSource(SourceConfig(id: "agy", kind: .antigravity, options: ["cliPath": "/fake/agy"]), secrets: [:]) == nil)
         try await rig.until("Antigravity answers") { rig.engine.readings.accounts.count == 2 }
         #expect(rig.web.requests("build.test").count == asked)
         #expect(try rig.saved().sources.map(\.id) == ["build", "agy"])
