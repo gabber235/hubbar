@@ -81,7 +81,7 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
             case .budget: [Shown(.outlook, ["look": "bar"]), Shown(.used)]
             case .machine: [Shown(.threads), Shown(.cpu, ["look": "bar"]), Shown(.memory, ["look": "bar"]), Shown(.disk, ["look": "none"])]
             case .credit: [Shown(.balance, ["look": "none"]), Shown(.runway, ["look": "none"])]
-            case .account: [Shown(.provider), Shown(.plan), Shown(.used)]
+            case .account: [Shown(.provider), Shown(.plan), Shown(.savedResets), Shown(.used)]
             }
         }
     }

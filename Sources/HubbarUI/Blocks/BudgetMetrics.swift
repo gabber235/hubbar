@@ -188,7 +188,7 @@ extension MetricInfo {
     /// How many saved resets there are to spend, and when the first is lost. Says nothing when
     /// there are none, or when the provider does not say.
     private static func savedResets<Entity: BlockEntity>(_: Entity.Type, accounts: @escaping (Entity) -> [AccountID]) -> MetricInfo {
-        MetricInfo(.savedResets, "Saved resets", "Resets saved up that can still be spent, and when the first expires.", symbol: "arrow.counterclockwise.circle", rowTitle: "Saved resets") { (entity: Entity, ask) in
+        MetricInfo(.savedResets, "Saved resets", "Resets saved up that can still be spent, and when the first expires.", symbol: "arrow.counterclockwise.circle", place: .badge) { (entity: Entity, ask) in
             guard let saved = SavedResets.adding(accounts(entity).compactMap { ask.content.savedResets[$0] }) else { return [] }
             let expiry = saved.soonestExpiry.map { ask.content.date($0) }
             return [Reading(
