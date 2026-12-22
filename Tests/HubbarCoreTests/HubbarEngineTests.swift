@@ -69,6 +69,27 @@ struct HubbarEngineTests {
         #expect(rig.engine.problem == nil)
     }
 
+    @Test func aRefreshReadsEverySourceNowAndIsOverOnceAllAnsweredOrFailed() async throws {
+        let rig = try rig(.machine("a", host: "a.test"), .machine("b", host: "b.test"))
+        rig.web.answer("a.test", json: EngineRig.machineJSON("a"))
+        rig.web.answer("b.test", json: EngineRig.machineJSON("b"))
+        rig.engine.start()
+        try await rig.until("both answer, and wait") { rig.engine.readings.machines.count == 2 && rig.clock.waiting == 2 }
+        #expect(!rig.engine.refreshing)
+
+        rig.web.answer("a.test", json: EngineRig.machineJSON("a", cpu: 50))
+        rig.web.answer("b.test") { _ in throw URLError(.cannotConnectToHost) }
+        rig.web.hold("b.test")
+        // The clock stands still: only the refresh can bring the new number.
+        rig.engine.refresh()
+        #expect(rig.engine.refreshing)
+        try await rig.until("a is new") { rig.engine.readings.machines.first?.snapshot.cpuPercent == 50 }
+        #expect(rig.engine.refreshing)
+        rig.web.letGo("b.test")
+        try await rig.until("b failed") { rig.engine.readings.health["b"]?.errorMessage != nil }
+        #expect(!rig.engine.refreshing)
+    }
+
     @Test func editingOneSourceRestartsOnlyThatOne() async throws {
         let rig = try rig(hub, .machine("build", host: "old.test"))
         try answerAsHub(rig.web, "hub.test")
