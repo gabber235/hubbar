@@ -19,10 +19,13 @@ func playStudioFind(to folder: URL) async throws -> [String] {
     // The canvas between the live menu bar and the views strip, from the window's top left.
     let canvas = CGRect(x: 0, y: 150, width: rig.size.width, height: 560)
 
-    // 1. Command N opens the Add menu; its Menu bar item row adds a menu bar item.
+    // 1. Command N opens the Add menu; its Menu bar item row asks what the item is about,
+    // and Budgets adds one.
     try await rig.key("n", code: 45, flags: .command)
     try rig.snapshot("find-2-add-menu")
     try await rig.click(FindSpots.addMenuBarItem(in: rig))
+    try rig.snapshot("find-2-item-topics")
+    try await rig.click(FindSpots.firstTopic(in: rig))
     try rig.snapshot("find-3-item-added")
     rig.check(stage.layout.items.count == 2, "the Add menu, opened with Command N, adds a menu bar item")
 
@@ -71,6 +74,8 @@ func playStudioFind(to folder: URL) async throws -> [String] {
 private enum FindSpots {
     /// The Menu bar item row of the open Add menu, which sits centered over the toolbar.
     static func addMenuBarItem(in rig: StudioRig) -> CGPoint { rig.window(480, 493) }
+    /// The Budgets row that comes after it: the panel is shorter then and still ends above the toolbar.
+    static func firstTopic(in rig: StudioRig) -> CGPoint { rig.window(480, 538) }
     /// The first item in the live menu bar strip across the top.
     static func liveMain(in rig: StudioRig) -> CGPoint { rig.window(185, 24) }
 }

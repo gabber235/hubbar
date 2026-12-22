@@ -110,11 +110,11 @@ struct StudioInteractionsAndLimitsTests {
         #expect(layout[col1].first?.id == "menu-accounts")
 
         // Drag a new block from the palette into column 2.
-        var paletteDrag = StudioBlockDrag(paletteKind: .used, start: CGPoint(x: 900, y: 200), frame: CGRect(x: 840, y: 180, width: 140, height: 64))
+        var paletteDrag = StudioBlockDrag(palette: Block(.used), start: CGPoint(x: 900, y: 200), frame: CGRect(x: 840, y: 180, width: 140, height: 64))
         paletteDrag.dropTarget = StudioBlockDrag.DropTarget(target: col2, index: 1)
         layout = paletteDrag.apply(to: layout)
         #expect(layout[col2].count == 2)
-        #expect(layout[col2].last?.kind == .used)
+        #expect(layout[col2].last?.shows == [.init(.used)])
     }
 
     // MARK: 3. Graph-aware Auto-Arrange centers shorter layers & aligns connected sources
@@ -207,19 +207,19 @@ struct StudioInteractionsAndLimitsTests {
         #expect(content.used(pool, window: .tightest) == 45)
 
         // Used / Left blocks respect window selection and render cleanly for both single and multi-window modes.
-        let leftAll = Block(kind: .used, subject: .pool("gemini"), width: .wide, options: ["count": "down", "window": "all"])
-        let leftShort = Block(kind: .used, subject: .pool("gemini"), width: .regular, options: ["count": "down", "window": "short"])
-        let readingShort = UsedBlock.reading(pool, content, down: true, window: .short)
+        let leftAll = Block(.used, about: .pool("gemini"), width: .wide, options: ["count": "down", "window": "all"])
+        let leftShort = Block(.used, about: .pool("gemini"), width: .regular, options: ["count": "down", "window": "short"])
+        let readingShort = leftShort.reading(content)
         #expect(readingShort?.title == "5h left")
         #expect(readingShort?.value == "55%")
 
-        let poolsAll = Block(kind: .pools, width: .wide, options: ["answer": "left", "window": "all"])
-        #expect(PoolsBlock.answer(pool, content, "left", window: .all) == "5h 55% · 7d 88%")
+        let poolsAll = Block(.used, about: .each(.budget), width: .wide, options: ["count": "down", "window": "all"])
+        #expect(ListRow.text(poolsAll.uses(on: .menu)[0].readings(of: pool, content), nil) == "5h 55% · 7d 88%")
 
         let multiSize = render(BlockStack(blocks: [leftAll, leftShort, poolsAll], content: content), size: CGSize(width: 320, height: 500))
         #expect(multiSize.width > 0 && multiSize.height > 100)
 
-        let barAll = Block(kind: .used, subject: .pool("gemini"), width: .regular, options: ["count": "down", "window": "all"])
+        let barAll = Block(.used, about: .pool("gemini"), width: .regular, options: ["count": "down", "window": "all"])
         let barSize = render(MenuBarStrip(blocks: [barAll], content: content), size: CGSize(width: 240, height: 24))
         #expect(barSize.width > 0 && barSize.height > 0)
     }
@@ -257,12 +257,12 @@ struct StudioInteractionsAndLimitsTests {
         let a = Account(id: AccountID(rawValue: "a"), provider: .claude, label: "a@example.com", status: .active, requestsServed: 10, recentRequests: [], sourceID: "hub")
         let pools = (1 ... 12).map { i in Pool(id: "p\(i)", name: "Pool \(i)", accounts: [a.id]) }
         let tallLayout = Layout(
-            menuBar: [Block(kind: .name)],
+            menuBar: [Block(.name)],
             menu: [
-                Block(kind: .outlook, width: .wide),
-                Block(kind: .used, width: .wide),
-                Block(kind: .pools, width: .wide),
-                Block(kind: .accounts, width: .wide),
+                Block(.outlook, width: .wide),
+                Block(.used, width: .wide),
+                Block(each: .budget, width: .wide),
+                Block(each: .account, width: .wide),
             ],
             hover: []
         )
@@ -281,7 +281,7 @@ struct StudioInteractionsAndLimitsTests {
         #expect(uncapped.height > 420)
         #expect(capped.height <= 365)
 
-        let shortLayout = Layout(menuBar: [], menu: [Block(kind: .name, width: .wide)], hover: [])
+        let shortLayout = Layout(menuBar: [], menu: [Block(.name, width: .wide)], hover: [])
         let shortContent = content.with(shortLayout)
         let shortCapped = render(MenuView(content: shortContent, maxHeight: 600), size: CGSize(width: 340, height: 800))
         #expect(shortCapped.height < 260)
@@ -295,8 +295,8 @@ struct StudioInteractionsAndLimitsTests {
             id: "main",
             name: "Main",
             columns: [
-                MenuColumn(id: "c1", width: 320, blocks: [Block(kind: .outlook, width: .wide), Block(kind: .used, width: .wide)]),
-                MenuColumn(id: "c2", width: 320, blocks: [Block(kind: .accounts, width: .wide)]),
+                MenuColumn(id: "c1", width: 320, blocks: [Block(.outlook, width: .wide), Block(.used, width: .wide)]),
+                MenuColumn(id: "c2", width: 320, blocks: [Block(each: .account, width: .wide)]),
             ],
             presentation: .columns
         )

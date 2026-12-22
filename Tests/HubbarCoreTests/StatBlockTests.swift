@@ -33,8 +33,8 @@ struct StatBlockTests {
         )
     }
 
-    func read(_ kind: Block.Kind, _ content: MenuContent) -> Reading? {
-        BlockView.reading(Block(kind: kind), content)
+    func read(_ metric: Metric, _ content: MenuContent) -> Reading? {
+        Block(metric).reading(content)
     }
 
     @Test func paceComparesUseWithUsualByNow() {
@@ -98,24 +98,13 @@ struct StatBlockTests {
         #expect(12.4.share == "12%")
     }
 
-    @Test func listsOfEveryPoolStayOutOfTheMenuBar() {
-        #expect(!Surface.menuBar.kinds.contains(.pools))
-        #expect(!Surface.menuBar.kinds.contains(.accounts))
-    }
-
-    @Test func standardLayoutUsesOnlyKindsEachSurfaceTakes() {
-        for surface in Surface.allCases {
-            #expect(Layout.standard[surface].allSatisfy { surface.kinds.contains($0.kind) })
-        }
-    }
-
     @Test func rowsPairRegularBlocksAndKeepWideOnesAlone() {
         let blocks = [
-            Block(id: "w", kind: .outlook, width: .wide),
-            Block(id: "r1", kind: .pace), Block(id: "r2", kind: .perDay), Block(id: "r3", kind: .today),
-            Block(id: "c1", kind: .spend, width: .compact), Block(id: "c2", kind: .reset, width: .compact),
-            Block(id: "c3", kind: .chance, width: .compact), Block(id: "c4", kind: .models, width: .compact),
-            Block(id: "p", kind: .pools, width: .regular), Block(id: "r4", kind: .spend),
+            Block(id: "w", .outlook, width: .wide),
+            Block(id: "r1", .pace), Block(id: "r2", .perDay), Block(id: "r3", .today),
+            Block(id: "c1", .spend, width: .compact), Block(id: "c2", .reset, width: .compact),
+            Block(id: "c3", .chance, width: .compact), Block(id: "c4", .models, width: .compact),
+            Block(id: "p", each: .budget, width: .regular), Block(id: "r4", .spend),
         ]
         #expect(BlockStack.rows(blocks).map { $0.map(\.id) } == [["w"], ["r1", "r2"], ["r3"], ["c1", "c2", "c3"], ["c4"], ["p"], ["r4"]])
     }

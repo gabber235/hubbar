@@ -95,7 +95,7 @@ struct StudioLinksTests {
 
     @Test func machineBlocksWithNoMachinePickedLinkTheFirstMachine() throws {
         var doc = document
-        doc.layout.items[0].columns[0].blocks = [Block(kind: .machineCPU)]
+        doc.layout.items[0].columns[0].blocks = [Block(.cpu, about: .follow(.machine))]
         let wire = try #require(link(.source("mac"), .item("bar"), in: doc))
         #expect(wire.locked?.contains("first machine") == true)
         #expect(link(.pool("main"), .item("bar"), in: doc) == nil)
@@ -168,7 +168,7 @@ struct StudioLinksTests {
     @Test func poolToItemAddsAnOutlookBlockForThatPoolOnce() throws {
         let doc = try connect(.pool("main"), .item("bar"))
         let blocks = doc.layout.items[0].columns[0].blocks
-        #expect(blocks.map(\.kind) == [.outlook])
+        #expect(blocks.flatMap(\.shows) == [.init(.outlook)])
         #expect(blocks.first?.subject == .pool("main"))
         // Drawing the same wire again adds nothing.
         #expect(try connect(.pool("main"), .item("bar"), in: doc) == doc)
@@ -181,7 +181,7 @@ struct StudioLinksTests {
     @Test func machineAndCreditSourcesLinkStraightToAMenu() throws {
         let doc = try connect(.source("or"), .item("bar"), in: connect(.source("mac"), .item("bar")))
         let blocks = doc.layout.items[0].columns[0].blocks
-        #expect(blocks.map(\.kind) == [.machineCPU, .creditBalance])
+        #expect(blocks.flatMap(\.shows) == [.init(.cpu), .init(.balance)])
         #expect(blocks.map(\.subject) == [.machine("mac"), .creditAccount("or")])
         #expect(link(.source("mac"), .item("bar"), in: doc) != nil)
     }
@@ -209,16 +209,16 @@ struct StudioLinksTests {
     @Test func unlinkingAPanelABlockOpensClearsTheBlock() throws {
         var doc = document
         doc.layout.hoverPanels.append(HoverPanelLayout(id: "h2", name: "Other"))
-        doc.layout.items[0].columns[0].blocks = [Block(kind: .outlook, options: ["hoverPanel": "h2"])]
+        doc.layout.items[0].columns[0].blocks = [Block(shows: [.init(.outlook)], subject: .inUse, hoverPanelID: "h2")]
         let wire = try #require(link(.item("bar"), .hover("h2"), in: doc))
         let cleared = try StudioLinks.disconnect(wire, in: doc, world: world).get()
-        #expect(cleared.layout.items[0].columns[0].blocks[0].options["hoverPanel"] == nil)
+        #expect(cleared.layout.items[0].columns[0].blocks[0].hoverPanelID == nil)
     }
 
     /// A credit block with no provider picked shows the first one, so that wire is locked.
     @Test func creditBlocksWithNoProviderPickedLinkTheFirstProvider() throws {
         var doc = document
-        doc.layout.items[0].columns[0].blocks = [Block(kind: .creditBalance)]
+        doc.layout.items[0].columns[0].blocks = [Block(.balance, about: .follow(.credit))]
         let wire = try #require(link(.source("or"), .item("bar"), in: doc))
         #expect(wire.locked?.contains("first credit provider") == true)
     }
@@ -271,7 +271,7 @@ struct StudioLinksTests {
 
     @Test func aBlockShowingEveryPoolLocksThoseWiresWithAReason() throws {
         var doc = document
-        doc.layout.items[0].columns[0].blocks = [Block(kind: .pools, width: .wide)]
+        doc.layout.items[0].columns[0].blocks = [Block(each: .budget, width: .wide)]
         let wire = try #require(link(.pool("main"), .item("bar"), in: doc))
         #expect(wire.locked?.contains("All budgets") == true)
         #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: doc, world: world).get() }
@@ -279,7 +279,7 @@ struct StudioLinksTests {
 
     @Test func aBlockFollowingThePoolInUseLocksOnlyThatPool() throws {
         var doc = document
-        doc.layout.items[0].menuBar = [Block(kind: .used, subject: .inUse, width: .compact)]
+        doc.layout.items[0].menuBar = [Block(.used, width: .compact)]
         #expect(link(.pool("main"), .item("bar"), in: doc)?.locked != nil)
         #expect(link(.pool("g"), .item("bar"), in: doc) == nil)
     }

@@ -102,8 +102,8 @@ struct StudioAndBlocksViewTests {
         content.accounts.append(lone)
         content.pools.append(Pool(id: "c", name: "codex", accounts: [lone.id]))
         var layout = content.layout
-        let budgetsBlock = Block(kind: .pools, width: .wide)
-        let oneBudget = Block(kind: .outlook, subject: .pool("claude"), width: .wide)
+        let budgetsBlock = Block(each: .budget, width: .wide)
+        let oneBudget = Block(.outlook, about: .pool("claude"), width: .wide)
         layout.items[0].columns[0].blocks += [budgetsBlock, oneBudget]
         let actions = StudioActions(renamePool: { _, _, _ in }, replaceBudgets: { _ in nil }, reorderPools: { _ in })
         for selection: StudioSelection in [.pool("c"), .block(budgetsBlock.id), .block(oneBudget.id)] {
@@ -124,7 +124,7 @@ struct StudioAndBlocksViewTests {
             Config.Budget(id: "agy", name: "Gemini", steps: [.accounts(["antigravity:gemini-models"])]),
         ]
         var layout = content.layout
-        layout.items[0].columns[0].blocks.append(Block(kind: .machineCPU, subject: .machine("mac-studio")))
+        layout.items[0].columns[0].blocks.append(Block(.cpu, about: .machine("mac-studio")))
         layout.canvas.areas = [CanvasArea(id: "coding", title: "Coding", x: 20, y: 20, width: 320, height: 300, tint: .orange)]
         layout.canvas.notes = [
             CanvasNote(id: "plan", text: "Plan\nClaude first", x: 400, y: 600),
@@ -164,7 +164,7 @@ struct StudioAndBlocksViewTests {
         // A column being edited shows its plus lines; one of them opens the Block panel for its spot.
         let column = SurfaceTarget.column(itemID: layout.items[0].id, columnID: layout.items[0].columns[0].id)
         var mixed = layout
-        _ = mixed.addColumn(to: layout.items[0].id, title: "Claude", blocks: [Block(kind: .pace, subject: .pool("claude"))])
+        _ = mixed.addColumn(to: layout.items[0].id, title: "Claude", blocks: [Block(.pace, about: .pool("claude"))])
         for spot: StudioBlockDrag.DropTarget? in [nil, StudioBlockDrag.DropTarget(target: column, index: 1)] {
             let size = render(
                 InfiniteCanvasStudio(layout: .constant(mixed), content: content.with(mixed), configuredBudgets: budgets, activeTarget: column, palettePlace: spot.map { .plusLine($0, anchor: CGPoint(x: 400, y: 300)) }),
@@ -206,10 +206,10 @@ struct StudioAndBlocksViewTests {
     @Test func theMenuCardDrawsColumnsTheirMenusAndPages() {
         let content = richContent()
         var entry = MenuBarEntry(id: "main", name: "Main", menuBar: [], columns: [
-            MenuColumn(id: "budget", title: "Claude", blocks: [Block(kind: .pace, subject: .pool("claude"))]),
-            MenuColumn(id: "machine", blocks: [Block(kind: .machineCPU, subject: .machine("mac-studio"))]),
-            MenuColumn(id: "credit", blocks: [Block(kind: .creditBalance, subject: .creditAccount("openrouter"))]),
-            MenuColumn(id: "mixed", blocks: [Block(kind: .pace, subject: .pool("claude")), Block(kind: .machineCPU, subject: .machine("mac-studio"))]),
+            MenuColumn(id: "budget", title: "Claude", blocks: [Block(.pace, about: .pool("claude"))]),
+            MenuColumn(id: "machine", blocks: [Block(.cpu, about: .machine("mac-studio"))]),
+            MenuColumn(id: "credit", blocks: [Block(.balance, about: .creditAccount("openrouter"))]),
+            MenuColumn(id: "mixed", blocks: [Block(.pace, about: .pool("claude")), Block(.cpu, about: .machine("mac-studio"))]),
             MenuColumn(id: "empty"),
         ])
         let edits = MenuCardEdits(addColumn: {}, removeColumn: { _ in }, moveColumn: { _, _ in }, togglePresentation: {}, openLibrary: { _, _ in })
@@ -294,22 +294,22 @@ struct StudioAndBlocksViewTests {
             id: "dash",
             name: "Dashboard",
             menuBar: [
-                Block(kind: .name, width: .compact),
-                Block(kind: .machineCPU, subject: .machine("mac-studio"), width: .compact),
-                Block(kind: .machineMemory, subject: .machine("mac-studio"), width: .compact),
-                Block(kind: .creditBalance, subject: .creditAccount("openrouter"), width: .compact),
+                Block(.name, width: .compact),
+                Block(.cpu, about: .machine("mac-studio"), width: .compact),
+                Block(.memory, about: .machine("mac-studio"), width: .compact),
+                Block(.balance, about: .creditAccount("openrouter"), width: .compact),
             ],
             columns: [
-                MenuColumn(id: "c1", title: "Quotas", width: 320, blocks: [Block(kind: .outlook, width: .wide), Block(kind: .pools, width: .wide)]),
+                MenuColumn(id: "c1", title: "Quotas", width: 320, blocks: [Block(.outlook, width: .wide), Block(each: .budget, width: .wide)]),
                 MenuColumn(id: "c2", title: "Infra", width: 320, blocks: [
-                    Block(kind: .machines, width: .wide),
-                    Block(kind: .machineCPU, subject: .machine("mac-studio")),
-                    Block(kind: .machineMemory, subject: .machine("mac-studio")),
-                    Block(kind: .machineProcesses, subject: .machine("mac-studio"), width: .wide),
-                    Block(kind: .credits, width: .wide),
-                    Block(kind: .creditBalance, subject: .creditAccount("openrouter")),
-                    Block(kind: .creditBurn, subject: .creditAccount("openrouter")),
-                    Block(kind: .creditBreakdown, subject: .creditAccount("openrouter"), width: .wide),
+                    Block(each: .machine, width: .wide),
+                    Block(.cpu, about: .machine("mac-studio")),
+                    Block(.memory, about: .machine("mac-studio")),
+                    Block(shows: [.init(.threads), .init(.processes)], subject: .machine("mac-studio"), width: .wide),
+                    Block(each: .credit, width: .wide),
+                    Block(.balance, about: .creditAccount("openrouter")),
+                    Block(.burn, about: .creditAccount("openrouter")),
+                    Block(.breakdown, about: .creditAccount("openrouter"), width: .wide),
                 ]),
             ],
             presentation: .columns,
@@ -329,37 +329,37 @@ struct StudioAndBlocksViewTests {
         #expect(wires.contains { $0.from == .source("openrouter") && $0.to == .item("dash") && $0.locked?.contains("Credits") == true })
 
         // Inserting into a nonexistent target returns nil instead of silently dropping the block.
-        #expect(graphLayout.insert(.outlook, into: .column(itemID: "dash", columnID: "deleted"), at: 0) == nil)
+        #expect(graphLayout.insert(Block(.outlook), into: .column(itemID: "dash", columnID: "deleted"), at: 0) == nil)
     }
 
     @Test func machineAndCreditBlocksReportReadingsAndHideDollarSpendForSelfBookkeptPools() {
         let content = richContent()
-        #expect(BlockView.reading(Block(kind: .spend, subject: .pool("agy")), content) == nil)
-        #expect(BlockView.reading(Block(kind: .models, subject: .pool("agy")), content) == nil)
-        #expect(BlockView.figure(Block(kind: .spend, subject: .pool("agy")), content) == nil)
+        #expect(Block(.spend, about: .pool("agy")).reading(content) == nil)
+        #expect(Block(.models, about: .pool("agy")).reading(content) == nil)
+        #expect(Block(.spend, about: .pool("agy")).figure(content) == nil)
 
-        let cpu = BlockView.reading(Block(kind: .machineCPU, subject: .machine("mac-studio")), content)
+        let cpu = Block(.cpu, about: .machine("mac-studio")).reading(content)
         #expect(cpu?.value == "72%")
         #expect(cpu?.tone == .tight)
 
-        let mem = BlockView.reading(Block(kind: .machineMemory, subject: .machine("mac-studio")), content)
+        let mem = Block(.memory, about: .machine("mac-studio")).reading(content)
         #expect(mem?.tone == .tight)
 
-        let credit = BlockView.reading(Block(kind: .creditBalance, subject: .creditAccount("openrouter")), content)
+        let credit = Block(.balance, about: .creditAccount("openrouter")).reading(content)
         #expect(credit?.value == "$42.50")
         #expect(credit?.tone == .tight)
 
-        let burn = BlockView.reading(Block(kind: .creditBurn, subject: .creditAccount("openrouter")), content)
+        let burn = Block(.burn, about: .creditAccount("openrouter")).reading(content)
         #expect(burn?.value == "$5.50")
-        #expect(BlockView.shows(Block(kind: .machines), content))
-        #expect(BlockView.shows(Block(kind: .machineProcesses, subject: .machine("mac-studio")), content))
-        #expect(BlockView.shows(Block(kind: .credits), content))
-        #expect(BlockView.shows(Block(kind: .creditBreakdown, subject: .creditAccount("openrouter")), content))
+        #expect(BlockView.shows(Block(each: .machine), content))
+        #expect(BlockView.shows(Block(shows: [.init(.threads), .init(.processes)], subject: .machine("mac-studio")), content))
+        #expect(BlockView.shows(Block(each: .credit), content))
+        #expect(BlockView.shows(Block(.breakdown, about: .creditAccount("openrouter")), content))
 
         // Critical runway (< 5d) turns red (.out), and spend-only credit snapshot formats 30d total.
         let critical = CreditSnapshot(sourceID: "c", provider: .anthropic, name: "Anthropic", observedAt: now, remainingDollars: 10, spentTodayDollars: 3, spent30dDollars: 90, runwayDays: 3)
-        #expect(CreditBalanceBlock.tone(critical) == .out)
+        #expect(Block(.balance, about: .follow(.credit)).reading(of: critical)?.tone == .out)
         let spendOnly = CreditSnapshot(sourceID: "s", provider: .openAI, name: "OpenAI", observedAt: now, remainingDollars: nil, spentTodayDollars: 2, spent30dDollars: 120)
-        #expect(CreditBalanceBlock.reading(spendOnly).value == "$120")
+        #expect(Block(.balance, about: .follow(.credit)).reading(of: spendOnly)?.value == "$120")
     }
 }

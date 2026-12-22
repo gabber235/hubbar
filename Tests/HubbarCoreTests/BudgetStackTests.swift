@@ -241,8 +241,8 @@ struct StepRenumberingTests {
         #expect(StepRenumbering.map(from: [claude], to: []) == [:])
 
         let layout = Layout(
-            items: [MenuBarEntry(id: "bar", name: "Bar", menuBar: [Block(kind: .outlook, subject: .pool("claude/2"))], columns: [MenuColumn(id: "c", blocks: [Block(kind: .outlook, subject: .pool("claude/3")), Block(kind: .outlook)])])],
-            hoverPanels: [HoverPanelLayout(id: "h", name: "H", blocks: [Block(kind: .outlook, subject: .pool("claude"))])]
+            items: [MenuBarEntry(id: "bar", name: "Bar", menuBar: [Block(.outlook, about: .pool("claude/2"))], columns: [MenuColumn(id: "c", blocks: [Block(.outlook, about: .pool("claude/3")), Block(.outlook)])])],
+            hoverPanels: [HoverPanelLayout(id: "h", name: "H", blocks: [Block(.outlook, about: .pool("claude"))])]
         )
         let document = StudioDocument(budgets: [claude], layout: layout).with(budgets: moved, world: StudioWorld(sources: [], accounts: []))
         #expect(document.budgets == moved)
@@ -272,7 +272,7 @@ struct StudioCanvasLinksTests {
         StudioDocument(budgets: [
             Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["b"]), .accounts(["a"]), .budget("gemini")]),
             Config.Budget(id: "gemini", name: "Gemini", steps: [.accounts(["g"])]),
-        ], layout: Layout(items: [MenuBarEntry(id: "bar", name: "Bar", columns: [MenuColumn(id: "c1", blocks: [Block(kind: .outlook, subject: .pool("claude/2"))])])]))
+        ], layout: Layout(items: [MenuBarEntry(id: "bar", name: "Bar", columns: [MenuColumn(id: "c1", blocks: [Block(.outlook, about: .pool("claude/2"))])])]))
     }
 
     @Test func stepPoolsDrawOnTheirBudgetsCard() {

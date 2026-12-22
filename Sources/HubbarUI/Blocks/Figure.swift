@@ -1,8 +1,9 @@
+import Charts
 import HubbarCore
 import SwiftUI
 
-/// What a block's graph draws, already in the shape its look asks for. Shares run from 0 to 1;
-/// a block builds the figure for its look from its data (`BlockView.figure`).
+/// What a metric's graph draws in one look. Shares run from 0 to 1; `Graph` builds the figures a
+/// shape of data allows.
 enum Figure: Equatable {
     /// A share as a capsule, with an optional tick for usual or for time passed.
     case bar(Double, tick: Double? = nil, color: Color = Palette.used)
@@ -30,11 +31,13 @@ enum Figure: Equatable {
     /// The days left, each standing as high as it may use, against a dashed usual day.
     case allowance(days: Int, level: Double, usual: Double?, color: Color)
     case line([Double], color: Color = Palette.used)
-    case columns([Double], color: Color = Palette.used, average: Double? = nil)
+    case columns(Series)
     /// Values as cells shaded by size, the latest last.
     case heat([Double], color: Color = Palette.used)
     /// Today's hours (solid) over a usual day's (soft), midnight to midnight.
     case hours(today: [Double], usual: [Double], color: Color)
+    /// Today adding up (line) over a usual day adding up (soft area), with now marked, in hours.
+    case curve(today: [Double], usual: [Double], now: Double)
     /// The window from start to reset: use so far, then where usual days take it, against the
     /// full line. `now` and `out` are shares of the window's time, `used` and `headed` percents.
     case forecast(now: Double, used: Double, headed: Double, out: Double?, color: Color)
@@ -53,6 +56,10 @@ enum Figure: Equatable {
     case light(Reading.Tone)
     case dot(Color)
     case symbol(String, color: Color)
+    /// The metric's own symbol, small, before its number in the menu bar.
+    case icon(String, color: Color)
+    case mark(Provider)
+    case table([TableRow])
 
     /// The same figure without words, for a small preview where they would not fit.
     var withoutLabels: Figure {
@@ -64,8 +71,49 @@ enum Figure: Equatable {
     /// ring would only look stretched, so those keep their size.
     var stretches: Bool {
         switch self {
-        case .columns, .hours, .allowance, .forecast: true
+        case .columns, .hours, .curve, .allowance, .forecast: true
         default: false
+        }
+    }
+
+    /// Whether it is rows of text, which want a title when nothing else names them.
+    var hasRows: Bool {
+        switch self {
+        case .list, .table: true
+        default: false
+        }
+    }
+}
+
+/// How large a figure is drawn.
+enum FigureSize: Equatable {
+    /// In a menu, where a graph that stretches starts at `height` and grows with its row.
+    case menu(height: CGFloat)
+    case menuBar
+    /// Inside a list row, bars at `width`.
+    case row(width: CGFloat)
+    /// On a line under a list row, sharing its width.
+    case line
+
+    var isSmall: Bool {
+        if case .menu = self { return false }
+        return true
+    }
+
+    /// The width of a figure that is `own` wide in the menu bar; nil fills what there is.
+    func width(_ own: CGFloat) -> CGFloat? {
+        switch self {
+        case .menu, .line: nil
+        case .menuBar: own
+        case let .row(width): width
+        }
+    }
+
+    var bar: CGFloat {
+        switch self {
+        case .menu: 6
+        case .menuBar, .row: 5
+        case .line: 4
         }
     }
 }
@@ -73,15 +121,16 @@ enum Figure: Equatable {
 /// Fine, then tight, then out: the colors of a dial's zones, in order.
 private let zoneColors = [Palette.used, Palette.tight, Palette.out]
 
-/// Draws a figure at menu size, or at menu bar size when `small`. In the menu a graph that
-/// stretches starts at `height` and grows with its row.
+/// Draws a figure at a size. `picked` is the column the pointer is on.
 struct FigureView: View {
     let figure: Figure
-    var small = false
-    var height: CGFloat = 28
+    var size = FigureSize.menu(height: 28)
+    var picked: Binding<Int?>?
 
     var body: some View {
-        if figure.stretches, !small {
+        if figure.stretches, case let .menu(height) = size {
+            // The names under columns come on top of the height, not out of it.
+            let height = labelsColumns ? height + 16 : height
             shape.frame(minHeight: height, idealHeight: height, maxHeight: .infinity)
         } else {
             shape
@@ -90,27 +139,28 @@ struct FigureView: View {
 
     @ViewBuilder
     private var shape: some View {
-        let barWidth: CGFloat? = small ? 24 : nil
+        let small = size.isSmall
+        let barWidth = size.width(24)
         switch figure {
         case let .bar(value, tick, color):
-            Meter(value: value, tick: tick, color: color, height: small ? 5 : 6).frame(width: barWidth)
+            Meter(value: value, tick: tick, color: color, height: size.bar).frame(width: barWidth)
         case let .ring(value, color):
             Ring(value: value, color: color, size: small ? 11 : 26, line: small ? 2 : 4)
         case let .battery(value, color):
             Battery(value: value, color: color, size: small ? CGSize(width: 22, height: 11) : CGSize(width: 40, height: 18))
         case let .cells(value, color):
-            Cells(value: value, color: color, count: small ? 5 : 10, cell: small ? CGSize(width: 4, height: 9) : nil)
-                .frame(width: small ? 28 : nil, height: small ? 9 : 10)
+            Cells(value: value, color: color, count: size == .menuBar ? 5 : 10, cell: small ? CGSize(width: 4, height: 9) : nil)
+                .frame(height: small ? 9 : 10)
         case let .dial(value, zones):
             Dial(value: value, zones: zones, size: small ? 15 : 36)
         case let .segments(segments):
-            SegmentBar(segments: segments, height: small ? 5 : 6).frame(width: barWidth)
+            SegmentBar(segments: segments, height: size.bar).frame(width: barWidth)
         case let .donut(segments):
             SegmentRing(segments: segments, size: small ? 11 : 26, line: small ? 2.5 : 5)
         case let .list(segments):
             RankedList(segments: segments)
         case let .diverging(gap, color):
-            Diverging(gap: gap, color: color, height: small ? 5 : 6).frame(width: barWidth)
+            Diverging(gap: gap, color: color, height: size.bar).frame(width: barWidth)
         case let .speedometer(gap, color):
             Speedometer(gap: gap, color: color, width: small ? 20 : 52, labels: !small)
         case let .arrow(direction, color):
@@ -126,35 +176,53 @@ struct FigureView: View {
             Allowance(days: days, level: level, usual: usual, color: color)
         case let .line(values, color):
             Sparkline(values: values, color: color, line: small ? 1.2 : 1.5)
-                .frame(width: small ? 22 : nil, height: small ? 12 : height)
-        case let .columns(values, color, average):
-            Columns(values: values, color: color, spacing: small ? 1 : 3, average: small ? nil : average)
-                .frame(width: small ? 22 : nil, height: small ? 12 : nil)
+                .frame(width: size.width(22), height: menuHeight ?? 12)
+        case let .columns(series):
+            Columns(series: series, small: small, labels: labelsColumns, picked: picked)
+                .frame(width: size.width(22), height: small ? 12 : nil)
         case let .heat(values, color):
             Heat(values: values, color: color, cell: small ? 4 : nil)
                 .frame(width: small ? CGFloat(values.count) * 5 : nil, height: small ? 9 : 12)
         case let .hours(today, usual, color):
             Hours(today: today, usual: usual, color: color, spacing: small ? 0.5 : 1.5)
-                .frame(width: small ? 30 : nil, height: small ? 12 : nil)
+                .frame(width: size.width(30), height: small ? 12 : nil)
+        case let .curve(today, usual, now):
+            DayCurve(today: today, usual: usual, now: now).frame(width: size.width(30), height: small ? 12 : nil)
         case let .forecast(now, used, headed, out, color):
             Forecast(now: now, used: used, headed: headed, out: out, color: color)
         case let .timeline(now, out, color, labels):
             Timeline(now: now, out: out, color: color, labels: small ? nil : labels).frame(width: barWidth)
         case let .filling(used, days, color):
-            Filling(used: used, days: days, color: color, labels: !small).frame(width: small ? 30 : nil)
+            Filling(used: used, days: days, color: color, labels: !small).frame(width: size.width(30))
         case let .dots(chance, color):
             Dots(chance: chance, color: color, size: small ? 3 : 7).frame(width: small ? 20 : nil)
         case let .timer(left):
             Timer(left: left, size: small ? 12 : 28)
         case let .strip(days, today):
-            Strip(days: days, today: today, small: small).frame(width: small ? 30 : nil)
+            Strip(days: days, today: today, small: small).frame(width: size.width(30))
         case let .light(tone):
             TrafficLight(tone: tone, lamp: small ? 4 : 8)
         case let .dot(color):
             Circle().fill(color).frame(width: small ? 9 : 14, height: small ? 9 : 14)
         case let .symbol(name, color):
             Image(systemName: name).font(small ? .body : .title2).foregroundStyle(color)
+        case let .icon(name, color):
+            Image(systemName: name).font(.system(size: small ? 10 : 14, weight: .semibold)).foregroundStyle(color)
+        case let .mark(provider):
+            ProviderMark(provider: provider)
+        case let .table(rows):
+            TableRows(rows: rows)
         }
+    }
+
+    private var labelsColumns: Bool {
+        guard case let .columns(series) = figure, let menuHeight else { return false }
+        return menuHeight > 40 && !series.labels.isEmpty
+    }
+
+    private var menuHeight: CGFloat? {
+        if case let .menu(height) = size { return height }
+        return nil
     }
 }
 
@@ -267,21 +335,54 @@ struct SegmentRing: View {
     }
 }
 
-/// Shares as rows, largest first: the name, a bar, and the share.
+/// Shares as rows, largest first: the name, a bar, and the share or what it amounts to.
 struct RankedList: View {
     let segments: [SegmentBar.Segment]
 
     var body: some View {
+        let long = segments.contains { $0.amount != nil }
         VStack(alignment: .leading, spacing: 5) {
-            ForEach(segments.prefix(4)) { segment in
+            ForEach(segments.prefix(5)) { segment in
                 HStack(spacing: 6) {
-                    Text(verbatim: segment.id).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+                    Text(verbatim: segment.id).foregroundStyle(.secondary).frame(width: long ? 116 : 52, alignment: .leading)
                     Meter(value: segment.value / 100, color: segment.color, height: 5)
-                    Text(verbatim: segment.value.percent).frame(width: 30, alignment: .trailing)
+                    Text(verbatim: segment.text).frame(width: long ? 48 : 30, alignment: .trailing)
                 }
+                .help("\(segment.id): \(segment.text)")
             }
         }
-        .font(.caption2)
+        .font(long ? .caption : .caption2)
+        .lineLimit(1)
+        .monospacedDigit()
+    }
+}
+
+/// Named rows with their values at the end, and a bar under a row that has a share.
+struct TableRows: View {
+    let rows: [TableRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 6) {
+                    if let symbol = row.symbol {
+                        Image(systemName: symbol).font(.caption2).foregroundStyle(row.color)
+                    }
+                    Text(row.name)
+                    if let detail = row.detail {
+                        Text(detail).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    ForEach(Array(row.values.enumerated()), id: \.offset) { index, value in
+                        Text(verbatim: value)
+                            .foregroundStyle(row.isTight && index == 0 ? Palette.tight : .secondary)
+                            .frame(minWidth: index > 0 ? 44 : nil, alignment: .trailing)
+                    }
+                }
+                if let share = row.share { Meter(value: share, color: row.color) }
+            }
+        }
+        .font(.caption)
         .lineLimit(1)
         .monospacedDigit()
     }
@@ -380,37 +481,107 @@ struct Allowance: View {
 }
 
 /// One rounded column per value, the latest in full color and the rest soft, with an optional
-/// dashed average.
+/// dashed average. For days ahead every column is soft, over what today has used already.
 struct Columns: View {
-    let values: [Double]
-    var color: Color = Palette.used
-    var spacing: CGFloat = 3
-    var average: Double?
+    let series: Series
+    var small = false
+    /// Whether each column's name stands under it.
+    var labels = false
+    var picked: Binding<Int?>?
 
     var body: some View {
-        let top = max(values.max() ?? 0, average ?? 0, .leastNonzeroMagnitude)
-        GeometryReader { geometry in
-            ZStack(alignment: .bottomLeading) {
-                HStack(alignment: .bottom, spacing: spacing) {
-                    ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                        RoundedRectangle(cornerRadius: min(2, spacing))
-                            .fill(index == values.count - 1 ? color : color.opacity(0.35))
-                            .frame(height: max(1, geometry.size.height * value / top))
+        let (values, done) = (series.values, series.done ?? 0)
+        let average = small ? nil : series.average
+        let top = max(values.max() ?? 0, (values.first ?? 0) + done, average ?? 0, .leastNonzeroMagnitude)
+        let spacing: CGFloat = small ? 1 : 3
+        VStack(spacing: 4) {
+            GeometryReader { geometry in
+                let height = { (value: Double) in geometry.size.height * value / top }
+                ZStack(alignment: .bottomLeading) {
+                    HStack(alignment: .bottom, spacing: spacing) {
+                        ForEach(Array(values.enumerated()), id: \.offset) { index, value in
+                            let full = index == picked?.wrappedValue || series.done == nil && index == values.count - 1
+                            VStack(spacing: 0) {
+                                Rectangle().fill(full ? series.color : series.color.opacity(0.35)).frame(height: max(1, height(value)))
+                                if index == 0, done > 0 { Rectangle().fill(series.color).frame(height: height(done)) }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: min(2, spacing)))
+                        }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    if let average {
+                        Path { path in
+                            let y = geometry.size.height - height(average)
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                        }
+                        .stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                if let average {
-                    Path { path in
-                        let y = geometry.size.height * (1 - average / top)
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    guard let picked, !series.points.isEmpty else { return }
+                    if case let .active(point) = phase {
+                        picked.wrappedValue = min(max(Int(point.x / geometry.size.width * CGFloat(values.count)), 0), values.count - 1)
+                    } else {
+                        picked.wrappedValue = nil
                     }
-                    .stroke(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
+            }
+            if labels {
+                HStack(spacing: spacing) {
+                    ForEach(Array(series.labels.enumerated()), id: \.offset) { _, label in
+                        Text(verbatim: values.count > 7 ? String(label.prefix(1)) : label).frame(maxWidth: .infinity)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
         .smoothly(value: values)
         .accessibilityHidden(true)
+    }
+}
+
+/// Today from midnight to midnight: the soft area is a usual day adding up, the line is today,
+/// and the dashed mark is now.
+struct DayCurve: View {
+    let today: [Double]
+    let usual: [Double]
+    let now: Double
+
+    var body: some View {
+        Chart {
+            ForEach(Self.running(usual), id: \.hour) { point in
+                AreaMark(x: .value("Hour", point.hour), y: .value("Usual", point.total))
+                    .foregroundStyle(LinearGradient(colors: [Palette.used.opacity(0.30), Palette.used.opacity(0.06)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+            }
+            ForEach(Self.running(today), id: \.hour) { point in
+                LineMark(x: .value("Hour", point.hour), y: .value("Today", point.total))
+                    .foregroundStyle(Palette.used)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .interpolationMethod(.monotone)
+            }
+            RuleMark(x: .value("Now", now))
+                .foregroundStyle(Color.primary.opacity(0.3))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+        }
+        .chartXScale(domain: 0 ... 24)
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .smoothly(value: today)
+        .accessibilityHidden(true)
+    }
+
+    /// The hours added up, starting from zero at midnight.
+    static func running(_ hours: [Double]) -> [(hour: Double, total: Double)] {
+        var total = 0.0
+        return [(0, 0)] + hours.enumerated().map { index, value in
+            total += value
+            return (Double(index + 1), total)
+        }
     }
 }
 

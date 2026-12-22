@@ -61,13 +61,14 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
     rig.check(!menuOpen(), "a right click on a note does not open the Add menu")
     try await rig.key("\u{1b}", code: 53, flags: [])
 
-    // 3. A right click elsewhere opens it at the pointer; its Menu bar item row adds a menu bar
-    // item whose top left is the clicked spot.
+    // 3. A right click elsewhere opens it at the pointer; its Menu bar item row, then
+    // Budgets, adds a menu bar item whose top left is the clicked spot.
     try await rig.rightClick(rig.window(HereSpots.second.x, HereSpots.second.y))
     try rig.snapshot("here-5-menu-at-pointer")
     rig.check(menuOpen(), "a right click on empty canvas opens the Add menu")
     let items = stage.layout.items.count
     try await rig.click(HereSpots.menuBarItemRow(in: rig))
+    try await rig.click(HereSpots.firstTopicRow(in: rig))
     try rig.snapshot("here-6-item-placed")
     let added = stage.layout.items.last.flatMap { stage.layout.canvas[.item($0.id)] }
     rig.check(
@@ -90,6 +91,7 @@ func playStudioAddHere(to folder: URL) async throws -> [String] {
     try await rig.key("n", code: 45, flags: .command)
     try rig.snapshot("here-8-toolbar-menu")
     try await rig.click(HereSpots.toolbarMenuBarItemRow(in: rig))
+    try await rig.click(HereSpots.toolbarFirstTopicRow(in: rig))
     try rig.snapshot("here-9-item-in-view")
     let fromToolbar = stage.layout.items.last.flatMap { stage.layout.canvas[.item($0.id)] }
     rig.check(
@@ -115,6 +117,9 @@ private enum HereSpots {
     static func claudeCard(in rig: StudioRig) -> CGPoint { rig.at(CGPoint(x: 480, y: 100)) }
     /// The Menu bar item row of the Add menu over the toolbar.
     static func toolbarMenuBarItemRow(in rig: StudioRig) -> CGPoint { rig.window(480, 493) }
+    /// The Budgets row that comes after it, in a shorter panel that ends at the same place.
+    static func toolbarFirstTopicRow(in rig: StudioRig) -> CGPoint { rig.window(480, 538) }
+    static func firstTopicRow(in rig: StudioRig) -> CGPoint { row(40, menuAt: second, in: rig) }
     /// Rows of the Add menu opened at `first` and at `second`.
     static func menuBarItemRow(in rig: StudioRig) -> CGPoint { row(130, menuAt: second, in: rig) }
     static func noteRow(in rig: StudioRig) -> CGPoint { row(310, menuAt: first, in: rig) }

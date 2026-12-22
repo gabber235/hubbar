@@ -14,7 +14,7 @@ struct LayoutTests {
     @Test func savedLayoutLoadsBack() throws {
         let store = LayoutStore(file: tempFile())
         var layout = Layout.standard
-        layout.menuBar.append(Block(id: "x", kind: .gauge, subject: .pool("codex"), width: .wide, options: ["k": "v"]))
+        layout.menuBar.append(Block(id: "x", .cpu, about: .each(.machine), width: .wide, options: ["k": "v"]))
         try store.save(layout)
         #expect(try store.load() == layout)
     }
@@ -44,17 +44,24 @@ struct LayoutTests {
     @Test func handWrittenBlocksNeedOnlyAKind() throws {
         let json = #"{"menuBar":[{"kind":"used"},{"kind":"outlook","subject":"pool:codex","width":"compact"}],"menu":[],"hover":[]}"#
         let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
-        #expect(layout.menuBar.map(\.kind) == [.used, .outlook])
+        #expect(layout.menuBar.map(\.shows) == [[.init(.used)], [.init(.outlook)]])
         #expect(layout.menuBar[0].subject == .inUse)
         #expect(layout.menuBar[0].width == .regular)
         #expect(layout.menuBar[1].subject == .pool("codex"))
     }
 
-    @Test func unknownKindsSurviveARoundTrip() throws {
-        let json = #"{"menuBar":[{"id":"a","kind":"sparkline","options":{"hours":"24"}}],"menu":[],"hover":[]}"#
-        let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
-        let again = try JSONDecoder().decode(Layout.self, from: JSONEncoder().encode(layout))
-        #expect(again.menuBar[0].kind.rawValue == "sparkline")
-        #expect(again.menuBar[0].options == ["hours": "24"])
+    /// A metric or topic this version does not know stays as a newer one wrote it.
+    @Test func whatANewerVersionWroteSurvivesARoundTrip() throws {
+        for block in [
+            #"{"id":"a","kind":"sparkline","options":{"hours":"24"}}"#,
+            #"{"id":"a","show":[{"metric":"sparkline","options":{"hours":"24"}}],"about":"satellite:one"}"#,
+        ] {
+            let json = #"{"menuBar":[\#(block)],"menu":[],"hover":[]}"#
+            let layout = try JSONDecoder().decode(Layout.self, from: Data(json.utf8))
+            let again = try JSONDecoder().decode(Layout.self, from: JSONEncoder().encode(layout))
+            #expect(again == layout)
+            #expect(again.menuBar[0].shows == [.init(Metric(rawValue: "sparkline"), ["hours": "24"])])
+            #expect(block.contains("kind") || again.menuBar[0].subject.text == "satellite:one")
+        }
     }
 }

@@ -2,70 +2,49 @@ import AppKit
 import HubbarCore
 import SwiftUI
 
-/// The pop-up over a hovered pool, machine, or cloud credit row: draws the assigned
-/// `HoverPanelLayout` with every block bound to that subject.
+/// The pop-up over a hovered budget, machine, or credit account: its panel's blocks about the
+/// hovered one. Lists and sums stay as they are; a block about another kind of thing has nothing
+/// to say here and is left out.
 public struct HoverView: View {
     let content: MenuContent
     let subject: Block.Subject
     let panel: HoverPanelLayout?
 
     public init(content: MenuContent, pool: Pool, panel: HoverPanelLayout? = nil) {
-        self.content = content
-        self.subject = .pool(pool.id)
-        self.panel = panel
+        self.init(content: content, subject: .pool(pool.id), panel: panel)
     }
 
     public init(content: MenuContent, subject: Block.Subject, panel: HoverPanelLayout? = nil) {
         self.content = content
         self.subject = subject
-        self.panel = panel
+        self.panel = panel ?? subject.topic.flatMap { content.layout.hoverPanel(about: $0) }
     }
 
     public var body: some View {
-        let resolved = panel ?? content.layout.hoverPanel(trigger: subject.hoverTrigger)
-        let blocks = resolved?.blocks ?? content.layout.hover
-        let width = CGFloat(resolved?.width ?? 300)
-        BlockStack(blocks: blocks.map { $0.about(subject) }, content: content)
+        BlockStack(blocks: (panel?.blocks ?? []).compactMap { $0.hovering(subject) }, content: content)
             .padding(18)
-            .frame(width: width)
-    }
-}
-
-extension Block.Subject {
-    var hoverTrigger: HoverPanelLayout.Trigger {
-        switch self {
-        case .inUse, .pool: .pool
-        case .machine: .machine
-        case .creditAccount: .creditAccount
-        }
+            .frame(width: CGFloat(panel?.width ?? 300))
     }
 }
 
 extension Block {
-    /// The same block about another subject.
-    func about(_ subject: Subject) -> Block {
-        var block = self
-        block.subject = subject
-        return block
-    }
-
-    /// The same block at another width.
-    func sized(_ width: Width) -> Block {
-        var block = self
-        block.width = width
-        return block
+    /// The block in a panel over `subject`, or nil when it says nothing about it.
+    func hovering(_ subject: Subject) -> Block? {
+        switch self.subject {
+        case .each, .all: return self
+        case .follow, .one, .unknown:
+            guard self.subject.topic == subject.topic else { return nil }
+            var block = self
+            block.subject = subject
+            return block
+        }
     }
 }
 
 extension View {
-    /// Shows the hover pop-up for `pool` beside this view while the pointer rests on it. An
-    /// optional `panelID` picks a specific named `HoverPanelLayout`; otherwise the menu's default
-    /// hover panel is used.
-    func hoverPopUp(for pool: Pool?, content: MenuContent, panelID: String? = nil) -> some View {
-        modifier(HoverPopUp(subject: pool.map { .pool($0.id) }, content: content, panelID: panelID))
-    }
-
-    /// Shows the hover pop-up for any `Block.Subject` (pool, machine, or cloud credit source).
+    /// Shows the hover pop-up for a budget, machine or credit account beside this view while the
+    /// pointer rests on it. `panelID` picks a panel by name; without one, or when that one is about
+    /// something else, the menu's own or the layout's panel for this kind of row opens.
     func hoverPopUp(for subject: Block.Subject?, content: MenuContent, panelID: String? = nil) -> some View {
         modifier(HoverPopUp(subject: subject, content: content, panelID: panelID))
     }
@@ -130,32 +109,17 @@ private struct HoverPopUpHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content view: Content) -> some View {
-        let activeSubject = state.shown ? resolvedSubject(state.subject) : nil
-        let trigger = activeSubject?.hoverTrigger ?? .pool
-        let panel = content.layout.hoverPanel(id: state.panelID, fallbackID: defaultPanelID, trigger: trigger)
+        let subject = state.shown ? state.subject.flatMap { content.entities($0).isEmpty ? nil : $0 } : nil
+        let panel = subject?.topic.flatMap { content.layout.hoverPanel(about: $0, picked: [state.panelID, defaultPanelID]) }
         view
             .coordinateSpace(.named(hostSpace))
             .environment(\.hoverPopUp, state)
             .onAppear { state.defaultPanelID = defaultPanelID }
             .onChange(of: defaultPanelID) { _, newValue in state.defaultPanelID = newValue }
             .background {
-                HoverPanelAnchor(subject: activeSubject, panel: panel, anchor: state.anchor, content: content, animates: !reduceMotion)
+                HoverPanelAnchor(subject: subject, panel: panel, anchor: state.anchor, content: content, animates: !reduceMotion)
             }
             .onDisappear { state.shown = false }
-    }
-
-    private func resolvedSubject(_ subject: Block.Subject?) -> Block.Subject? {
-        guard let subject else { return nil }
-        switch subject {
-        case .inUse:
-            return content.pool(.inUse).map { .pool($0.id) }
-        case let .pool(id):
-            return content.pools.contains { $0.id == id } ? subject : nil
-        case let .machine(id):
-            return content.machines.contains { $0.id == id } ? subject : nil
-        case let .creditAccount(id):
-            return content.credits.contains { $0.sourceID == id } ? subject : nil
-        }
     }
 }
 
@@ -267,8 +231,7 @@ private struct HoverPopUp: ViewModifier {
     @State private var frame: CGRect = .zero
 
     func body(content view: Content) -> some View {
-        let trigger = subject?.hoverTrigger ?? .pool
-        let panel = content.layout.hoverPanel(id: panelID, fallbackID: state?.defaultPanelID, trigger: trigger)
+        let panel = subject?.topic.flatMap { content.layout.hoverPanel(about: $0, picked: [panelID, state?.defaultPanelID]) }
         if let subject, let state, let panel, !panel.blocks.isEmpty {
             view
                 .contentShape(Rectangle())

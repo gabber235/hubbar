@@ -203,6 +203,15 @@ decided:
       history copy, one Swift file per block type. In the settings editor, when
       a block is selected the blocks palette is replaced by that block's
       settings; when nothing is selected the blocks palette shows.
+  - id: composable-blocks
+    what: >
+      Replaces one file per block type. A block is what it shows (one or more
+      metrics), whom that is about (the one in use, one, each, or all added up)
+      and how it looks. Each metric is declared once in the UI's MetricInfo
+      registry, which says what data it has; the looks follow from that data.
+      Layout files before version 3 are read into this by LegacyBlock alone,
+      and the old file is kept beside the new one.
+    why: The primitives themselves aren't great, we can't correctly combine stuff.
   - id: layout-file
     what: Layout stored as JSON in ~/.config/hubbar; the editor writes it; it can live in the Nix repo.
   - id: import-local-logs

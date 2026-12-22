@@ -59,7 +59,7 @@ struct Hero: View {
 
     /// The block's width in the menu, so the preview keeps its real proportions.
     static func width(_ block: Block) -> CGFloat {
-        if BlockView.takesRow(block.kind) { return 300 }
+        if block.takesRow { return 300 }
         return switch block.width {
         case .wide: 300
         case .regular: 160
@@ -80,18 +80,10 @@ struct TilePreview: View {
     var body: some View {
         Group {
             if surface == .menuBar {
-                Group {
-                    if MenuBarItem.shows(block, content) {
-                        MenuBarItem(block: block, content: content)
-                    } else {
-                        Text(BlockInfo.of(block.kind).title).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 13, weight: .medium))
-                .monospacedDigit()
-                .fixedSize()
-                // Menu bar items are tiny; drawn larger, the differences between tiles show.
-                .scaleEffect(1.4, anchor: anchor)
+                BlockFace(block: block, surface: surface, content: content)
+                    .fixedSize()
+                    // Menu bar items are tiny; drawn larger, the differences between tiles show.
+                    .scaleEffect(1.4, anchor: anchor)
             } else {
                 BlockView(block: block, content: content)
                     .environment(\.blockTitleHidden, true)
@@ -170,7 +162,7 @@ struct ChoiceTile<Preview: View>: View {
     }
 }
 
-/// What an "about" tile shows: a symbol for the kind of choice, and which pool it means now.
+/// What an "about" tile shows: a symbol for the kind of choice, and which one it means now.
 struct SubjectFace: View {
     let symbol: String
     let detail: String
@@ -183,23 +175,25 @@ struct SubjectFace: View {
     }
 }
 
-/// One pool in the list of pools a block can keep to: its name, its short name, and a check
-/// when chosen.
-struct PoolChoiceRow: View {
-    let pool: Pool
+/// One of a list to choose from, with a check when chosen.
+struct ChoiceRow: View {
+    let title: String
+    var detail: String?
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Text(pool.name)
-                Text(pool.short)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
+                Text(title)
+                if let detail {
+                    Text(detail)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                }
                 Spacer()
                 if selected {
                     Image(systemName: "checkmark").font(.callout.weight(.semibold)).foregroundStyle(Color.accentColor)
@@ -208,29 +202,6 @@ struct PoolChoiceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// A choice among names, as a capsule; the chosen one filled with the accent.
-struct Chip: View {
-    let title: String
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.callout.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(selected ? Color.accentColor : Color.primary.opacity(hovering ? 0.1 : 0.06), in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -358,8 +329,9 @@ struct WidthDiagram: View {
 enum TextChoice: CaseIterable {
     case shape, number, word
 
-    init(_ block: Block, _ surface: Surface) {
-        self = !block.isOn(.number, on: surface) ? .shape : block.isOn(.word, on: surface) ? .word : .number
+    @MainActor
+    init(_ use: MetricUse) {
+        self = !use.isOn(.number) ? .shape : use.isOn(.word) ? .word : .number
     }
 
     var title: String {
@@ -370,45 +342,11 @@ enum TextChoice: CaseIterable {
         }
     }
 
-    var number: String { self == .shape ? "off" : "on" }
-    var word: String { self == .word ? "on" : "off" }
+    var options: [BlockSetting.Key: String] {
+        [.number: self == .shape ? "off" : "on", .word: self == .word ? "on" : "off"]
+    }
 }
 
-/// Lays its children out in rows, wrapping to the next row when one is full.
-struct Flow: SwiftUI.Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(subviews, width: proposal.width ?? .infinity)
-        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: rows.last.map { $0.y + $0.height } ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for row in arrange(subviews, width: bounds.width) {
-            var x = bounds.minX
-            for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-        }
-    }
-
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> [(items: [Int], y: CGFloat, width: CGFloat, height: CGFloat)] {
-        var rows: [(items: [Int], y: CGFloat, width: CGFloat, height: CGFloat)] = []
-        var items: [Int] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0
-        for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
-            if !items.isEmpty, x + size.width > width {
-                rows.append((items, y, x - spacing, height))
-                y += height + spacing
-                items = []; x = 0; height = 0
-            }
-            items.append(index)
-            x += size.width + spacing
-            height = max(height, size.height)
-        }
-        if !items.isEmpty { rows.append((items, y, x - spacing, height)) }
-        return rows
-    }
+extension Block.Width {
+    var title: String { rawValue.capitalized }
 }

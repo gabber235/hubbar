@@ -98,27 +98,16 @@ public struct MenuContent: Sendable {
     }
 
     /// The pool a block is about: a named one, or the pool of the account in use (the first pool
-    /// while nothing is in use yet). Nil when that pool does not exist.
+    /// while nothing is in use yet). Nil when that pool does not exist, or it is about something else.
     public func pool(_ subject: Block.Subject) -> Pool? {
-        switch subject {
-        case let .pool(id): pools.first { $0.id == id }
-        case .inUse: pools.first { pool in busy.map(pool.accounts.contains) ?? false } ?? pools.first
-        case .machine, .creditAccount: nil
-        }
+        entities(subject).first as? Pool
     }
 
-    public func machine(_ subject: Block.Subject) -> MachineState? {
-        switch subject {
-        case let .machine(id): machines.first { $0.id == id }
-        default: machines.first
-        }
-    }
-
-    public func credit(_ subject: Block.Subject) -> CreditSnapshot? {
-        switch subject {
-        case let .creditAccount(id): credits.first { $0.sourceID == id }
-        default: credits.first
-        }
+    /// The same data, drawn with another layout.
+    func with(_ layout: HubbarCore.Layout) -> MenuContent {
+        var content = self
+        content.layout = layout
+        return content
     }
 
     /// Every distinct quota window length reported across `pool`'s accounts, shortest first.
@@ -198,9 +187,14 @@ public struct MenuContent: Sendable {
             : date.formatted(style.weekday(.abbreviated).hour().minute())
     }
 
-    /// The short day name: "Tue".
-    public func weekday(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated))
+    /// The day's name: "Tue", or "Tuesday" when wide.
+    public func weekday(_ date: Date, _ width: Date.FormatStyle.Symbol.Weekday = .abbreviated) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(width))
+    }
+
+    /// The day in the calendar: "Tue 4 Mar".
+    func date(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).day().month(.abbreviated))
     }
 
     /// When the pool's windows reset: the earliest member reset.

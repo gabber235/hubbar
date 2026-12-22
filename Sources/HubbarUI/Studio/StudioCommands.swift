@@ -44,6 +44,42 @@ enum StudioAddKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// What a new menu bar item can be about, in the order the Add menu lists them.
+enum StudioItemChoice: String, CaseIterable, Identifiable, Sendable {
+    case budgets, machines, credits, empty
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+
+    /// Whose strip and menu the item starts with.
+    var start: StartingPoint? {
+        switch self {
+        case .budgets: .aiSubscriptions
+        case .machines: .machines
+        case .credits: .credits
+        case .empty: nil
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .budgets: "What is left of the budget in use, and every budget"
+        case .machines: "CPU and memory of every machine, with details"
+        case .credits: "Every credit balance, with what they cost"
+        case .empty: "Nothing yet, to fill with blocks yourself"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .budgets: Block.Topic.budget.symbol
+        case .machines: Block.Topic.machine.symbol
+        case .credits: Block.Topic.credit.symbol
+        case .empty: "square.dashed"
+        }
+    }
+}
+
 /// The kinds of source the Add menu offers, in the order it lists them.
 enum StudioSourceChoice: CaseIterable, Identifiable, Sendable {
     case cliProxy, antigravity, machine, cloudCredits

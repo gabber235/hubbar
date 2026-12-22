@@ -283,7 +283,7 @@ public extension Layout {
         func remap(_ blocks: [Block]) -> [Block] {
             blocks.map { block in
                 var block = block
-                if case let .pool(id) = block.subject, let moved = map[id] { block.subject = .pool(moved) }
+                if case let .one(.budget, id) = block.subject, let moved = map[id] { block.subject = .pool(moved) }
                 return block
             }
         }

@@ -108,6 +108,9 @@ struct SegmentBar: View {
         let id: String
         let value: Double
         let color: Color
+        /// What it amounts to, where that says more than its share.
+        var amount: String?
+        var text: String { amount ?? value.percent }
     }
 
     let segments: [Segment]

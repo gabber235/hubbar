@@ -78,7 +78,7 @@ public struct MenuBarStrip: View {
 
     @MainActor
     public static func shows(blocks: [Block], content: MenuContent) -> Bool {
-        blocks.contains { MenuBarItem.shows($0, content) }
+        blocks.contains { BlockView.shows($0, content, on: .menuBar) }
     }
 
     /// The whole strip in words, for VoiceOver.
@@ -89,135 +89,57 @@ public struct MenuBarStrip: View {
 
     @MainActor
     public static func summary(blocks: [Block], content: MenuContent) -> String {
-        blocks.compactMap { block in
-            BlockView.reading(block, content).map { "\($0.title) \($0.value)\($0.unit.map { " \($0)" } ?? "")" }
-        }.joined(separator: ", ")
+        blocks.flatMap { block in
+            content.entities(block.subject).flatMap { entity in
+                block.uses(on: .menuBar).flatMap { $0.readings(of: entity, content) }
+            }
+        }
+        .map { "\($0.title) \($0.value)\($0.unit.map { " \($0)" } ?? "")" }
+        .joined(separator: ", ")
     }
 }
 
-/// One block in the menu bar, as it is set: a small shape, its number, and the number's word,
-/// each when asked. The tone colors the number.
+/// One block in the menu bar, as it is set: for each metric a small shape, its number, and the
+/// number's word, each when asked. The tone colors the number. A block about each of several
+/// repeats for every one, with its short name before it.
 struct MenuBarItem: View {
     let block: Block
     let content: MenuContent
 
     var body: some View {
-        switch block.kind {
-        case .machineCPU, .machineMemory, .machineDisk, .machineNetwork, .creditBalance:
-            if let reading = BlockView.reading(block, content, on: .menuBar) {
-                HStack(spacing: 4) {
-                    Image(systemName: symbol(for: block.kind))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(reading.tone == .plain ? Color.secondary : reading.tone.text)
-                    Text(verbatim: reading.value + (reading.barUnit ?? ""))
-                        .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
-                }
-                .help(reading.help)
-            }
-        default:
-            if let pool = content.pool(block.subject) {
-                switch block.kind {
-                case .name:
-                    Text(block.choice(.name, on: .menuBar) == "short" ? pool.short : pool.name)
-                case .gauge:
-                    if let figure = BlockView.figure(block, content, on: .menuBar) {
-                        FigureView(figure: figure, small: true)
-                    }
-                case .used where block.windowSelection(on: .menuBar) == .all:
-                    let windows = content.windows(for: pool, selection: .all)
-                    let down = block.countsDown(on: .menuBar)
-                    let look = block.look(on: .menuBar)
-                    if windows.count > 1 {
-                        HStack(spacing: 6) {
-                            ForEach(windows) { win in
-                                let reading = UsedBlock.reading(for: win, pool: pool, content: content, down: down)
-                                HStack(spacing: 3) {
-                                    Text(win.length.shortLabel)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                    if let fig = UsedBlock.figure(for: win, look: look, down: down, now: content.now) {
-                                        FigureView(figure: fig, small: true)
-                                    }
-                                    if block.isOn(.number, on: .menuBar) {
-                                        Text(verbatim: reading.value + suffix(reading))
-                                            .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
-                                    }
-                                }
-                            }
+        let entities = content.entities(block.subject)
+        let uses = block.uses(on: .menuBar)
+        let named = entities.count > 1 && !uses.contains { $0.info?.place == .name }
+        HStack(spacing: 10) {
+            ForEach(entities, id: \.key) { entity in
+                HStack(spacing: 6) {
+                    if named { tag(entity.short) }
+                    ForEach(uses) { use in
+                        let readings = use.readings(of: entity, content)
+                        ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
+                            piece(use, reading, tagged: readings.count > 1)
                         }
-                    } else if let reading = BlockView.reading(block, content, on: .menuBar) {
-                        singleReadingView(reading)
-                    }
-                case .reset where block.windowSelection(on: .menuBar) == .all:
-                    let windows = content.windows(for: pool, selection: .all).filter { $0.resetsAt != nil }
-                    let down = block.countsDown(on: .menuBar)
-                    let look = block.look(on: .menuBar)
-                    if windows.count > 1 {
-                        HStack(spacing: 6) {
-                            ForEach(windows) { win in
-                                if let reset = win.resetsAt {
-                                    let reading = ResetBlock.reading(for: win, reset: reset, content: content, down: down)
-                                    HStack(spacing: 3) {
-                                        Text(win.length.shortLabel)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(.secondary)
-                                        if let fig = ResetBlock.figure(for: win, look: look, down: down, now: content.now) {
-                                            FigureView(figure: fig, small: true)
-                                        }
-                                        if block.isOn(.number, on: .menuBar) {
-                                            Text(verbatim: reading.value)
-                                                .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if let reading = BlockView.reading(block, content, on: .menuBar) {
-                        singleReadingView(reading)
-                    }
-                default:
-                    if let reading = BlockView.reading(block, content, on: .menuBar) {
-                        singleReadingView(reading)
                     }
                 }
             }
         }
     }
 
-    private func singleReadingView(_ reading: Reading) -> some View {
-        HStack(spacing: 4) {
-            if let figure = BlockView.figure(block, content, on: .menuBar) {
-                FigureView(figure: figure, small: true)
+    private func piece(_ use: MetricUse, _ reading: Reading, tagged: Bool) -> some View {
+        HStack(spacing: tagged ? 3 : 4) {
+            if tagged, let window = reading.window { tag(window.shortLabel) }
+            if let figure = use.figure(reading) {
+                FigureView(figure: figure, size: .menuBar)
             }
-            if block.isOn(.number, on: .menuBar) {
-                Text(verbatim: reading.value + suffix(reading))
+            if use.info?.place == .name || use.isOn(.number) {
+                Text(verbatim: reading.value + use.suffix(reading))
                     .foregroundStyle(reading.tone == .plain ? Color.primary : reading.tone.text)
             }
         }
         .help(reading.help)
     }
 
-    private func symbol(for kind: Block.Kind) -> String {
-        switch kind {
-        case .machineCPU: "cpu"
-        case .machineMemory: "memorychip"
-        case .machineDisk: "internaldrive"
-        case .machineNetwork: "network"
-        case .creditBalance: "creditcard"
-        default: "circle"
-        }
-    }
-
-    private func suffix(_ reading: Reading) -> String {
-        block.isOn(.word, on: .menuBar) ? reading.unit.map { " \($0)" } ?? "" : reading.barUnit ?? ""
-    }
-
-    @MainActor
-    static func shows(_ block: Block, _ content: MenuContent) -> Bool {
-        if [.machineCPU, .machineMemory, .machineDisk, .machineNetwork, .creditBalance].contains(block.kind) {
-            return BlockView.reading(block, content, on: .menuBar) != nil
-        }
-        guard content.pool(block.subject) != nil else { return false }
-        return [.name, .gauge].contains(block.kind) || BlockView.reading(block, content) != nil
+    private func tag(_ text: String) -> some View {
+        Text(verbatim: text).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
     }
 }
