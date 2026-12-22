@@ -171,14 +171,11 @@ public struct InfiniteCanvasStudio: View {
                 dock(scene)
             }
         }
-        .padding(.horizontal, Self.dockMargin)
+        .padding(.horizontal, 16)
         .padding(.bottom, Self.dockMargin)
-        // As wide as the canvas and never wider: a dock too wide for it would widen the canvas, and
-        // so never find out that it has to fold.
-        .frame(minWidth: 0, maxWidth: .infinity)
     }
 
-    static let dockMargin: CGFloat = 16
+    private static let dockMargin: CGFloat = 16
 
     /// Looks at what there is once the window and every box have a size, before anyone moves it.
     private func openCanvas() {

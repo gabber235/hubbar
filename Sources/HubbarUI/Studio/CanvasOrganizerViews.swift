@@ -104,7 +104,7 @@ struct CanvasAreaView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(Ground.card, in: Capsule())
-        .overlay(Capsule().strokeBorder(selected ? Color.accentColor : tint.opacity(0.6), lineWidth: selected ? 2 : 1))
+        .outline(Capsule().strokeBorder(selected ? Color.accentColor : tint.opacity(0.6), lineWidth: selected ? 2 : 1))
         .contentShape(Capsule())
         .onTapGesture(count: 2, perform: startRename)
         .onTapGesture(perform: select)
@@ -186,7 +186,7 @@ struct CanvasNoteView: View {
         .frame(minHeight: 72, alignment: .topLeading)
         .foregroundStyle(Palette.noteText)
         .background { shape.fill(Palette.noteFill.shadow(.drop(color: .black.opacity(selected ? 0.2 : 0.1), radius: selected ? 12 : 4, y: selected ? 6 : 2))) }
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Palette.noteBorder, lineWidth: selected ? 2 : 1))
+        .outline(shape.strokeBorder(selected ? Color.accentColor : Palette.noteBorder, lineWidth: selected ? 2 : 1))
         .contentShape(shape)
         .onTapGesture(perform: select)
         .canvasDrag(minimum: 3, drag(.moveNote(note.id)), including: editing ? .subviews : .all)

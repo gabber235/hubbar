@@ -231,7 +231,7 @@ struct StudioLiveMenuBar: View {
         .fixedSize()
         .padding(3)
         .background(Color(white: 0.09), in: Corner.shape(8))
-        .overlay(Corner.shape(8).strokeBorder(Color.white.opacity(0.14)))
+        .outline(Corner.shape(8).strokeBorder(Color.white.opacity(0.14)))
         .environment(\.colorScheme, .dark)
     }
 

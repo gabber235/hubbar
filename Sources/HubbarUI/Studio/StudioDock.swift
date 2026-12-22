@@ -6,20 +6,10 @@ extension InfiniteCanvasStudio {
     /// The one bar along the bottom: take back, make, find, go somewhere, zoom. In a narrow window
     /// the places to go fold into a menu.
     func dock(_ scene: StudioScene) -> some View {
-        // One bar that folds, rather than two of which the one that fits shows: on macOS 26 the
-        // buttons of the shown one took no clicks.
-        let names = scene.layout.canvas.views.map(\.name)
-        let whole = measures.dock.flatMap { $0.names == names ? $0.width : nil } ?? 0
-        let folded = whole > camera.size.width - 2 * Self.dockMargin
-        return dockBar(scene, folded: folded)
-            .background {
-                // Measured anew for other names: as wide as the old ones, they would report no change.
-                Color.clear
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        if !folded { measures.dock = (names, width) }
-                    }
-                    .id(names)
-            }
+        ViewThatFits(in: .horizontal) {
+            dockBar(scene, folded: false)
+            dockBar(scene, folded: true)
+        }
     }
 
     private func dockBar(_ scene: StudioScene, folded: Bool) -> some View {

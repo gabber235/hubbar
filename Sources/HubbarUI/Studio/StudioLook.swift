@@ -50,6 +50,10 @@ enum Corner {
 }
 
 extension View {
+    /// A line around a view that holds controls. It never takes a click: on macOS 26 a line laid
+    /// over a view can take every click inside it, not only those on the line.
+    func outline(_ line: some View) -> some View { overlay(line.allowsHitTesting(false)) }
+
     /// A box on the canvas. The shadow belongs to the plain shape behind it, so what is on the card
     /// is never drawn twice; the selected box lifts and carries the accent ring.
     func cardFace(selected: Bool = false) -> some View {
@@ -57,7 +61,7 @@ extension View {
         return background {
             shape.fill(Ground.card.shadow(.drop(color: .black.opacity(selected ? 0.22 : 0.10), radius: selected ? 16 : 4, y: selected ? 8 : 2)))
         }
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Ground.edge, lineWidth: selected ? 2 : 1))
+        .outline(shape.strokeBorder(selected ? Color.accentColor : Ground.edge, lineWidth: selected ? 2 : 1))
         .background { if selected { shape.stroke(Color.accentColor.opacity(0.22), lineWidth: 8) } }
         .contentShape(shape)
     }
@@ -65,7 +69,6 @@ extension View {
     /// A panel over the canvas: solid, so what is under it never shows through its words.
     func studioPanel(corner: CGFloat = Corner.card) -> some View {
         let shape = Corner.shape(corner)
-        // The line lies under the content too: nothing decorative is ever between a click and a control.
         return background {
             shape.fill(Ground.raised.shadow(.drop(color: .black.opacity(0.16), radius: 14, y: 5)))
                 .overlay(shape.strokeBorder(Ground.edge))
@@ -76,7 +79,7 @@ extension View {
     func dropWell(hot: Bool, active: Bool) -> some View {
         let shape = Corner.shape(Corner.group)
         return background(hot ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(Ground.well), in: shape)
-            .overlay(shape.strokeBorder(hot || active ? Color.accentColor : Ground.edge, lineWidth: hot ? 2 : active ? 1.5 : 1))
+            .outline(shape.strokeBorder(hot || active ? Color.accentColor : Ground.edge, lineWidth: hot ? 2 : active ? 1.5 : 1))
     }
 }
 

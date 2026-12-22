@@ -46,7 +46,7 @@ struct StudioStartView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(Ground.well, in: Corner.shape(8))
-                    .overlay(Corner.shape(8).strokeBorder(Ground.edge))
+                    .outline(Corner.shape(8).strokeBorder(Ground.edge))
                 }
             }
             .accessibilityElement(children: .combine)

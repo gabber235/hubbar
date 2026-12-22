@@ -58,7 +58,7 @@ struct Hero: View {
         }
         .background(Ground.well)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Ground.edge))
+        .outline(shape.strokeBorder(Ground.edge))
     }
 
     /// The block's width in the menu, so the preview keeps its real proportions.
@@ -154,7 +154,7 @@ struct ChoiceTile<Preview: View>: View {
                     .padding(10)
                     .clipShape(shape)
                     .background(Ground.well, in: shape)
-                    .overlay(shape.strokeBorder(selected ? Color.accentColor : hovering ? Ground.control : Ground.edge, lineWidth: selected ? 2 : 1))
+                    .outline(shape.strokeBorder(selected ? Color.accentColor : hovering ? Ground.control : Ground.edge, lineWidth: selected ? 2 : 1))
                 HStack(spacing: 4) {
                     Text(label)
                         .font(Scale.small.weight(selected ? .semibold : .regular))
@@ -236,7 +236,7 @@ struct RowGroup<Item, Row: View>: View {
         }
         .font(Scale.body)
         .background(Ground.well, in: Corner.shape(Corner.group))
-        .overlay(Corner.shape(Corner.group).strokeBorder(Ground.edge))
+        .outline(Corner.shape(Corner.group).strokeBorder(Ground.edge))
     }
 }
 

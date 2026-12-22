@@ -256,7 +256,7 @@ struct BudgetCanvasCard: View {
                     .focused($focus, equals: .note)
                     .accessibilityIdentifier("budget-note")
             }
-            // Behind the editor, which is clear: over it, it could take the click that starts typing.
+            // Behind the editor, which is clear, so a click always meets the editor.
             .background(alignment: .topLeading) {
                 if note.isEmpty {
                     Text("What it is for, who shares it, when it renews")
@@ -334,7 +334,7 @@ struct BudgetCanvasCard: View {
         .padding(.trailing, 6)
         .padding(.vertical, 7)
         .background(Ground.well, in: Corner.shape(Corner.group))
-        .overlay(Corner.shape(Corner.group).strokeBorder(Ground.edge))
+        .outline(Corner.shape(Corner.group).strokeBorder(Ground.edge))
     }
 
     /// One of the accounts a step uses together.
