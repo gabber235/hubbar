@@ -192,19 +192,6 @@ struct PoolLine: View {
     }
 }
 
-extension MenuContent {
-    /// Red when it is out before the reset, quiet while there is no answer yet.
-    func answerTone(_ pool: Pool) -> Reading.Tone {
-        if holdOnBudget(pool)?.isFull == true { return .out }
-        let balances = Dictionary(credits.compactMap { credit in credit.remainingDollars.map { (credit.sourceID, $0) } }) { first, _ in first }
-        return switch BudgetStanding.of(pool, pools: pools, outlooks: outlooks, credits: balances) {
-        case .learning: .quiet
-        case .runsOut: .out
-        case .spare, .creditsLeft, .creditsPay: .plain
-        }
-    }
-}
-
 /// An account in no budget, drawn like a budget that holds only it.
 struct PoolCanvasCard: View {
     let pool: Pool

@@ -44,7 +44,7 @@ private struct MetricView: View {
         let (width, number) = (use.block.width, use.isOn(.number))
         if use.info?.place == .name, let name = readings.first {
             HStack(alignment: .firstTextBaseline) {
-                Text(name.value).font(width == .wide ? Scale.compact : Scale.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                Text(name.value).font(width == .wide ? Scale.compact : Scale.body.weight(.semibold)).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Scale.gap)
                 if let caption = name.caption {
@@ -206,7 +206,7 @@ struct ListRow: View {
 
     private func title(detail: Bool, badges shown: (RowContent.Item) -> Bool) -> some View {
         HStack(spacing: 6) {
-            Text(entity.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Text(entity.name).fontWeight(.medium).lineLimit(1)
             // Limits under their accounts say it at the account.
             if isBusy, Set(row.limits.flatMap(\.readings).map(\.account)).count < 2 { WorkingDot() }
             if detail, let member { Text(member).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1) }
@@ -427,7 +427,7 @@ private struct LimitLines: View {
 
     private func columns(_ name: String, _ reading: Reading, bar: Bool) -> some View {
         HStack(spacing: Scale.gap) {
-            ColumnText(all: columns.limitNames, alignment: .leading) { Text(verbatim: name).foregroundStyle(Palette.caption).truncationMode(.middle) }
+            ColumnText(all: columns.limitNames, alignment: .leading) { Text(verbatim: name).foregroundStyle(Palette.caption) }
                 .layoutPriority(1)
             if bar {
                 SwiftUI.Group {
@@ -570,7 +570,7 @@ struct BlockStack: View {
                 }
                 VStack(alignment: .leading, spacing: Scale.block) {
                     if let heading = section.heading {
-                        Text(heading).font(Scale.compact).lineLimit(1).truncationMode(.middle).padding(.bottom, -Scale.gap)
+                        Text(heading).font(Scale.compact).lineLimit(2).padding(.bottom, -Scale.gap)
                             .accessibilityAddTraits(.isHeader)
                     }
                     ForEach(Array(section.rows.enumerated()), id: \.element.first?.id) { index, row in

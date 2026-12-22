@@ -103,6 +103,8 @@ struct StudioDrawingTests {
         content.outlooks = ["claude": PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: content.now.addingTimeInterval(86_400), spareAtReset: [:])]
         #expect(content.answer(content.pools[0]) == "learning")
         #expect(content.answerTone(content.pools[0]) == .quiet)
+        let row = Block(each: .budget).uses(on: .menu).flatMap { $0.readings(of: content.pools[0], content) }.first { $0.row == "learning" }
+        #expect(row?.tone == .quiet, "the same in a menu's list")
     }
 
     /// A menu bar item about every budget is longer than its choice's tile, and must end in it.
