@@ -204,8 +204,8 @@ public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
 public struct Layout: Codable, Equatable, Sendable {
     /// The version of the file format. 1 had a single item, 2 had several items of blocks with a
     /// fixed kind, 3 has blocks that say what they show, about whom, and how, 4 shows every limit in
-    /// lists and budget panels.
-    public static let version = 4
+    /// lists and budget panels, 5 says each limit once, in the list of budgets.
+    public static let version = 5
 
     public var items: [MenuBarEntry]
     public var hoverPanels: [HoverPanelLayout]
@@ -274,7 +274,9 @@ public struct Layout: Codable, Equatable, Sendable {
             let hover = try container.decodeIfPresent([Block].self, forKey: .hover) ?? []
             self.init(menuBar: bar, menu: menu, hover: hover)
         }
-        if try container.decodeIfPresent(Int.self, forKey: .version) ?? 1 < 4 { showEveryLimit() }
+        let version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        if version < 4 { showEveryLimit() }
+        if version < 5 { sayEachLimitOnce() }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -286,8 +288,8 @@ public struct Layout: Codable, Equatable, Sendable {
     }
 
     /// What hubbar shows before anyone changes it: the pool in use, by its short name, with its
-    /// outlook in the menu bar; the verdict, the pace and room per day, the days ahead, every pool,
-    /// and the accounts in the menu; and over a pool, today against usual, the pace and room per
+    /// outlook in the menu bar; the verdict, the pace and room per day, the days ahead, and every
+    /// budget with its accounts and their limits in the menu; and over a pool, today against usual, the pace and room per
     /// day, the past week, and where the spend went.
     public static let standard = Layout(
         menuBar: [
@@ -300,10 +302,10 @@ public struct Layout: Codable, Equatable, Sendable {
             Block(id: "menu-per-day", .perDay),
             Block(id: "menu-days", .days, width: .wide),
             Block(id: "menu-pools", each: .budget),
-            Block(id: "menu-accounts", each: .account),
         ],
         hover: [
-            Block(id: "hover-name", .name, width: .wide),
+            // Each limit says its own reset.
+            Block(id: "hover-name", .name, width: .wide, options: ["reset": "off"]),
         ] + Block.limits(in: "pool-default") + [
             Block(id: "hover-today", .today, width: .wide),
             Block(id: "hover-pace", .pace),
@@ -330,7 +332,7 @@ extension HoverPanelLayout {
     static func startingBlocks(about topic: Block.Topic) -> [Block] {
         switch topic {
         case .budget, .account: [
-            Block(id: "budget-name", .name, width: .wide),
+            Block(id: "budget-name", .name, width: .wide, options: ["reset": "off"]),
         ] + Block.limits(in: "budget") + [
             Block(id: "budget-today", .today, width: .wide),
         ]
