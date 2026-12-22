@@ -5,8 +5,8 @@ import SwiftUI
 /// saves the current camera. The segment whose camera the canvas shows right now is highlighted.
 struct CanvasViewsStrip: View {
     let views: [CanvasView]
-    /// The camera the canvas shows now.
-    let current: CanvasCamera
+    /// Read where it rests, so a moving canvas does not draw this again.
+    let camera: StudioCamera
     /// The camera that fits all content, which "Everything" goes to.
     let everything: CanvasCamera
     let open: (CanvasCamera) -> Void
@@ -20,7 +20,7 @@ struct CanvasViewsStrip: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment("Everything", camera: everything)
+            segment("Everything", spot: everything)
             ForEach(views) { view in
                 if renaming == view.id {
                     TextField("View name", text: $draft)
@@ -36,7 +36,7 @@ struct CanvasViewsStrip: View {
                             if !focused { finishRename(view.id) }
                         }
                 } else {
-                    segment(view.name, camera: view.camera)
+                    segment(view.name, spot: view.camera)
                         .contextMenu {
                             Button("Rename") {
                                 draft = view.name
@@ -59,9 +59,9 @@ struct CanvasViewsStrip: View {
         .font(.callout.weight(.medium))
     }
 
-    private func segment(_ name: String, camera: CanvasCamera) -> some View {
-        let active = Self.same(camera, current)
-        return Button { open(camera) } label: {
+    private func segment(_ name: String, spot: CanvasCamera) -> some View {
+        let active = Self.same(spot, camera.resting.camera)
+        return Button { open(spot) } label: {
             Text(name)
                 .lineLimit(1)
                 .padding(.horizontal, 10)

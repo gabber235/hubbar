@@ -133,7 +133,7 @@ struct AlertTests {
         var content = Sample.small
         let budget = Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"])])
         content.outlooks["claude"] = PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: nil, spareAtReset: [:])
-        let wire = WirePort(space: "root", changed: { _ in }, ended: { _ in }, hoverVerdict: nil)
+        let wire = WirePort(drag: CanvasDragHandler(changed: { _, _ in }, ended: {}))
         let alerts = content.alerts(budgets: [budget])
         #expect(alerts.map(\.target) == [.pool("claude")])
         for (open, tab) in [(false, BudgetCanvasCard.Tab.stack), (true, .alerts)] {

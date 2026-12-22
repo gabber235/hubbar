@@ -28,7 +28,6 @@ public struct StudioBlockDrag: Equatable, Sendable {
     /// Pointer offset from the lifted chip's top-left corner so it stays anchored under the cursor.
     public let grabOffset: CGPoint
     public let size: CGSize
-    public var location: CGPoint
     public var dropTarget: DropTarget?
 
     public var isNew: Bool {
@@ -47,7 +46,6 @@ public struct StudioBlockDrag: Equatable, Sendable {
         self.source = .existing(id: id, origin: located.target)
         self.grabOffset = CGPoint(x: start.x - frame.minX, y: start.y - frame.minY)
         self.size = frame.size
-        self.location = start
         self.dropTarget = DropTarget(target: located.target, index: located.index)
     }
 
@@ -57,7 +55,6 @@ public struct StudioBlockDrag: Equatable, Sendable {
         let previewSize = CGSize(width: min(max(frame.width, 140), 220), height: min(max(frame.height, 44), 96))
         self.size = previewSize
         self.grabOffset = CGPoint(x: previewSize.width / 2, y: 20)
-        self.location = start
         self.dropTarget = nil
     }
 
@@ -121,21 +118,21 @@ public struct StudioBlockDrag: Equatable, Sendable {
         return (result, columnID)
     }
 
-    /// Resolves which `SurfaceTarget` and insertion index lie under `point` in shared viewport/root
-    /// coordinates (works identically at any canvas pan or zoom level because SwiftUI reports frames
-    /// after transforms).
+    /// Resolves which `SurfaceTarget` and insertion index lie under `point`, in the same coordinates
+    /// as the frames. A target also takes a point just beside it; `reach` scales how far, so it can
+    /// stay the same distance on screen at every zoom.
     public static func resolveDropTarget(
         for drag: StudioBlockDrag,
         at point: CGPoint,
         in layout: HubbarCore.Layout,
         targetFrames: [SurfaceTarget: CGRect],
-        blockFrames: [String: CGRect]
+        blockFrames: [String: CGRect],
+        reach: CGFloat = 1
     ) -> DropTarget? {
         let candidates = targetFrames.filter { target, frame in
             guard layout.takes(drag.block, at: target) else { return false }
-            let insetX: CGFloat = -14
-            let insetY: CGFloat = target.surface == .menuBar ? -14 : -10
-            return frame.insetBy(dx: insetX, dy: insetY).contains(point)
+            let beside = CGSize(width: 14 * reach, height: (target.surface == .menuBar ? 14 : 10) * reach)
+            return frame.insetBy(dx: -beside.width, dy: -beside.height).contains(point)
         }
         // Prefer the smallest containing target frame when targets sit close together.
         guard let (target, _) = candidates.min(by: { lhs, rhs in
@@ -199,14 +196,18 @@ private struct StudioBlockDragModifier: ViewModifier {
     let space: String
     let callbacks: StudioDragCallbacks
     @State private var frame: CGRect = .zero
+    @GestureState private var held = false
+    @Environment(StudioDrags.self) private var drags: StudioDrags?
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame = $0 }
             .highPriorityGesture(
-                DragGesture(minimumDistance: 5, coordinateSpace: .named(space))
+                DragGesture(minimumDistance: 5 / (drags?.camera.restingZoom ?? 1), coordinateSpace: .named(space))
+                    .updating($held) { _, held, _ in held = true }
                     .onChanged { callbacks.changed(source, $0, frame) }
                     .onEnded { callbacks.ended(source, $0, frame) }
             )
+            .onChange(of: held) { if !held { drags?.released() } }
     }
 }

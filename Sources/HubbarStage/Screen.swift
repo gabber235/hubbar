@@ -1,5 +1,6 @@
 import AppKit
 import HubbarSample
+import HubbarUI
 import SwiftUI
 
 /// A view laid out for real in a quiet window, with its elements to read and press. The window
@@ -70,7 +71,7 @@ public final class Screen {
         do {
             try await eventually("the view comes to rest") {
                 let now = self.root.all.map { "\($0.words) \($0.frame)" }
-                same = now == last ? same + 1 : 0
+                same = now == last && !self.host.holdsMovingView ? same + 1 : 0
                 if same == 0 { moved = Array(Set(now).symmetricDifference(last)).sorted() }
                 last = now
                 return same >= 3
@@ -104,6 +105,11 @@ public struct StageError: Error, CustomStringConvertible {
 /// focus away from whatever the person is doing.
 private final class FirstClickHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private extension NSView {
+    /// Whether the canvas inside, if there is one, is still on its way.
+    var holdsMovingView: Bool { (self as? any MovingView)?.isMoving == true || subviews.contains(where: \.holdsMovingView) }
 }
 
 public extension NSView {
