@@ -73,6 +73,7 @@ final class AppModel {
             credits: readings.credits
         )
         content.lastSeen = readings.lastSeen
+        content.savedResets = readings.savedResets
         return content
     }
 

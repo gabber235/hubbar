@@ -1,14 +1,18 @@
 import Foundation
 
-/// What a provider reports about one account: its quota windows, and its plan when known.
+/// What a provider reports about one account: every limit it has, and its plan and saved resets
+/// when known.
 public struct AccountUsage: Hashable, Sendable {
     public var windows: [QuotaWindow]
     /// The subscription as its provider names it, such as "Max 20x" or "Plus".
     public var plan: String?
+    /// Nil when the provider does not say.
+    public var savedResets: SavedResets?
 
-    public init(windows: [QuotaWindow], plan: String? = nil) {
+    public init(windows: [QuotaWindow], plan: String? = nil, savedResets: SavedResets? = nil) {
         self.windows = windows
         self.plan = plan
+        self.savedResets = savedResets
     }
 }
 
@@ -19,6 +23,8 @@ public struct UsageProbe: Sendable, Equatable {
     let url: URL
     /// Where the plan is read when the usage answer does not say it.
     let planURL: URL?
+    /// Where the saved resets are listed with when they expire, for a provider that has them.
+    let savedResetsURL: URL?
     /// `$TOKEN$` is replaced by the hub with the account's access token.
     let header: [String: String]
 
@@ -29,6 +35,7 @@ public struct UsageProbe: Sendable, Equatable {
                 provider: .claude,
                 url: URL(string: "https://api.anthropic.com/api/oauth/usage")!,
                 planURL: URL(string: "https://api.anthropic.com/api/oauth/profile")!,
+                savedResetsURL: nil,
                 header: ["Authorization": "Bearer $TOKEN$", "anthropic-beta": "oauth-2025-04-20"]
             )
         case .codex:
@@ -36,6 +43,7 @@ public struct UsageProbe: Sendable, Equatable {
                 provider: .codex,
                 url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!,
                 planURL: nil,
+                savedResetsURL: URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!,
                 header: ["Authorization": "Bearer $TOKEN$"]
             )
         case .antigravity, .other:
@@ -47,19 +55,33 @@ public struct UsageProbe: Sendable, Equatable {
         switch provider {
         case .claude:
             let usage: ClaudeUsageWire = try decode(body)
-            return AccountUsage(windows: [
-                usage.fiveHour.map { $0.window(.fiveHours) },
-                usage.sevenDay.map { $0.window(.weekly) },
-            ].compactMap(\.self))
+            return AccountUsage(windows: Self.oneOfEach(usage.windows))
         case .codex:
             let usage: CodexUsageWire = try decode(body)
+            let extra = (usage.additional?.values ?? []).flatMap { limit in
+                (limit.name ?? limit.feature).map { limit.rateLimit?.windows(.only($0)) ?? [] } ?? []
+            }
             return AccountUsage(
-                windows: [usage.rateLimit?.primaryWindow, usage.rateLimit?.secondaryWindow].compactMap { $0?.window },
-                plan: usage.planType.map(Self.planName)
+                windows: Self.oneOfEach((usage.rateLimit?.windows(.everything) ?? []) + extra),
+                plan: usage.planType.map(Self.planName),
+                savedResets: usage.savedResets?.count.map { SavedResets(count: $0) }
             )
         case .antigravity, .other:
             return AccountUsage(windows: [])
         }
+    }
+
+    /// The limits in order, the first of each kind.
+    private static func oneOfEach(_ windows: [QuotaWindow]) -> [QuotaWindow] {
+        let kinds = Dictionary(windows.map { ($0.kind, $0) }) { first, _ in first }
+        return WindowSelection.all.resolve(from: Array(kinds.values))
+    }
+
+    /// Reads when the first saved reset that can still be spent expires from the answer of
+    /// `savedResetsURL`.
+    func parseSoonestExpiry(_ body: Data, now: Date) throws(HubError) -> Date? {
+        let wire: CodexSavedResetsWire = try decode(body)
+        return wire.credits?.values.filter { $0.status == "available" }.compactMap(\.expiresAt).filter { $0 > now }.min()
     }
 
     /// Reads the plan from the answer of `planURL`.
@@ -93,26 +115,72 @@ private struct ClaudeProfileWire: Decodable {
     }
 }
 
+/// Claude's limits as fields of their own (`five_hour`, `seven_day`, `seven_day_opus`), and in
+/// newer answers also as a list that names the model a limit is about.
 private struct ClaudeUsageWire: Decodable {
-    let fiveHour: Limit?
-    let sevenDay: Limit?
+    let windows: [QuotaWindow]
 
-    enum CodingKeys: String, CodingKey {
-        case fiveHour = "five_hour"
-        case sevenDay = "seven_day"
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyKey.self)
+        let lengths: [(field: String, length: WindowLength)] = [("five_hour", .fiveHours), ("seven_day", .weekly)]
+        let fields = container.allKeys.sorted { $0.stringValue < $1.stringValue }.compactMap { key -> QuotaWindow? in
+            guard let (field, length) = lengths.first(where: { key.stringValue == $0.field || key.stringValue.hasPrefix($0.field + "_") }),
+                  let limit = try? container.decode(Limit.self, forKey: key), let used = limit.utilization else { return nil }
+            let rest = key.stringValue.dropFirst(field.count + 1)
+            return QuotaWindow(length: length, scope: rest.isEmpty ? .everything : .only(UsageProbe.planName(String(rest))), usedPercent: used, resetsAt: limit.resetsAt)
+        }
+        let listed = ((try? container.decode(Tolerant<Limit>.self, forKey: AnyKey(stringValue: "limits")))?.values ?? []).compactMap(\.listed)
+        // The list says "Claude Opus 4" where the field says "Opus".
+        windows = fields + listed.filter { limit in
+            !fields.contains { field in
+                guard let known = field.scope.name, let name = limit.scope.name else { return false }
+                return field.length == limit.length && name.localizedCaseInsensitiveContains(known)
+            }
+        }
     }
 
     struct Limit: Decodable {
-        let utilization: Double
+        let utilization: Double?
         let resetsAt: Date?
+        /// The limit as an entry of the list; nil when it does not say what it is.
+        let listed: QuotaWindow?
 
         enum CodingKeys: String, CodingKey {
-            case utilization
+            case utilization, kind, group, percent, scope
             case resetsAt = "resets_at"
         }
 
-        func window(_ length: WindowLength) -> QuotaWindow {
-            QuotaWindow(length: length, usedPercent: utilization, resetsAt: resetsAt)
+        struct Scope: Decodable {
+            let model: Model?
+        }
+
+        struct Model: Decodable {
+            let name: String?
+            enum CodingKeys: String, CodingKey { case name = "display_name" }
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            utilization = container.tolerant(.utilization)
+            resetsAt = container.tolerant(.resetsAt)
+            let kind: String? = container.tolerant(.kind)
+            let group: String? = container.tolerant(.group)
+            let scope: Scope? = container.tolerant(.scope)
+            let percent: Double? = container.tolerant(.percent)
+            let length: WindowLength? = switch group {
+            case "session": .fiveHours
+            case "weekly": .weekly
+            default: nil
+            }
+            // Only these two cover everything; any other must name its model.
+            let covers: LimitScope? = kind == "session" || kind == "weekly_all"
+                ? .everything
+                : scope?.model?.name.flatMap { $0.lowercased() == "all models" ? nil : .only($0) }
+            listed = if let length, let covers, let percent {
+                QuotaWindow(length: length, scope: covers, usedPercent: percent, resetsAt: resetsAt)
+            } else {
+                nil
+            }
         }
     }
 }
@@ -120,19 +188,80 @@ private struct ClaudeUsageWire: Decodable {
 private struct CodexUsageWire: Decodable {
     let rateLimit: RateLimit?
     let planType: String?
+    let additional: Tolerant<Additional>?
+    let savedResets: Saved?
 
     enum CodingKeys: String, CodingKey {
         case rateLimit = "rate_limit"
         case planType = "plan_type"
+        case additional = "additional_rate_limits"
+        case savedResets = "rate_limit_reset_credits"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        rateLimit = container.tolerant(.rateLimit)
+        planType = container.tolerant(.planType)
+        additional = container.tolerant(.additional)
+        savedResets = container.tolerant(.savedResets)
+    }
+
+    struct Saved: Decodable {
+        let count: Int?
+        enum CodingKeys: String, CodingKey { case count = "available_count" }
+    }
+
+    /// A limit on one model or feature, next to the ones on everything.
+    struct Additional: Decodable {
+        let name: String?
+        let feature: String?
+        let rateLimit: RateLimit?
+
+        enum CodingKeys: String, CodingKey {
+            case name = "limit_name"
+            case feature = "metered_feature"
+            case rateLimit = "rate_limit"
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = container.tolerant(.name)
+            feature = container.tolerant(.feature)
+            rateLimit = container.tolerant(.rateLimit)
+        }
     }
 
     struct RateLimit: Decodable {
+        let limitReached: Bool?
         let primaryWindow: Limit?
         let secondaryWindow: Limit?
 
         enum CodingKeys: String, CodingKey {
+            case limitReached = "limit_reached"
             case primaryWindow = "primary_window"
             case secondaryWindow = "secondary_window"
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            limitReached = container.tolerant(.limitReached)
+            primaryWindow = container.tolerant(.primaryWindow)
+            secondaryWindow = container.tolerant(.secondaryWindow)
+        }
+
+        /// Codex may say a limit is reached while its rounded percent is still under 100; the
+        /// fullest one is then the one it means.
+        func windows(_ scope: LimitScope) -> [QuotaWindow] {
+            let limits = [primaryWindow, secondaryWindow].compactMap(\.self)
+            let reached = limitReached == true ? limits.map(\.usedPercent).max() : nil
+            return limits.map { limit in
+                QuotaWindow(
+                    length: .seconds(limit.limitWindowSeconds),
+                    scope: scope,
+                    usedPercent: limit.usedPercent == reached ? max(100, limit.usedPercent) : limit.usedPercent,
+                    resetsAt: limit.resetAt.map(Date.init(timeIntervalSince1970:))
+                )
+            }
         }
     }
 
@@ -147,12 +276,54 @@ private struct CodexUsageWire: Decodable {
             case resetAt = "reset_at"
         }
 
-        var window: QuotaWindow {
-            QuotaWindow(
-                length: .seconds(limitWindowSeconds),
-                usedPercent: usedPercent,
-                resetsAt: resetAt.map(Date.init(timeIntervalSince1970:))
-            )
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            usedPercent = try container.decode(Double.self, forKey: .usedPercent)
+            limitWindowSeconds = try container.decode(Int.self, forKey: .limitWindowSeconds)
+            resetAt = container.tolerant(.resetAt)
         }
     }
+}
+
+private struct CodexSavedResetsWire: Decodable {
+    let credits: Tolerant<Credit>?
+
+    struct Credit: Decodable {
+        let status: String
+        let expiresAt: Date?
+
+        enum CodingKeys: String, CodingKey {
+            case status
+            case expiresAt = "expires_at"
+        }
+    }
+}
+
+// MARK: Tolerant decoding
+
+private struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue _: Int) { nil }
+}
+
+/// A list without the entries that do not read as `Value`.
+private struct Tolerant<Value: Decodable>: Decodable {
+    let values: [Value]
+
+    private struct Entry: Decodable {
+        let value: Value?
+        init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
+    }
+
+    init(from decoder: any Decoder) throws {
+        values = try decoder.singleValueContainer().decode([Entry].self).compactMap(\.value)
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// The value, or nil when it is missing or not what hubbar expects: providers change their
+    /// answers, and one field must not take the others with it.
+    func tolerant<Value: Decodable>(_ key: Key) -> Value? { try? decode(Value.self, forKey: key) }
 }

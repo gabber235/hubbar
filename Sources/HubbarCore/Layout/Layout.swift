@@ -203,8 +203,9 @@ public struct HoverPanelLayout: Codable, Equatable, Sendable, Identifiable {
 /// least one column.
 public struct Layout: Codable, Equatable, Sendable {
     /// The version of the file format. 1 had a single item, 2 had several items of blocks with a
-    /// fixed kind, 3 has blocks that say what they show, about whom, and how.
-    public static let version = 3
+    /// fixed kind, 3 has blocks that say what they show, about whom, and how, 4 shows every limit in
+    /// lists and budget panels.
+    public static let version = 4
 
     public var items: [MenuBarEntry]
     public var hoverPanels: [HoverPanelLayout]
@@ -273,6 +274,7 @@ public struct Layout: Codable, Equatable, Sendable {
             let hover = try container.decodeIfPresent([Block].self, forKey: .hover) ?? []
             self.init(menuBar: bar, menu: menu, hover: hover)
         }
+        if try container.decodeIfPresent(Int.self, forKey: .version) ?? 1 < 4 { showEveryLimit() }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -302,6 +304,7 @@ public struct Layout: Codable, Equatable, Sendable {
         ],
         hover: [
             Block(id: "hover-name", .name, width: .wide),
+        ] + Block.limits(in: "pool-default") + [
             Block(id: "hover-today", .today, width: .wide),
             Block(id: "hover-pace", .pace),
             Block(id: "hover-per-day", .perDay),
@@ -328,6 +331,7 @@ extension HoverPanelLayout {
         switch topic {
         case .budget, .account: [
             Block(id: "budget-name", .name, width: .wide),
+        ] + Block.limits(in: "budget") + [
             Block(id: "budget-today", .today, width: .wide),
         ]
         case .machine: [

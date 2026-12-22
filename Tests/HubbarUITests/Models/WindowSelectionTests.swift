@@ -34,7 +34,6 @@ struct WindowSelectionTests {
         #expect(WindowSelection.tightest.resolve(from: quotaWindows).map(\.length) == [.fiveHours])
         #expect(WindowSelection.all.resolve(from: quotaWindows).map(\.length) == [.fiveHours, .weekly])
         #expect(WindowSelection.all.resolve(from: [] as [QuotaWindow]).isEmpty)
-        #expect(WindowSelection.all.resolve(from: [] as [PoolWindow]).isEmpty)
     }
 
     @Test func blocksReadTheWindowTheyAreSetTo() async throws {
@@ -65,13 +64,13 @@ struct WindowSelectionTests {
         let leftAll = Block(.used, about: .pool("gemini"), width: .wide, options: ["count": "down", "window": "all"])
         let leftShort = Block(.used, about: .pool("gemini"), width: .regular, options: ["count": "down", "window": "short"])
         let readingShort = leftShort.reading(content)
-        #expect(readingShort?.title == "5h left")
+        #expect(readingShort?.title == "5-hour left")
         #expect(readingShort?.value == "55%")
 
         let poolsAll = Block(.used, about: .each(.budget), width: .wide, options: ["count": "down", "window": "all"])
         #expect(ListRow.text(poolsAll.uses(on: .menu)[0].readings(of: pool, content), nil) == "5h 55% · 7d 88%")
 
-        try await draw(BlockStack(blocks: [leftAll, leftShort, poolsAll], content: content), 320, 500, says: ["5h left", "55%", "88%", "5h 55% · 7d 88%"])
+        try await draw(BlockStack(blocks: [leftAll, leftShort, poolsAll], content: content), 320, 500, says: ["5-hour left", "55%", "Weekly", "88%", "resets 03:30"])
 
         let barAll = Block(.used, about: .pool("gemini"), width: .regular, options: ["count": "down", "window": "all"])
         try await draw(MenuBarStrip(blocks: [barAll], content: content), 240, 24, says: ["55%", "88%"])

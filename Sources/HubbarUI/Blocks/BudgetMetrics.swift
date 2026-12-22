@@ -6,9 +6,9 @@ extension MetricInfo {
     static let budget: [MetricInfo] = [
         .name(Pool.self, "The budget's name. Compact shows its short name.", switches: [.toggle(.reset, "Reset time") { $0.width == .wide }]),
 
-        MetricInfo(.used, "Used", "How much of the window is used now.", symbol: "chart.bar.fill", shapes: [.share, .shareOfTime], look: .bar, counts: ("Used", "Left"), window: .weekly) { (pool: Pool, ask) in
-            used(ask.content.windows(for: pool, selection: ask.window), ask) { window in
-                "How much of \(pool.name)'s \(window.length.label.lowercased()) window is \(ask.down ? "left" : "used") now."
+        MetricInfo(.used, "Used", "How much of each limit is used now, and when it resets.", symbol: "chart.bar.fill", shapes: [.share, .shareOfTime], look: .bar, counts: ("Used", "Left"), window: .automatic) { (pool: Pool, ask) in
+            used(ask.content.windows(for: pool, selection: ask.window), of: pool, ask) { window in
+                "How much of \(pool.name)'s \(window.kind.label) limit is \(ask.down ? "left" : "used") now."
             }
         },
 
@@ -16,9 +16,13 @@ extension MetricInfo {
         // reset. Counting down, the usual way, it reads what stays spare; up, what will be used.
         MetricInfo(.outlook, "Outlook", "If the rest goes like usual: room to spare, or when it runs out.", symbol: "binoculars", shapes: [.zones, .course, .status], look: .bar, wide: Look.none, bar: .bar, counts: ("Used by reset", "Spare"), countsDown: true) { (pool: Pool, ask) in
             let content = ask.content
+            // A row speaks for the whole budget, any other block for this step of it.
+            if let hold = ask.inRow ? content.holdOnBudget(pool) : content.hold(pool.accounts), hold.isFull || content.outlooks[pool.id]?.runsOutAt == nil {
+                return [held(pool, hold, content)]
+            }
             let outlook = content.outlooks[pool.id]
             let tone = content.tone(pool)
-            let graph = outlookGraph(pool, content)
+            let graph = outlookGraph(pool, content, tone: tone)
             let help = "If the rest of this window goes like your usual days: how much room is left unused at the reset, or when the budget runs out."
             let row = content.answer(pool)
             guard let outlook else {
@@ -137,22 +141,27 @@ extension MetricInfo {
             return [Reading(title: title, value: (shown * 100).percent, unit: ask.down ? "likely" : nil, tone: tone, help: help, graph: .chance(shown, risk: risk, color: ask.down ? Palette.used : tone.fill))]
         },
 
-        MetricInfo(.reset, "Resets", "When the budget's room comes back.", symbol: "arrow.counterclockwise", shapes: [.time], look: .bar, bar: .timer, rowTitle: "Resets", counts: ("Time", "Countdown"), window: .weekly) { (pool: Pool, ask) in
+        MetricInfo(.reset, "Resets", "When each limit's room comes back.", symbol: "arrow.counterclockwise", shapes: [.time], look: .bar, bar: .timer, rowTitle: "Resets", counts: ("Time", "Countdown"), window: .automatic) { (pool: Pool, ask) in
             let content = ask.content
-            return ask.content.windows(for: pool, selection: ask.window).compactMap { window in
+            let windows = content.windows(for: pool, selection: ask.window)
+            if windows.isEmpty { return noneReported(pool, ask, word: "resets") }
+            return windows.compactMap { window in
                 guard let reset = window.resetsAt else { return nil }
-                let name = window.length.label.lowercased()
-                let tag = ask.window == .weekly || ask.window == .primary ? "" : "\(window.length.shortLabel) "
+                let name = window.kind.label
                 let soon = reset.timeIntervalSince(content.now) < 86_400
                 let days = max(1, Int((Double(window.length.seconds) / 86_400).rounded()))
                 var reading = ask.down
-                    ? Reading(title: "\(tag)Resets in", value: countdown(reset.timeIntervalSince(content.now)), caption: content.moment(reset), help: "How long until this \(name) window resets. The graph shows how much of the window is left.")
-                    : Reading(title: "\(tag)Resets", value: content.soonOrDay(reset), caption: soon ? reset.distance(from: content.now) : "\(content.moment(reset)), \(reset.distance(from: content.now))", help: "When this \(name) window resets. The graph shows how much of the window has passed.")
-                reading.window = window.length
+                    ? Reading(title: "Resets in", value: countdown(reset.timeIntervalSince(content.now)), caption: content.moment(reset), help: "How long until the \(name) limit resets. The graph shows how much of its time is left.")
+                    : Reading(title: "Resets", value: content.soonOrDay(reset), caption: soon ? reset.distance(from: content.now) : "\(content.moment(reset)), \(reset.distance(from: content.now))", help: "When the \(name) limit resets. The graph shows how much of its time has passed.")
+                reading.window = window.kind
+                reading.named = isNamed(window, ask)
+                if reading.named { reading.title = "\(name) \(reading.title.lowercased())" }
                 reading.graph = window.progress(at: content.now).map { .time(passed: $0, days: days, down: ask.down) } ?? Graph()
                 return reading
             }
         },
+
+        savedResets(Pool.self) { $0.accounts },
     ]
 
     static let account: [MetricInfo] = [
@@ -166,35 +175,93 @@ extension MetricInfo {
             ask.content.plans[account.id].map { [Reading(title: "Plan", value: $0, help: "\(account.shortName) is on \($0).")] } ?? []
         },
 
-        MetricInfo(.used, "Used", "How much of each of the account's quota windows is used now.", symbol: "chart.bar.fill", shapes: [.share, .shareOfTime], look: .bar, bar: .ring, counts: ("Used", "Left"), window: .all) { (account: Account, ask) in
-            let windows = ask.window.resolve(from: ask.content.quotas[account.id] ?? []).map { PoolWindow(length: $0.length, usedPercent: $0.usedPercent, resetsAt: $0.resetsAt) }
-            return used(windows, ask) { window in
+        MetricInfo(.used, "Used", "How much of each of the account's limits is used now, and when it resets.", symbol: "chart.bar.fill", shapes: [.share, .shareOfTime], look: .bar, bar: .ring, counts: ("Used", "Left"), window: .all) { (account: Account, ask) in
+            used(ask.content.windows(for: account, selection: ask.window), of: account, ask) { window in
                 let reset = window.resetsAt.map { "Resets \($0.distance(from: ask.content.now))." } ?? "Starts with the next request."
-                return "\(window.length.label) window: \(window.usedPercent.percent) used. \(reset)"
+                return "\(window.kind.label) limit: \(window.usedPercent.percent) used. \(reset)"
             }
         },
+
+        savedResets(Account.self) { [$0.id] },
     ]
 
-    /// How much of each window is used, or left when counting down.
-    private static func used(_ windows: [PoolWindow], _ ask: Ask, help: (PoolWindow) -> String) -> [Reading] {
-        windows.map { window in
-            let tone: Reading.Tone = window.usedPercent >= 100 ? .out : window.usedPercent >= 80 ? .tight : .plain
-            let percent = ask.down ? 100 - window.usedPercent : window.usedPercent
-            let word = ask.down ? "left" : "used"
-            let tag = ask.window == .short || ask.window == .tightest ? "\(window.length.shortLabel) " : ""
-            let passed = window.progress(at: ask.content.now).map { ask.down ? 1 - $0 : $0 }
-            return Reading(
-                title: tag.isEmpty ? word.capitalized : tag + word, value: percent.percent, unit: word,
-                caption: window.resetsAt.map { "resets \(ask.content.moment($0))" }, tone: tone, help: help(window),
-                row: "\(tag)\(percent.percent) \(word)", window: window.length,
-                graph: .share(percent / 100, color: tone.fill) + .shareOfTime(percent / 100, passed: passed, color: tone.fill)
-            )
+    /// How many saved resets there are to spend, and when the first is lost. Says nothing when
+    /// there are none, or when the provider does not say.
+    private static func savedResets<Entity: BlockEntity>(_: Entity.Type, accounts: @escaping (Entity) -> [AccountID]) -> MetricInfo {
+        MetricInfo(.savedResets, "Saved resets", "Resets saved up that can still be spent, and when the first expires.", symbol: "arrow.counterclockwise.circle", place: .badge) { (entity: Entity, ask) in
+            guard let saved = SavedResets.adding(accounts(entity).compactMap { ask.content.savedResets[$0] }) else { return [] }
+            let expiry = saved.soonestExpiry.map { ask.content.date($0) }
+            return [Reading(
+                title: "Saved resets", value: "\(saved.count)", unit: "saved", barUnit: saved.count == 1 ? " reset" : " resets",
+                caption: expiry.map { saved.count == 1 ? "expires \($0)" : "first expires \($0)" },
+                help: "\(entity.name) can clear its limits early this many times. Spend them where the provider offers it; hubbar only shows them.\(expiry == nil ? " When they expire is not known." : "")"
+            )]
         }
     }
 
-    private static func outlookGraph(_ pool: Pool, _ content: MenuContent) -> Graph {
+    /// Whether a reading says which limit it is about: always, but for the weekly one where a
+    /// single number is read.
+    private static func isNamed(_ window: QuotaWindow, _ ask: Ask) -> Bool {
+        window.kind != LimitKind(.weekly) || ![.weekly, .primary, .automatic].contains(ask.window)
+    }
+
+    /// What a block set to the 5-hour limit says about one that has other limits but not that one.
+    private static func noneReported(_ entity: any BlockEntity, _ ask: Ask, word: String) -> [Reading] {
+        let known = (entity as? Pool)?.accounts ?? (entity as? Account).map { [$0.id] } ?? []
+        guard ask.window == .short, known.contains(where: { ask.content.quotas[$0]?.isEmpty == false }) else { return [] }
+        return [Reading(
+            title: "5-hour \(word)", value: "none", caption: "no such limit", tone: .quiet,
+            help: "\(entity.name) reports no 5-hour limit.", row: "no 5h limit", window: LimitKind(.fiveHours), named: true
+        )]
+    }
+
+    /// How much of each limit is used, or left when counting down.
+    private static func used(_ windows: [QuotaWindow], of entity: any BlockEntity, _ ask: Ask, help: (QuotaWindow) -> String) -> [Reading] {
+        let word = ask.down ? "left" : "used"
+        if windows.isEmpty { return noneReported(entity, ask, word: word) }
+        return windows.map { window in
+            let tone: Reading.Tone = window.isFull ? .out : window.usedPercent >= LimitHold.nearlyFull ? .tight : .plain
+            let percent = ask.down ? 100 - window.usedPercent : window.usedPercent
+            let named = isNamed(window, ask)
+            let passed = window.progress(at: ask.content.now).map { ask.down ? 1 - $0 : $0 }
+            var reading = Reading(
+                title: named ? "\(window.kind.label) \(word)" : word.capitalized, value: percent.percent, unit: word,
+                caption: window.resetsAt.map { "resets \(ask.content.moment($0))" }, tone: tone, help: help(window),
+                row: "\(named ? "\(window.kind.shortLabel) " : "")\(percent.percent) \(word)", window: window.kind, named: named,
+                graph: .share(percent / 100, color: tone.fill) + .shareOfTime(percent / 100, passed: passed, color: tone.fill)
+            )
+            // One number has to say the rest itself: that nothing is left, and until when.
+            if ask.window == .automatic, tone != .plain {
+                let words = ask.content.words(window)
+                if window.isFull { reading.value = words.amount }
+                reading.unit = nil
+                reading.barUnit = words.back.map { ", \($0)" }
+                reading.caption = words.back
+            }
+            return reading
+        }
+    }
+
+    /// The outlook while a short limit holds the budget back: that limit first, since the room of
+    /// the week is no use until it is back.
+    private static func held(_ pool: Pool, _ hold: QuotaWindow, _ content: MenuContent) -> Reading {
+        let words = content.words(hold)
+        let tone: Reading.Tone = hold.isFull ? .out : .tight
+        let name = "\(hold.length.label) limit"
+        let later = content.outlooks[pool.id].map { outlook in
+            outlook.runsOutAt.map { "runs out \(content.moment($0))" } ?? "\(outlook.spare.percent) to spare"
+        }
+        return Reading(
+            title: pool.name, value: "\(hold.length.shortLabel) \(words.amount)", barUnit: words.back.map { ", \($0)" }, caption: words.back, tone: tone,
+            help: "The \(name) is \(hold.isFull ? "used up" : "nearly used up"), whatever room the longer limit still has.",
+            row: content.answer(pool),
+            headline: .init(value: "\(name) \(words.amount)", caption: [words.back, later].compactMap(\.self).joined(separator: ", then ")),
+            graph: outlookGraph(pool, content, tone: tone)
+        )
+    }
+
+    private static func outlookGraph(_ pool: Pool, _ content: MenuContent, tone: Reading.Tone) -> Graph {
         let outlook = content.outlooks[pool.id]
-        let tone = content.tone(pool)
         let used = content.used(pool) ?? 0
         let headed = outlook.map { $0.runsOutAt != nil ? 100 : 100 - $0.spare } ?? used
         let symbol = switch tone {
@@ -233,8 +300,20 @@ extension MenuContent {
         return outlook.runOutChance >= 0.2 ? .tight : .plain
     }
 
-    /// A budget's outlook along all its steps, in a few words: "38% spare", "$12 left", "Runs out Tue".
+    /// A limit that needs attention: how full it is, and when it comes back.
+    func words(_ window: QuotaWindow) -> (amount: String, back: String?) {
+        window.isFull
+            ? ("full", window.resetsAt.map { "back \(moment($0))" })
+            : ("\(window.usedPercent.percent) used", window.resetsAt.map { "resets \(moment($0))" })
+    }
+
+    /// A budget's outlook along all its steps, in a few words: "38% spare", "$12 left", "Runs out
+    /// Tue"; or the short limit that holds it back now: "5h full, back 10:01".
     func answer(_ pool: Pool) -> String {
+        if let hold = holdOnBudget(pool), hold.isFull || outlooks[pool.id]?.runsOutAt == nil {
+            let words = words(hold)
+            return ["\(hold.length.shortLabel) \(words.amount)", words.back].compactMap(\.self).joined(separator: ", ")
+        }
         let balances = Dictionary(credits.compactMap { credit in credit.remainingDollars.map { (credit.sourceID, $0) } }) { first, _ in first }
         return switch BudgetStanding.of(pool, pools: pools, outlooks: outlooks, credits: balances) {
         case .learning: "learning"

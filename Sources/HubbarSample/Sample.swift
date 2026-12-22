@@ -141,6 +141,19 @@ public enum Sample {
         ),
     ]
     public static let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, sources: sources, sourceHealth: sourceHealth, machines: machines, credits: credits, locale: locale, timeZone: utc)
+    /// The account in use has used up its 5-hour limit while its week looks healthy, has a limit on
+    /// one model as well, and a Codex account has resets saved up.
+    public static let fiveHoursFull: MenuContent = {
+        var content = live
+        content.quotas[AccountID(rawValue: "b")] = [
+            QuotaWindow(length: .fiveHours, usedPercent: 100, resetsAt: now.addingTimeInterval(5_400)),
+            QuotaWindow(length: .weekly, usedPercent: 41, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660)),
+            QuotaWindow(length: .weekly, scope: .only("Opus"), usedPercent: 63, resetsAt: now.addingTimeInterval(6 * 86_400 - 12_660)),
+        ]
+        content.quotas[AccountID(rawValue: "c")] = [QuotaWindow(length: .weekly, usedPercent: 22, resetsAt: now.addingTimeInterval(3 * 86_400))]
+        content.savedResets = [AccountID(rawValue: "c"): SavedResets(count: 2, soonestExpiry: now.addingTimeInterval(11 * 86_400))]
+        return content
+    }()
     public static let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
     /// The sample's boxes at fixed spots on the studio canvas, all but the hover panel in view.

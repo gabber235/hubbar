@@ -37,6 +37,8 @@ public struct MenuContent: Sendable {
     public var credits: [CreditSnapshot]
     /// When each source last answered, so data from a source that stopped answering says its age.
     public var lastSeen: [String: Date] = [:]
+    /// Accounts whose provider says how many resets they saved.
+    public var savedResets: [AccountID: SavedResets] = [:]
     /// How times and days read: the person's own locale and time zone in the app, fixed ones in
     /// stills.
     public var locale: Locale
@@ -110,36 +112,47 @@ public struct MenuContent: Sendable {
         return content
     }
 
-    /// Every distinct quota window length reported across `pool`'s accounts, shortest first.
-    public func windows(for pool: Pool) -> [PoolWindow] {
-        var byLength: [WindowLength: [QuotaWindow]] = [:]
-        for accountID in pool.accounts {
-            for window in quotas[accountID] ?? [] {
-                byLength[window.length, default: []].append(window)
-            }
-        }
-        return byLength.keys
-            .sorted { $0.seconds < $1.seconds }
-            .compactMap { length in
-                guard let group = byLength[length], !group.isEmpty else { return nil }
-                let avgUsed = group.reduce(0.0) { $0 + $1.usedPercent } / Double(group.count)
-                let earliestReset = group.compactMap(\.resetsAt).min()
-                return PoolWindow(length: length, usedPercent: avgUsed, resetsAt: earliestReset)
-            }
+    /// Every limit `pool`'s accounts have, shortest first, each averaged over the accounts that have
+    /// that kind.
+    public func windows(for pool: Pool) -> [QuotaWindow] {
+        let groups = Dictionary(grouping: pool.accounts.flatMap { quotas[$0] ?? [] }, by: \.kind)
+        return WindowSelection.all.resolve(from: groups.map { kind, group in
+            QuotaWindow(
+                length: kind.length, scope: kind.scope,
+                usedPercent: group.reduce(0) { $0 + $1.usedPercent } / Double(group.count),
+                resetsAt: group.compactMap(\.resetsAt).min()
+            )
+        })
     }
 
-    /// The pool's windows filtered by `selection` (weekly, 5-hour, tightest, or all).
-    public func windows(for pool: Pool, selection: WindowSelection) -> [PoolWindow] {
-        selection.resolve(from: windows(for: pool))
+    public func windows(for pool: Pool, selection: WindowSelection) -> [QuotaWindow] {
+        if selection == .automatic, let hold = hold(pool.accounts) { return [hold] }
+        return selection.resolve(from: windows(for: pool))
     }
 
-    /// The single primary window for `pool` matching `selection`.
-    public func window(for pool: Pool, selection: WindowSelection = .primary) -> PoolWindow? {
+    public func windows(for account: Account, selection: WindowSelection) -> [QuotaWindow] {
+        if selection == .automatic, let hold = hold([account.id]) { return [hold] }
+        return selection.resolve(from: quotas[account.id] ?? [])
+    }
+
+    /// The short limit that holds all of these accounts back now, if one does. A disabled account
+    /// serves nothing, so its room does not count.
+    func hold(_ ids: [AccountID]) -> QuotaWindow? {
+        let disabled = Set(accounts.filter { $0.status == .disabled }.map(\.id))
+        return LimitHold.holding(ids.filter { !disabled.contains($0) }.map { quotas[$0] ?? [] }, at: now)
+    }
+
+    /// The short limit that holds back the whole budget `pool` leads: none while a later step
+    /// still has room, or credits.
+    func holdOnBudget(_ pool: Pool) -> QuotaWindow? {
+        let steps = Pool.chain(from: pool, in: pools).filter { $0.budget == pool.budget || $0.id == pool.id }
+        return steps.contains { $0.credits != nil } ? nil : hold(steps.flatMap(\.accounts))
+    }
+
+    /// The single window for `pool` matching `selection`; the main one when it matches several.
+    public func window(for pool: Pool, selection: WindowSelection = .primary) -> QuotaWindow? {
         let resolved = windows(for: pool, selection: selection)
-        if selection == .all {
-            return WindowSelection.primary.resolve(from: resolved).first ?? resolved.last
-        }
-        return resolved.first
+        return selection == .all ? mainWindow(resolved) : resolved.first
     }
 
     /// How much of the pool's selected window is used now: the members' average, over those with a

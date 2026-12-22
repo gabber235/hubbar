@@ -94,7 +94,7 @@ public struct MenuBarStrip: View {
                 block.uses(on: .menuBar).flatMap { $0.readings(of: entity, content) }
             }
         }
-        .map { "\($0.title) \($0.value)\($0.unit.map { " \($0)" } ?? "")" }
+        .map { "\($0.title) \($0.value)\($0.unit.map { " \($0)" } ?? $0.barUnit ?? "")" }
         .joined(separator: ", ")
     }
 }
@@ -117,7 +117,7 @@ struct MenuBarItem: View {
                     ForEach(uses) { use in
                         let readings = use.readings(of: entity, content)
                         ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
-                            piece(use, reading, tagged: readings.count > 1)
+                            piece(use, reading, tagged: readings.count > 1 || reading.named)
                         }
                     }
                 }

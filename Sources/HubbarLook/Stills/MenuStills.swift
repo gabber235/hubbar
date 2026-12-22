@@ -179,6 +179,33 @@ let hoverStills: [Still] = [
     },
 ]
 
+// MARK: Limits
+
+/// A full 5-hour limit under a healthy week: in the bar, the menu and the panels, and what blocks
+/// set to one limit say.
+let limitStills: [Still] = [
+    Still("limits-full-bar") { label(Sample.fiveHoursFull) },
+    Still("limits-full-menu") { MenuView(content: Sample.fiveHoursFull) },
+    Still("limits-full-hover-claude") { HoverView(content: Sample.fiveHoursFull, subject: .pool("claude")) },
+    Still("limits-full-hover-c") { HoverView(content: Sample.fiveHoursFull, subject: .pool("c")) },
+    Still("limits-single-bar") { label(singleLimits) },
+    Still("limits-single-menu") { MenuView(content: singleLimits) },
+]
+
+private let singleLimits: MenuContent = {
+    var content = Sample.fiveHoursFull
+    content.layout.menuBar = [
+        Block(id: "used", .used), Block(id: "reset", .reset),
+        Block(id: "none", .used, about: .pool("c"), options: ["window": "short"]), Block(id: "saved", .savedResets, about: .pool("c")),
+    ]
+    content.layout.menu = [
+        Block(id: "auto", .used, options: ["window": "automatic"]), Block(id: "outlook", .outlook),
+        Block(id: "no-short", .used, about: .pool("c"), options: ["window": "short"]), Block(id: "saved", .savedResets, about: .pool("c")),
+        Block(id: "resets", .reset), Block(id: "compact", .used, width: .compact),
+    ]
+    return content
+}()
+
 // MARK: The connection sheet
 
 /// The history sync section after it worked a few minutes ago, while it runs, and after two

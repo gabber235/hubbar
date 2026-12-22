@@ -81,7 +81,8 @@ struct ListRow: View {
             let readings = use.readings(of: entity, content)
             return Item(id: use.id, use: use, readings: readings, figures: readings.compactMap(use.figure))
         }.filter { !$0.readings.isEmpty }
-        let ends = items.filter { $0.use.info?.place == .end }
+        let limits = items.filter(\.use.listsLimits)
+        let ends = items.filter { $0.use.info?.place == .end && !$0.use.listsLimits }
         let drawn = ends.filter { !$0.figures.isEmpty }
         let texts = ends.filter { $0.use.isOn(.number) }
         VStack(alignment: .leading, spacing: 4) {
@@ -133,6 +134,7 @@ struct ListRow: View {
             if drawn.count > 1 {
                 HStack(spacing: 8) { ForEach(drawn) { figures($0, .line) } }
             }
+            ForEach(limits) { LimitLines(use: $0.use, readings: $0.readings) }
         }
         .font(.callout)
         .modifier(HoverHighlight())
@@ -155,7 +157,7 @@ struct ListRow: View {
         entity is Pool && item.figures.count > 1 && [.bar, .cells].contains(item.use.look)
     }
 
-    /// "38% spare", "CPU 12%", "5h 55% · 7d 88%".
+    /// "38% spare", "CPU 12%"; several limits share a line only where their row has one: "5h 55% · 7d 88%".
     static func text(_ readings: [Reading], _ title: String?) -> String {
         let values = readings.count > 1
             ? readings.map { "\($0.window?.shortLabel ?? "") \($0.value)" }.joined(separator: " · ")
@@ -179,6 +181,36 @@ struct ListRow: View {
     private var hovered: Block.Subject? {
         guard let account = entity as? Account else { return entity.subject }
         return content.pools.first { $0.accounts.contains(account.id) }?.subject
+    }
+}
+
+/// The limits of one row of a list, a line each: which it is, how much of it is used, and when it
+/// resets.
+private struct LimitLines: View {
+    let use: MetricUse
+    let readings: [Reading]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
+            ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
+                GridRow {
+                    Text(verbatim: reading.window?.label ?? reading.title).foregroundStyle(.secondary).truncationMode(.middle)
+                    if let figure = use.figure(reading) { FigureView(figure: figure, size: .line) }
+                    Text(verbatim: reading.value)
+                        .foregroundStyle(reading.tone.weight > 0 ? reading.tone.text : .primary)
+                        .contentTransition(.numericText())
+                        .fixedSize()
+                        .gridColumnAlignment(.trailing)
+                    Text(verbatim: reading.caption ?? "").foregroundStyle(.secondary).fixedSize().gridColumnAlignment(.trailing)
+                }
+                .help(reading.help)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .lineLimit(1)
+        .padding(.leading, 14)
     }
 }
 

@@ -34,7 +34,8 @@ struct MetricInfo {
     /// The words for counting up and down, and which one it starts with.
     let counts: (up: String, down: String)?
     let countsDown: Bool
-    /// The quota window it starts with, for a metric that is about one.
+    /// The limit it starts with in the menu bar, for a metric that is about limits. A menu has the
+    /// room, so there it starts with all of them.
     let window: WindowSelection?
     /// Whether it shows one week of days or two.
     let choosesDays: Bool
@@ -166,8 +167,8 @@ struct MetricUse: Identifiable {
             settings.append(BlockSetting(key: .count, title: "Counts", choices: [.init(value: "up", label: counts.up), .init(value: "down", label: counts.down)]) { _ in info.countsDown ? "down" : "up" })
         }
         if let window = info.window {
-            let choices = [WindowSelection.weekly, .short, .tightest, .all].map { BlockSetting.Choice(value: $0.rawValue, label: $0.label) }
-            settings.append(BlockSetting(key: .window, title: "Limit", choices: choices) { _ in window.rawValue })
+            let choices = [WindowSelection.all, .automatic, .weekly, .short, .tightest].map { BlockSetting.Choice(value: $0.rawValue, label: $0.label) }
+            settings.append(BlockSetting(key: .window, title: "Limit", choices: choices) { _ in (inBar ? window : .all).rawValue })
         }
         let looks = info.looks(on: surface)
         if looks.count > 1 {
@@ -200,6 +201,8 @@ struct MetricUse: Identifiable {
         let choice = choice(key)
         return choice == "on" || (key == .number && choice != nil && look == .none)
     }
+    /// Whether a list row gives each limit a line of its own, with its name, amount and reset.
+    var listsLimits: Bool { inRow && choice(.window) == WindowSelection.all.rawValue && isOn(.number) }
     var look: Look { choice(.look).flatMap(Look.init) ?? .none }
 
     func readings(of entity: any BlockEntity, _ content: MenuContent) -> [Reading] {

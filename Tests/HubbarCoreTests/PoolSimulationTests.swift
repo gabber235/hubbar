@@ -40,6 +40,16 @@ struct PoolSimulationTests {
         #expect(outlooks[1].spareAtReset[b] == 60)
     }
 
+    /// Its week has room, but nothing is served until the short limit is back.
+    @Test func aFullShortLimitSendsDemandToTheNextStep() {
+        var blocked = budget(a, used: 40, resetsIn: 100)
+        blocked.blockedUntil = start + 3 * 3600
+        let outlooks = PoolSimulation.run(chain: [("main", [blocked]), ("spare", [budget(b, used: 0, resetsIn: 100)])], demand: flat(5, hours: 10))
+        #expect(outlooks[0].spareAtReset[a] == 25)
+        #expect(outlooks[1].spareAtReset[b] == 85)
+        #expect(outlooks[0].runsOutAt == nil)
+    }
+
     @Test func theAccountThatResetsSoonestIsUsedFirst() {
         let pool = [budget(a, used: 0, resetsIn: 100), budget(b, used: 0, resetsIn: 5)]
         let outlook = PoolSimulation.run(chain: [("p", pool)], demand: flat(10, hours: 5))[0]
