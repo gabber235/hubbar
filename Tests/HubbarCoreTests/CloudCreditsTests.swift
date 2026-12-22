@@ -200,6 +200,18 @@ struct CloudCreditsTests {
         #expect(abs((snap.breakdown.first?.dollars ?? 0) - 7.264095) < 1e-4)
     }
 
+    @Test func aLineWithoutADescriptionCountsUnderWhatIsKnown() async throws {
+        let snap = try await fetch("anthropic", answers: ["cost_report": #"{"data":[{"starting_at":"2026-12-05T00:00:00Z","results":[{"amount":"300","model":"claude-opus-5-5"},{"amount":"200","workspace_id":"w1"},{"amount":"100"}]}]}"#])
+        #expect(snap.breakdown.map(\.label) == ["claude-opus-5-5", "w1", "API Usage"])
+    }
+
+    @Test func anAnswerThatIsNotCreditsIsRefused() async throws {
+        do {
+            _ = try await fetch("openai", answers: ["costs": "<html>"])
+            Issue.record("Read credits from a web page")
+        } catch HubError.malformed {}
+    }
+
     @Test func aRefusalUsesTheProvidersOwnWords() async throws {
         let problem = try #require(CreditClient.anthropicKeyProblem("sk-ant-api03-example"))
         #expect(problem.contains("sk-ant-admin"))

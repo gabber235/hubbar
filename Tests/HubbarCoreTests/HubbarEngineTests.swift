@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 @testable import HubbarCore
 import Testing
 
@@ -337,5 +338,46 @@ struct HubbarEngineTests {
         rig.engine.syncHistoryNow()
         try await rig.until("the problem is gone") { rig.engine.problem == nil && rig.engine.health.isLive }
         #expect(try rig.history.events(from: date("2026-11-28T00:00:00Z"), to: date("2026-11-29T00:00:00Z")).count == 2)
+    }
+
+    @Test func aHistoryThatStopsWorkingIsToldWhileNumbersGoOn() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "hubbar-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "history.sqlite")
+        let credits = SourceConfig(id: "oc", kind: .cloudCredits, options: ["provider": "opencode", "url": "http://credits.test"])
+        let rig = try EngineRig(Config(sources: [hub, .machine("build", host: "build.test"), credits]), secrets: ["source:hub:management-key": "key"], historyFile: file)
+        try await DatabaseQueue(path: file.path).write { db in
+            for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") {
+                try db.execute(sql: "DROP TABLE \"\(table)\"")
+            }
+        }
+        try answerAsHub(rig.web, "hub.test")
+        rig.web.answer("build.test", json: EngineRig.machineJSON("build"))
+        rig.web.answer("credits.test", json: #"{"remaining": 25}"#)
+        rig.engine.start()
+        try await rig.until("all sources answer") { rig.engine.readings.lastSeen.count == 3 }
+
+        #expect(rig.engine.readings.accounts.count == 3 && rig.engine.readings.credits.map(\.remainingDollars) == [25])
+        #expect(rig.engine.readings.machines.map(\.name) == ["build"])
+        #expect(rig.engine.problem?.hasPrefix("Could not update machine history") == true)
+        #expect(rig.engine.addCreditTopUp(sourceID: "oc", dollars: 5, note: nil)?.hasPrefix("Could not save credit top-up") == true)
+
+        // Each source tells its own, so one that goes takes its problem along.
+        #expect(rig.engine.deleteSource("build") == nil)
+        #expect(rig.engine.problem?.hasPrefix("Could not store a quota reading") == true)
+        #expect(rig.engine.deleteSource("hub") == nil)
+        #expect(rig.engine.problem?.contains("credit") == true)
+    }
+
+    @Test func anOrderThatCannotBeSavedIsToldAndNotShown() throws {
+        let rig = try rig(.machine("build", host: "build.test"))
+        rig.engine.start()
+        let folder = rig.file.deletingLastPathComponent().path
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
+        rig.engine.reorderPools(["b", "a"])
+        #expect(rig.engine.editProblem?.hasPrefix("Could not save budget order") == true)
+        #expect(rig.engine.config.poolOrder == nil)
     }
 }

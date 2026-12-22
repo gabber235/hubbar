@@ -139,11 +139,11 @@ final class EngineRig {
     var told: [String] = []
 
     init(
-        _ config: Config? = nil, file json: String? = nil, secrets: [String: String] = [:], historyOpens: Bool = true,
+        _ config: Config? = nil, file json: String? = nil, secrets: [String: String] = [:], historyOpens: Bool = true, historyFile: URL? = nil,
         runCommand: @escaping AntigravityCLI.CommandRunner = { _, _, _ in throw SourceError.cliNotFound("agy") }
     ) throws {
         self.secrets = MemorySecrets(secrets)
-        history = try HistoryStore(file: nil)
+        history = try HistoryStore(file: historyFile)
         if let config { try ConfigStore(file: file).save(config) }
         if let json {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
