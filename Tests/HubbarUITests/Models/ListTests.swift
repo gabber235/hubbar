@@ -68,6 +68,16 @@ struct ListTests {
         #expect(line.last?.total == 6)
     }
 
+    @Test func aFullShortLimitDoesNotColorHowTheWindowEnds() throws {
+        let content = Sample.fiveHoursFull
+        let use = Block(.outlook, width: .wide, options: ["look": "timeline"]).uses(on: .menu)[0]
+        let reading = try #require(use.readings(of: content.pools[0], content).first)
+        #expect(reading.tone == .out)
+        guard case let .timeline(_, out, color, today, labels) = reading.graph[.timeline] else { return #expect(Bool(false), "no timeline") }
+        #expect(out == nil && labels?.outcome == "38% spare")
+        #expect(color == Reading.Tone.plain.fill && today == Reading.Tone.out.fill)
+    }
+
     // MARK: Whom it is about
 
     @Test func rowsAboutOneMachineStandUnderItsNameOnce() {

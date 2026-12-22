@@ -188,6 +188,12 @@ let limitStills: [Still] = [
     Still("limits-full-menu") { MenuView(content: Sample.fiveHoursFull, refresh: {}) },
     Still("limits-full-hover-claude") { HoverView(content: Sample.fiveHoursFull, subject: .pool("claude")) },
     Still("limits-full-hover-c") { HoverView(content: Sample.fiveHoursFull, subject: .pool("c")) },
+    // Held back now, with room left at the reset: only now is red.
+    Still("limits-full-course") {
+        var content = Sample.fiveHoursFull
+        content.layout.menu = [looked("timeline", .outlook, ["look": "timeline"], width: .wide), looked("forecast", .outlook, ["look": "forecast"], width: .wide)]
+        return MenuView(content: content)
+    },
     Still("limits-single-bar") { label(singleLimits) },
     Still("limits-single-menu") { MenuView(content: singleLimits) },
 ]

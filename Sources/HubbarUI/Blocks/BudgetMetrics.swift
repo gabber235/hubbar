@@ -325,7 +325,8 @@ extension MetricInfo {
             out: outlook?.runsOutAt.map { "runs out \(content.moment($0))" }
         )
         let out = outlook?.runsOutAt.map { now + $0.timeIntervalSince(content.now) / length }
-        return graph + .course(now: now, used: used, headed: headed, out: out, labels: labels, color: tone.fill)
+        // A limit that is full now says nothing about how the window ends.
+        return graph + .course(now: now, used: used, headed: headed, out: out, labels: labels, color: content.tone(pool).fill, today: tone.fill)
     }
 
     /// "4d 3h", "3h 20m", "20m": the time left in its two largest units.

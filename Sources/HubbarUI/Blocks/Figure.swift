@@ -43,7 +43,7 @@ enum Figure: Equatable {
     case forecast(now: Double, used: Double, headed: Double, out: Double?, color: Color)
     /// The window as a line from its start to the reset: time passed solid, the rest dashed, and
     /// where it runs out marked; in the menu, labels say when now, the end, and running out are.
-    case timeline(now: Double, out: Double?, color: Color, labels: TimelineLabels? = nil)
+    case timeline(now: Double, out: Double?, color: Color, today: Color, labels: TimelineLabels? = nil)
     /// The room filling up: used so far, then each day ahead as its own piece with its day under
     /// it, against the full bar; past the end the pieces turn to the warning color.
     case filling(used: Double, days: [Piece], color: Color)
@@ -63,7 +63,7 @@ enum Figure: Equatable {
 
     /// The same figure without words, for a small preview where they would not fit.
     var withoutLabels: Figure {
-        if case let .timeline(now, out, color, _) = self { return .timeline(now: now, out: out, color: color) }
+        if case let .timeline(now, out, color, today, _) = self { return .timeline(now: now, out: out, color: color, today: today) }
         return self
     }
 
@@ -183,8 +183,8 @@ struct FigureView: View {
             DayCurve(today: today, usual: usual, now: now).frame(width: size.width(30), height: small ? 12 : nil)
         case let .forecast(now, used, headed, out, color):
             Forecast(now: now, used: used, headed: headed, out: out, color: color)
-        case let .timeline(now, out, color, labels):
-            Timeline(now: now, out: out, color: color, labels: small ? nil : labels).frame(width: barWidth)
+        case let .timeline(now, out, color, today, labels):
+            Timeline(now: now, out: out, color: color, today: today, labels: small ? nil : labels).frame(width: barWidth)
         case let .filling(used, days, color):
             Filling(used: used, days: days, color: color, labels: !small).frame(width: size.width(30))
         case let .dots(chance, color):
@@ -694,7 +694,10 @@ struct Piece: Equatable {
 struct Timeline: View {
     let now: Double
     let out: Double?
+    /// How the whole window goes.
     let color: Color
+    /// How it stands this moment: a short limit can hold back a budget that lasts.
+    let today: Color
     var labels: TimelineLabels?
 
     var body: some View {
@@ -729,7 +732,7 @@ struct Timeline: View {
                         Capsule().fill(Palette.out).frame(width: max(3, x(1) - x(out)), height: 3).offset(x: x(out), y: middle - 1.5)
                         Capsule().fill(Palette.out).frame(width: 2, height: geometry.size.height).offset(x: x(out) - 1)
                     }
-                    Circle().fill(color).frame(width: mark, height: mark).offset(x: x(now) - mark / 2, y: middle - mark / 2)
+                    Circle().fill(today).frame(width: mark, height: mark).offset(x: x(now) - mark / 2, y: middle - mark / 2)
                     // The reset: a filled end when the pool lasts, an empty one when it runs dry.
                     Circle().strokeBorder(out == nil ? color : Palette.out, lineWidth: 2)
                         .background(Circle().fill(out == nil ? color.opacity(0.35) : .clear))

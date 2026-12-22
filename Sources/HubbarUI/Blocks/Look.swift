@@ -165,10 +165,10 @@ struct Graph: Equatable {
         ]
     }
 
-    static func course(now: Double, used: Double, headed: Double, out: Double?, labels: TimelineLabels, color: Color) -> Graph {
+    static func course(now: Double, used: Double, headed: Double, out: Double?, labels: TimelineLabels, color: Color, today: Color) -> Graph {
         Graph(figures: [
             .forecast: .forecast(now: now, used: used, headed: headed, out: out, color: color),
-            .timeline: .timeline(now: now, out: out, color: color, labels: labels),
+            .timeline: .timeline(now: now, out: out, color: color, today: today, labels: labels),
         ])
     }
 
