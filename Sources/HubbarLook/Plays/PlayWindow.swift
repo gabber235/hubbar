@@ -57,7 +57,7 @@ enum PlayKeys {
             }
             guard let window, event.windowNumber == window.windowNumber else { return event }
             let pans = event.keyCode == Player.Key.space.code && !Shortcut.isTyping(in: window) && !KeyboardReach.holdsControl(in: window)
-            let studioTakesIt = pans || Shortcut.studio(event, in: window) != nil
+            let studioTakesIt = pans || Shortcut.pressed(event, in: window, at: .studio) != nil
             guard !studioTakesIt else { return event }
             window.sendEvent(event)
             return nil

@@ -48,7 +48,7 @@ extension InfiniteCanvasStudio {
         case .fullSize: camera.zoom(to: 1)
         case .zoomIn: camera.zoom(by: Self.zoomStep)
         case .zoomOut: camera.zoom(by: 1 / Self.zoomStep)
-        case .menuUp, .menuDown, .menuPageLeft, .menuPageRight, .menuOpen, .menuStudio, .menuRefresh, .menuQuit: break
+        case .menuUp, .menuDown, .menuPageLeft, .menuPageRight, .menuOpen, .menuClose, .menuStudio, .menuRefresh, .menuQuit: break
         }
     }
 
@@ -163,13 +163,13 @@ extension InfiniteCanvasStudio {
         case .area, .note: true
         default: renaming
         }
-        KeyboardReach.enter(textField: isText, in: window)
+        KeyboardReach.enter(isText ? .name : .firstControl, in: window)
     }
 
     /// Opens an area or a note just made, with the keyboard in its text.
     func write(in item: StudioSelection) {
         selection = item
-        KeyboardReach.enter(textField: true, in: window)
+        KeyboardReach.enter(.name, in: window)
     }
 
     /// Escape: one step back at a time. A drag in progress, then what lies over the canvas, then the

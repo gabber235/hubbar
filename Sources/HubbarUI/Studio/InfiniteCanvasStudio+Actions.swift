@@ -159,7 +159,8 @@ extension InfiniteCanvasStudio {
     /// Opens a source that fails, with the keyboard in the field that is most likely wrong.
     func fix(_ id: String) {
         selection = .source(id)
-        KeyboardReach.enter(textField: true, in: keeper.window)
+        let isKey = scene.content.troubles.first { $0.id == id }?.isAboutKey == true
+        KeyboardReach.enter(isKey ? .key : .firstSetting, in: keeper.window)
     }
 
     // MARK: Copying
@@ -232,6 +233,8 @@ extension InfiniteCanvasStudio {
         closeAddMenu()
         commandsOpen = false
         let spot = blockSpot
+        // An open editor would lie under the panel, with a field of its own.
+        if let opened = selection { pick = .one(opened) }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
             if let spot, !pick.isEmpty {
                 let frame = pick.lead.flatMap { if case let .block(id) = $0 { measures.blocks[id] } else { measures.targets[spot.target] } }
@@ -241,7 +244,7 @@ extension InfiniteCanvasStudio {
                 palettePlace = .toolbar
             }
         }
-        KeyboardReach.enter(textField: true, in: keeper.window)
+        KeyboardReach.enter(.name, in: keeper.window)
     }
 
     // MARK: Areas and links

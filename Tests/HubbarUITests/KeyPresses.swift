@@ -1,6 +1,11 @@
 import AppKit
 @testable import HubbarUI
 import HubbarStage
+import Testing
+
+/// Everything tested with keys, one at a time: only one window has the keyboard at once, and a line
+/// that shows for seconds would be gone if they all took turns.
+@Suite(.serialized) enum KeyTests {}
 
 extension KeyChord {
     /// The press of these keys on a US keyboard, sent to nobody yet.
@@ -36,6 +41,23 @@ extension KeyChord {
         "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "+": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
         "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, ",": 43, "/": 44, "?": 44, "n": 45, "m": 46, ".": 47, " ": 49,
     ]
+}
+
+extension Screen {
+    /// Sends one key to the studio or menu in the window: to its shortcuts first, as the app's event
+    /// monitor does, and to whatever has the keyboard when it is none.
+    func send(_ event: NSEvent) throws {
+        guard let view = window.contentView?.descendant(ShortcutKeysView.self) else { throw StageError("nothing here takes keys") }
+        if let left = view.handle(event) { window.sendEvent(left) }
+    }
+
+    func send(_ chord: KeyChord) throws { try send(chord.event(in: window)) }
+
+    /// Sends the keys of a shortcut and waits for what they change to be drawn.
+    func press(_ shortcut: Shortcut) async throws {
+        try send(shortcut.chords[0])
+        try await settle()
+    }
 }
 
 extension NSView {

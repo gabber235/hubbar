@@ -85,7 +85,7 @@ extension InfiniteCanvasStudio {
         case .block:
             closePalette()
             withAnimation(.snappy(duration: 0.2)) { palettePlace = .toolbar }
-            KeyboardReach.enter(textField: true, in: keeper.window)
+            KeyboardReach.enter(.name, in: keeper.window)
         case .area:
             var id = ""
             editCanvas { id = $0.addArea(centeredOn: spot) }

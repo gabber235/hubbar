@@ -9,14 +9,14 @@ import SwiftUI
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let model: AppModel
-    private let openStudioWindow: () -> Void
+    private let openStudioWindow: (StudioSelection?) -> Void
     private var entries: [String: ItemHost] = [:]
     private var observationTask: Task<Void, Never>?
     private var appearanceObservation: NSKeyValueObservation?
     /// Watches clicks in other apps while a popover is open; see `popoverWillShow`.
     private var outsideClickMonitor: Any?
 
-    init(model: AppModel, openStudioWindow: @escaping () -> Void) {
+    init(model: AppModel, openStudioWindow: @escaping (StudioSelection?) -> Void) {
         self.model = model
         self.openStudioWindow = openStudioWindow
         super.init()
@@ -124,7 +124,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let host = ItemHost(id: entryID, statusItem: statusItem, popover: popover)
         if let button = statusItem.button {
             button.target = self
-            button.action = #selector(togglePopover(_:))
+            button.action = #selector(clicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.identifier = NSUserInterfaceItemIdentifier(entryID)
         }
         return host
@@ -152,7 +153,34 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         }
     }
 
-    @objc private func togglePopover(_ sender: NSStatusBarButton) {
+    /// Opens or closes the first item's menu, for the shortcut that works in any app.
+    func toggleFirstMenu() {
+        guard let first = model.layout.items.first, let button = entries[first.id]?.statusItem.button else { return }
+        togglePopover(button)
+    }
+
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true { showActions(of: sender) } else { togglePopover(sender) }
+    }
+
+    /// The right click menu of an item: what its own menu's footer does, and editing the item.
+    private func showActions(of button: NSStatusBarButton) {
+        guard let id = button.identifier?.rawValue, let host = entries[id] else { return }
+        closeAllPopovers()
+        let menu = MenuBarItemMenu.make(
+            edit: { [weak self] in self?.openStudioWindow(.menuItem(id)) },
+            openStudio: { [weak self] in self?.openStudioWindow(nil) },
+            refresh: { [weak self] in self?.model.refresh() },
+            quit: { NSApp.terminate(nil) }
+        )
+        // Set for this one click only: an item that has a menu opens it on every click.
+        host.statusItem.menu = menu
+        button.performClick(nil)
+        host.statusItem.menu = nil
+    }
+
+    private func togglePopover(_ sender: NSStatusBarButton) {
         guard let id = sender.identifier?.rawValue,
               let host = entries[id],
               let entry = model.layout.items.first(where: { $0.id == id }) else { return }
@@ -172,6 +200,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         host.popover.contentViewController = controller
         host.popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         NSApp.activate()
+        // Opened by a shortcut from another app, the menu needs the keyboard as well.
+        controller.view.window?.makeKey()
     }
 
     private func maxPopoverHeight(for button: NSStatusBarButton?) -> CGFloat {
@@ -182,11 +212,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func makePopoverView(entry: MenuBarEntry, content: MenuContent, button: NSStatusBarButton?) -> AnyView {
         AnyView(
-            MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button), openConnection: { [weak self] in
+            MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button), openStudio: { [weak self] box in
                 guard let self else { return }
                 self.closeAllPopovers()
-                self.openStudioWindow()
-            }, refresh: { [weak self] in self?.model.refresh() })
+                self.openStudioWindow(box)
+            }, close: { [weak self] in self?.closeAllPopovers() }, refresh: { [weak self] in self?.model.refresh() })
         )
     }
 

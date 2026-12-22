@@ -177,7 +177,7 @@ struct ListRow: View {
         }
         .font(Scale.body)
         .modifier(HoverHighlight())
-        .hoverPopUp(for: hovered, content: content, panelID: block.hoverPanelID)
+        .menuListRow("\(block.id)/\(row.id)", about: hovered, content: content, panelID: block.hoverPanelID)
     }
 
     // MARK: Its name

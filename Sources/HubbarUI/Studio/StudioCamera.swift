@@ -33,7 +33,7 @@ final class StudioCamera {
     static let dockRoom: CGFloat = 64
 
     @ObservationIgnored private var motion = CanvasMotion()
-    @ObservationIgnored private var opened = false
+    @ObservationIgnored private(set) var opened = false
     @ObservationIgnored private var input = CanvasInput()
     @ObservationIgnored private weak var screen: (any CanvasScreen)?
     @ObservationIgnored private var restTask: Task<Void, Never>?

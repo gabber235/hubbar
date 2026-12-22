@@ -26,21 +26,34 @@ public final class KeyboardReach {
     /// What has just been opened with the keyboard and should have it.
     private struct Entry {
         weak var window: NSWindow?
-        let textField: Bool
+        let place: Place
+    }
+
+    /// Where the keyboard goes in what opens.
+    enum Place {
+        case firstControl
+        /// The first text field, which is the name in every editor.
+        case name
+        /// The first text field after the name: the address, or whatever else a source needs first.
+        case firstSetting
+        /// The first field that hides what is typed: a key, a token, a password.
+        case key
     }
 
     @ObservationIgnored private var entry: Entry?
+    /// Takes every key while the person picks keys for a shortcut.
+    @ObservationIgnored var recorder: ((NSEvent) -> Void)?
     /// The window the last key was pressed in.
     @ObservationIgnored private(set) weak var window: NSWindow?
 
-    /// Gives the keyboard to the first control of what is opening, or to its first text field with
-    /// all it says picked, ready to be typed over. It happens as soon as that is drawn, and before
+    /// Gives the keyboard to a part of what is opening; a text field with all it says picked, ready
+    /// to be typed over. It happens as soon as that is drawn, and before
     /// the next key in any case, so keys typed at once still land there.
-    static func enter(textField: Bool = false, in window: NSWindow?) {
+    static func enter(_ place: Place = .firstControl, in window: NSWindow?) {
         guard let window else { return }
         shared.visible = true
         leave(window)
-        shared.entry = Entry(window: window, textField: textField)
+        shared.entry = Entry(window: window, place: place)
         RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { shared.arrive() } }
     }
 
@@ -49,14 +62,27 @@ public final class KeyboardReach {
         self.entry = nil
         window.contentView?.layoutSubtreeIfNeeded()
         // A field that takes the keyboard by itself as it appears has it already.
-        if entry.textField, window.firstResponder is NSText { return }
+        if entry.place == .name, window.firstResponder is NSText { return }
         Self.leave(window)
-        Self.step(in: window)
-        guard entry.textField, let first = window.firstResponder, first !== window else { return }
-        while !(window.firstResponder is NSText) {
-            Self.step(in: window)
-            if window.firstResponder === first || window.firstResponder === window { return }
+        let fields = window.contentView.map(Self.fields) ?? []
+        let field = switch entry.place {
+        case .firstControl: nil as NSView?
+        case .name: fields.first
+        case .firstSetting: fields.dropFirst().first ?? fields.first
+        case .key: fields.first { $0 is NSSecureTextField } ?? fields.first
         }
+        if let field { window.makeFirstResponder(field) } else { Self.step(in: window) }
+    }
+
+    /// Every field and text that can be typed in, from the top down.
+    private static func fields(in view: NSView) -> [NSView] {
+        func all(_ view: NSView) -> [NSView] {
+            if view.isHidden { return [] }
+            let typed = (view as? NSTextField)?.isEditable == true || (view as? NSTextView)?.isEditable == true
+            return typed ? [view] : view.subviews.flatMap(all)
+        }
+        return all(view).map { ($0, $0.convert($0.bounds, to: nil)) }
+            .sorted { ($0.1.midY, $1.1.minX) > ($1.1.midY, $0.1.minX) }.map(\.0)
     }
 
     /// Takes the keyboard back to the window, which ends any typing.

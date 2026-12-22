@@ -6,11 +6,10 @@ import HubbarStage
 import SwiftUI
 import Testing
 
+extension KeyTests {
 /// The whole studio with nothing but keys, each sent to the studio's own window. Nothing here is
 /// ever on screen. What the app's event queue adds to this is played (Sources/HubbarLook/Plays).
-///
-/// One at a time: they share the main thread, and a line that shows for seconds would be gone.
-@MainActor @Suite(.serialized)
+@MainActor
 struct StudioKeyTests {
     @MainActor private final class Keys {
         let stage: StudioStage
@@ -33,9 +32,7 @@ struct StudioKeyTests {
         }
 
         func send(_ chord: KeyChord) throws {
-            let event = try chord.event(in: screen.window)
-            guard let view = screen.window.contentView?.descendant(StudioKeysView.self) else { throw StageError("no studio takes keys") }
-            if let left = view.handle(event) { screen.window.sendEvent(left) }
+            try screen.send(chord)
         }
 
         func type(_ text: String) async throws {
@@ -309,6 +306,20 @@ struct StudioKeyTests {
         #expect(keys.stage.layout.canvas.notes.map(\.text) == ["Plan"])
     }
 
+    /// "Fix it" on a failing source opens it with the keyboard where the mistake most likely is.
+    @Test(arguments: [("Can't find hub.test. Check the address.", false), ("The hub refused the management key. Paste it again in the editor.", true)])
+    func fixingASourceStartsAtWhatIsWrong(_ message: String, isKey: Bool) async throws {
+        let stage = StudioStage(sources: Sample.live.sources)
+        stage.health = ["hub": .failed(message)]
+        let keys = Keys(stage)
+        try await keys.screen.press(.words("Fix it"), inside: "source:hub")
+        let text = try #require(keys.screen.window.firstResponder as? NSTextView)
+        #expect((text.delegate is NSSecureTextField) == isKey)
+        #expect((text.delegate as? NSTextField)?.placeholderString == (isKey ? "Kept in the Keychain" : "https://hub.example.net"))
+        try await keys.screen.press(.words("Try again"), inside: "source:hub")
+        #expect(stage.refreshes == 1)
+    }
+
     // MARK: Looking
 
     @Test func findShortcutsAndRefreshOpenAndClose() async throws {
@@ -345,6 +356,7 @@ struct StudioKeyTests {
         #expect(width() > everything)
     }
 }
+}
 
 /// The table of shortcuts itself.
 @MainActor
@@ -352,8 +364,8 @@ struct ShortcutTableTests {
     /// Every key means one thing, and the press of it is read as that.
     @Test func everyKeyIsReadAsItsOwnShortcut() throws {
         let window = QuietWindow(content: NSView())
-        for shortcut in Shortcut.allCases where shortcut.place == .studio {
-            for chord in shortcut.chords { #expect(Shortcut.studio(try chord.event(in: window)) == shortcut, "\(chord.mark)") }
+        for shortcut in Shortcut.allCases {
+            for chord in shortcut.chords { #expect(Shortcut.pressed(try chord.event(in: window), at: shortcut.place) == shortcut, "\(chord.mark)") }
         }
     }
 
@@ -367,10 +379,10 @@ struct ShortcutTableTests {
     @Test func lettersWithoutCommandAreNoShortcut() throws {
         let window = QuietWindow(content: NSView())
         for letter in "abcdefghijklmnopqrstuvwxyz0123456789+-=" {
-            #expect(Shortcut.studio(try KeyChord(.character(letter), []).event(in: window)) == nil)
+            #expect(Shortcut.pressed(try KeyChord(.character(letter), []).event(in: window), at: .studio) == nil)
         }
         for (key, held) in [(KeyChord.Key.character("z"), KeyChord.Held([.command, .option])), (.escape, .command), (.delete, .command), (.character("n"), [.command, .shift])] {
-            #expect(Shortcut.studio(try KeyChord(key, held).event(in: window)) == nil)
+            #expect(Shortcut.pressed(try KeyChord(key, held).event(in: window), at: .studio) == nil)
         }
     }
 
@@ -380,21 +392,21 @@ struct ShortcutTableTests {
         let window = QuietWindow(content: text)
         window.makeFirstResponder(text)
         for shortcut in Shortcut.allCases where shortcut.place == .studio {
-            for chord in shortcut.chords { #expect(Shortcut.studio(try chord.event(in: window), in: window) == ([.find, .close].contains(shortcut) ? shortcut : nil)) }
+            for chord in shortcut.chords { #expect(Shortcut.pressed(try chord.event(in: window), in: window, at: .studio) == ([.find, .close].contains(shortcut) ? shortcut : nil)) }
         }
         // While a letter is being put together, as in Japanese, Escape is for that.
         text.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 0, length: 0))
-        #expect(Shortcut.studio(try Shortcut.close.chords[0].event(in: window), in: window) == nil)
+        #expect(Shortcut.pressed(try Shortcut.close.chords[0].event(in: window), in: window, at: .studio) == nil)
     }
 
     /// On a French keyboard the digits need Shift and the question mark too.
     @Test func otherKeyboardsReachTheSameShortcuts() throws {
         let window = QuietWindow(content: NSView())
         func press(_ typed: String, _ plain: String, _ code: UInt16, _ held: NSEvent.ModifierFlags) throws -> Shortcut? {
-            Shortcut.studio(try #require(NSEvent.keyEvent(
+            Shortcut.pressed(try #require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: held, timestamp: 0, windowNumber: window.windowNumber, context: nil,
                 characters: typed, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code
-            )))
+            )), at: .studio)
         }
         #expect(try press("&", "&", 18, .command) == .everything)
         #expect(try press("à", "à", 29, .command) == .fullSize)

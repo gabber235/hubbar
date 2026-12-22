@@ -61,6 +61,19 @@ public enum StudioMenu {
     }
 }
 
+/// The right click menu of an item in the real menu bar.
+@MainActor
+public enum MenuBarItemMenu {
+    public static func make(edit: @escaping () -> Void, openStudio: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void) -> NSMenu {
+        StudioMenu.make([
+            [StudioAction(title: "Edit this item", symbol: "slider.horizontal.3", run: edit),
+             StudioAction(title: "Open the studio", symbol: "macwindow", shortcut: .menuStudio, run: openStudio)],
+            [StudioAction(title: "Refresh", symbol: "arrow.clockwise", shortcut: .menuRefresh, run: refresh)],
+            [StudioAction(title: "Quit hubbar", symbol: "power", shortcut: .menuQuit, run: quit)],
+        ])
+    }
+}
+
 private extension KeyChord.Key {
     /// How AppKit writes the key beside a menu item.
     var menuCharacter: String {

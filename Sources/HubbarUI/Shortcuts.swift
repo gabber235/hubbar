@@ -120,14 +120,14 @@ public enum Shortcut: CaseIterable, Sendable {
     case add, addBlock, undo, redo, arrange
     case find, shortcuts, refresh
     case everything, selection, fullSize, zoomIn, zoomOut
-    case menuUp, menuDown, menuPageLeft, menuPageRight, menuOpen, menuStudio, menuRefresh, menuQuit
+    case menuUp, menuDown, menuPageLeft, menuPageRight, menuOpen, menuClose, menuStudio, menuRefresh, menuQuit
 
     /// Where it works.
     public enum Place: Sendable { case studio, menu }
 
     public var place: Place {
         switch self {
-        case .menuUp, .menuDown, .menuPageLeft, .menuPageRight, .menuOpen, .menuStudio, .menuRefresh, .menuQuit: .menu
+        case .menuUp, .menuDown, .menuPageLeft, .menuPageRight, .menuOpen, .menuClose, .menuStudio, .menuRefresh, .menuQuit: .menu
         default: .studio
         }
     }
@@ -147,7 +147,7 @@ public enum Shortcut: CaseIterable, Sendable {
         case .pickAll: [KeyChord("a")]
         case .open, .menuOpen: [KeyChord(.enter)]
         case .rename: [KeyChord(.enter, .shift)]
-        case .close: [KeyChord(.escape)]
+        case .close, .menuClose: [KeyChord(.escape)]
         case .moveUp: [KeyChord(.up, .option)]
         case .moveDown: [KeyChord(.down, .option)]
         case .moveLeft: [KeyChord(.left, .option)]
@@ -252,8 +252,9 @@ public enum Shortcut: CaseIterable, Sendable {
         ]),
         Group(title: "In a menu", lines: [
             Line("Next row", .menuUp, .menuDown),
-            Line("Next page", .menuPageLeft, .menuPageRight),
-            Line("Do what the row offers", .menuOpen),
+            Line("Next page or column", .menuPageLeft, .menuPageRight),
+            Line("Show the row in the studio", .menuOpen),
+            Line("Close", .menuClose),
             Line("Open the studio", .menuStudio),
             Line("Refresh now", .menuRefresh),
             Line("Quit hubbar", .menuQuit),
@@ -270,11 +271,11 @@ public enum Shortcut: CaseIterable, Sendable {
 
     // MARK: Reading keys
 
-    /// What a key press asks of the studio in `window`. A text field being edited keeps its keys,
+    /// What a key press asks of the studio or the menu in `window`. A text field being edited keeps its keys,
     /// for its own undo too, except the one for Find and the one that closes it. A control that has
     /// the keyboard keeps the keys that work it.
-    @MainActor public static func studio(_ event: NSEvent, in window: NSWindow) -> Shortcut? {
-        guard let shortcut = studio(event) else { return nil }
+    @MainActor public static func pressed(_ event: NSEvent, in window: NSWindow, at place: Place) -> Shortcut? {
+        guard let shortcut = pressed(event, at: place) else { return nil }
         if isTyping(in: window) {
             switch shortcut {
             case .find: return .find
@@ -286,8 +287,8 @@ public enum Shortcut: CaseIterable, Sendable {
         return shortcut
     }
 
-    public static func studio(_ event: NSEvent) -> Shortcut? {
-        allCases.first { $0.place == .studio && $0.chords.contains { $0.matches(event) } }
+    public static func pressed(_ event: NSEvent, at place: Place) -> Shortcut? {
+        allCases.first { $0.place == place && $0.chords.contains { $0.matches(event) } }
     }
 
     @MainActor public static func isTyping(in window: NSWindow) -> Bool {
@@ -305,7 +306,7 @@ public enum Shortcut: CaseIterable, Sendable {
     /// Keys a button, switch or slider with the keyboard needs for itself.
     private var worksControls: Bool {
         switch self {
-        case .goUp, .goDown, .goLeft, .goRight, .open: true
+        case .goUp, .goDown, .goLeft, .goRight, .open, .menuUp, .menuDown, .menuPageLeft, .menuPageRight, .menuOpen: true
         default: false
         }
     }
@@ -314,9 +315,6 @@ public enum Shortcut: CaseIterable, Sendable {
 extension View {
     /// A tooltip: what it does and its keys, the same way everywhere.
     func help(_ words: String, _ shortcut: Shortcut) -> some View { help("\(words)  \(shortcut.mark)") }
-
-    /// A shortcut of the menu, which AppKit runs while the menu is open.
-    func keyboardShortcut(_ shortcut: Shortcut) -> some View { keyboardShortcut(shortcut.chords[0].swiftUI) }
 }
 
 extension KeyChord {

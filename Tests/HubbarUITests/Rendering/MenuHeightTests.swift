@@ -66,7 +66,7 @@ struct MenuHeightTests {
             layout: Layout(menuBar: [], menu: [], hover: [])
         )
 
-        let menu = NSHostingController(rootView: MenuView(content: content, entry: entry, maxHeight: 1000) {})
+        let menu = NSHostingController(rootView: MenuView(content: content, entry: entry, maxHeight: 1000))
         let natural = menu.view.fittingSize
         let offered = menu.sizeThatFits(in: CGSize(width: natural.width, height: 2000))
         #expect(natural.height < 600)

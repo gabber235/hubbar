@@ -30,7 +30,7 @@ struct StudioShortcutsPanel: View {
                                     section("With the mouse") {
                                         ForEach(Shortcut.gestures, id: \.words) { gesture in row(gesture.words, [gesture.how]) }
                                     }
-                                    if let anywhere { section("From anywhere") { anywhere } }
+                                    if let anywhere { section("From anywhere") { AnywhereShortcutRows(shortcuts: anywhere) } }
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -93,9 +93,4 @@ struct KeyCap: View {
             .lineLimit(1)
             .fixedSize()
     }
-}
-
-extension EnvironmentValues {
-    /// The shortcuts that work in any app, which only the app itself can set up.
-    @Entry public var shortcutsFromAnywhere: AnyView?
 }

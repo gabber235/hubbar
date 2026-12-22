@@ -10,11 +10,14 @@ public struct MenuView: View {
     /// Optional height cap (used by live macOS menu bar popovers so tall menus scroll instead of
     /// clipping off-screen). Nil in offscreen stills so full content draws at its natural height.
     let maxHeight: CGFloat?
-    /// Opens the unified studio window (optionally focusing a source when a problem is clicked).
-    let openStudio: (() -> Void)?
+    /// Opens the studio window, at one box when a row or a problem is about it.
+    let openStudio: ((StudioSelection?) -> Void)?
+    /// Closes the menu, for Escape.
+    let close: (() -> Void)?
     /// Reads every source now. Without it the menu offers no Refresh.
     let refresh: (() -> Void)?
     @State private var activePage = 0
+    @State private var rows = MenuRows()
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,11 +25,12 @@ public struct MenuView: View {
     /// The id of the window that holds the unified studio canvas.
     public static let settingsWindow = "settings"
 
-    public init(content: MenuContent, entry: MenuBarEntry? = nil, maxHeight: CGFloat? = nil, openConnection: (() -> Void)? = nil, refresh: (() -> Void)? = nil) {
+    public init(content: MenuContent, entry: MenuBarEntry? = nil, maxHeight: CGFloat? = nil, openStudio: ((StudioSelection?) -> Void)? = nil, close: (() -> Void)? = nil, refresh: (() -> Void)? = nil) {
         self.content = content
         self.entry = entry ?? content.layout.items.first ?? MenuBarEntry(id: "main", name: "Main")
         self.maxHeight = maxHeight
-        self.openStudio = openConnection
+        self.openStudio = openStudio
+        self.close = close
         self.refresh = refresh
     }
 
@@ -58,13 +62,19 @@ public struct MenuView: View {
 
     public var body: some View {
         let cols = effectiveColumns
+        let _ = rows.openInStudio = openStudio
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if let maxHeight {
-                    ScrollView(.vertical) {
-                        scrollableBody(cols)
+                    ScrollViewReader { reader in
+                        ScrollView(.vertical) {
+                            scrollableBody(cols)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onChange(of: rows.picked) { _, picked in
+                            if let picked { reader.scrollTo(picked) }
+                        }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: max(160, maxHeight - Self.footerHeight))
                     .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -73,16 +83,17 @@ public struct MenuView: View {
             }
             .hoverPopUpHost(content: content, defaultPanelID: entry.defaultHoverID)
 
-            MenuFooter(content: content, openStudio: openSettings, refresh: refresh)
+            MenuFooter(content: content, openStudio: { openSettings() }, refresh: refresh)
                 .frame(height: Self.footerHeight)
         }
         .frame(width: paneWidth)
+        .environment(\.menuRows, rows)
+        .background { ShortcutKeys(place: .menu, press: press) }
     }
 
     private func scrollableBody(_ cols: [MenuColumn]) -> some View {
-        let open: (() -> Void)? = openStudio == nil ? nil : { openSettings() }
-        return VStack(alignment: .leading, spacing: 14) {
-            ForEach(notices(cols)) { NoticeRow(notice: $0, open: open) }
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(notices(cols)) { NoticeRow(notice: $0, open: opening($0)) }
             if hasNumbers, shows(cols.flatMap(\.blocks)) { blocks(cols) }
         }
         .padding(.horizontal, Self.edge)
@@ -90,6 +101,41 @@ public struct MenuView: View {
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// A problem opens the source that has it, anything else the studio as it is.
+    private func opening(_ notice: Notice) -> (() -> Void)? {
+        guard openStudio != nil else { return nil }
+        let trouble = notice.kind == .problem ? content.troubles.first : nil
+        return { openSettings(at: trouble.map { .source($0.id) }) }
+    }
+
+    // MARK: Keys
+
+    private func press(_ shortcut: Shortcut) {
+        switch shortcut {
+        case .menuUp: rows.go(.up)
+        case .menuDown: rows.go(.down)
+        case .menuPageLeft: goAside(.left, -1)
+        case .menuPageRight: goAside(.right, 1)
+        case .menuOpen: rows.openPicked()
+        case .menuClose: if !rows.letGo() { close?() }
+        case .menuStudio: openSettings()
+        case .menuRefresh: if !content.refreshing { refresh?() }
+        case .menuQuit: Self.quit()
+        default: break
+        }
+    }
+
+    /// To the next page, or in a menu of columns to the next column.
+    private func goAside(_ direction: StudioDirection, _ step: Int) {
+        guard entry.presentation == .pages else { return _ = rows.go(direction) }
+        let page = min(max(activePage + step, 0), effectiveColumns.count - 1)
+        guard page != activePage else { return }
+        rows.letGo()
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { activePage = page }
+    }
+
+    static func quit() { NSApplication.shared.terminate(nil) }
 
     @ViewBuilder
     private func blocks(_ cols: [MenuColumn]) -> some View {
@@ -154,6 +200,7 @@ public struct MenuView: View {
                     Image(systemName: "chevron.left").font(Scale.small.weight(.semibold)).accessibilityLabel("Previous page")
                 }
                 .buttonStyle(.bare)
+                .help("Previous page", .menuPageLeft)
                 .disabled(clamped == 0)
                 .foregroundStyle(clamped == 0 ? Palette.track : Palette.caption)
 
@@ -182,6 +229,7 @@ public struct MenuView: View {
                     Image(systemName: "chevron.right").font(Scale.small.weight(.semibold)).accessibilityLabel("Next page")
                 }
                 .buttonStyle(.bare)
+                .help("Next page", .menuPageRight)
                 .disabled(clamped == cols.count - 1)
                 .foregroundStyle(clamped == cols.count - 1 ? Palette.track : Palette.caption)
             }
@@ -201,9 +249,9 @@ public struct MenuView: View {
         )
     }
 
-    private func openSettings() {
+    private func openSettings(at box: StudioSelection? = nil) {
         if let openStudio {
-            openStudio()
+            openStudio(box)
             return
         }
         dismiss()
@@ -236,7 +284,8 @@ private struct NoticeRow: View {
 
     var body: some View {
         if let open, notice.kind != .waiting {
-            Button(action: open) { row(opens: true) }.buttonStyle(QuietButtonStyle()).padding(.horizontal, -8).help("Open Studio")
+            Button(action: open) { row(opens: true) }.buttonStyle(QuietButtonStyle()).padding(.horizontal, -8).help("Open the studio")
+                .menuRow("notice:\(notice.id)", open: open)
         } else {
             row(opens: false)
         }
@@ -285,18 +334,15 @@ private struct MenuFooter: View {
     private func buttons(hints: Bool) -> some View {
         HStack(spacing: 2) {
             Button(action: openStudio) { label("Studio", hints ? Shortcut.menuStudio.mark : nil) }
-                .keyboardShortcut(.menuStudio)
-                .help("Change what hubbar shows")
+                .help("Change what hubbar shows", .menuStudio)
             if let refresh {
                 Button(action: refresh) { label("Refresh", hints ? Shortcut.menuRefresh.mark : nil, busy: content.refreshing) }
-                    .keyboardShortcut(.menuRefresh)
                     .disabled(content.refreshing)
-                    .help("Read every source now. Last read \(content.clock(content.now)).")
+                    .help("Read every source now. Last read \(content.clock(content.now)).", .menuRefresh)
             }
             Spacer(minLength: Scale.gap)
-            Button { NSApplication.shared.terminate(nil) } label: { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
-                .keyboardShortcut(.menuQuit)
-                .help("Quit hubbar")
+            Button { MenuView.quit() } label: { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
+                .help("Quit hubbar", .menuQuit)
         }
     }
 

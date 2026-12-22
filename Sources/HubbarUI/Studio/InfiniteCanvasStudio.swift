@@ -11,6 +11,8 @@ public struct InfiniteCanvasStudio: View {
     /// The budgets as the config holds them; wires between sources and pools edit these.
     let configuredBudgets: [Config.Budget]
     let actions: StudioActions
+    /// A box to go to, from outside the studio. Cleared once it is in view.
+    @Binding var goingTo: StudioSelection?
     /// What is picked, and whether its editor is open.
     @State var pick = StudioPick.nothing
     /// What is being dragged, and the camera it follows.
@@ -48,6 +50,7 @@ public struct InfiniteCanvasStudio: View {
         content: MenuContent,
         configuredBudgets: [Config.Budget] = [],
         actions: StudioActions = .preview,
+        goingTo: Binding<StudioSelection?> = .constant(nil),
         selection: StudioSelection? = nil,
         activeTarget: SurfaceTarget? = nil,
         palettePlace: StudioBlockPalettePlace? = nil,
@@ -61,6 +64,7 @@ public struct InfiniteCanvasStudio: View {
         self.content = content
         self.configuredBudgets = configuredBudgets
         self.actions = actions
+        _goingTo = goingTo
         _pick = State(initialValue: selection.map(StudioPick.open) ?? .several(picked))
         _shortcutsOpen = State(initialValue: shortcutsOpen)
         _activeTarget = State(initialValue: activeTarget)
@@ -157,7 +161,7 @@ public struct InfiniteCanvasStudio: View {
                 if shortcutsOpen { StudioShortcutsPanel { shortcutsOpen = false }.transition(.opacity) }
             }
         }
-        .background { StudioKeys(keeper: keeper, press: press) }
+        .background { ShortcutKeys(place: .studio, keeper: keeper, press: press) }
         .coordinateSpace(name: StudioSpace.root)
         .foregroundStyle(.primary)
         .overlay(alignment: .topLeading) {
@@ -181,6 +185,7 @@ public struct InfiniteCanvasStudio: View {
         }
         .onDeleteCommand(perform: removePicked)
         .onExitCommand(perform: stepBack)
+        .onChange(of: goingTo) { goWhereAsked() }
         .onChange(of: commandsOpen) { _, isOpen in
             guard !isOpen else { return }
             keeper.letGo()
@@ -254,6 +259,14 @@ public struct InfiniteCanvasStudio: View {
         let scene = scene
         guard !showsStart, measured, scene.nodes.allSatisfy({ measures.sizes[$0] != nil }), camera.open(on: scene.bounds) else { return }
         revealEditor()
+        goWhereAsked()
+    }
+
+    /// Goes to the box another part of the app asked for, once the canvas has its size.
+    private func goWhereAsked() {
+        guard let target = goingTo, camera.opened else { return }
+        goingTo = nil
+        if scene.frame(of: target) != nil { goTo(target) }
     }
 
     /// The Add a block panel: for the spot a plus line chose, else for Block in the Add menu.

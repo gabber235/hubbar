@@ -13,6 +13,10 @@ final class AppModel {
     var layout = Layout.standard {
         didSet { saveLayoutIfChanged() }
     }
+    /// The shortcuts that work in any app; none in a `--look` launch.
+    var shortcutsFromAnywhere: AnywhereShortcuts?
+    /// A box the studio should go to, set by a menu row; the studio clears it once it is there.
+    var studioBox: StudioSelection?
     private(set) var layoutProblem: String?
     /// Why the layout could not be read when hubbar started; nothing runs then.
     private var startProblem: String?

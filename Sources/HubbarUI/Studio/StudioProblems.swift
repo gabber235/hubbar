@@ -6,6 +6,11 @@ struct SourceTrouble: Equatable, Identifiable {
     let id: String
     let name: String
     let message: String
+
+    /// Whether what is wrong is what it signs in with, rather than where it is.
+    var isAboutKey: Bool {
+        ["key", "token", "password"].contains { word in message.range(of: "\\b\(word)\\b", options: [.regularExpression, .caseInsensitive]) != nil }
+    }
 }
 
 extension MenuContent {
