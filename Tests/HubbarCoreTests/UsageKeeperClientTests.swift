@@ -14,7 +14,7 @@ final class FakeKeeper: Sendable {
         self.pages = pages
     }
 
-    var transport: UsageKeeperClient.Transport {
+    var transport: Transport {
         { request in try self.answer(request) }
     }
 

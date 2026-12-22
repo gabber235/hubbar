@@ -168,3 +168,20 @@ public enum AlertWatch {
         )
     }
 }
+
+/// Remembers which alerts are on across launches, so each is told once.
+public struct AlertMemory: Sendable {
+    public var load: @Sendable () -> Set<String>
+    public var save: @Sendable (Set<String>) -> Void
+
+    public init(load: @escaping @Sendable () -> Set<String>, save: @escaping @Sendable (Set<String>) -> Void) {
+        self.load = load
+        self.save = save
+    }
+
+    private static let key = "heldAlerts"
+    public static let userDefaults = AlertMemory(
+        load: { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) },
+        save: { UserDefaults.standard.set($0.sorted(), forKey: key) }
+    )
+}

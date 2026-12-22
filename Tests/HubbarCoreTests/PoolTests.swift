@@ -41,7 +41,7 @@ struct PoolTests {
     @Test func poolsAndAccountSettingsReadFromJSON() throws {
         let json = #"{"pools":[{"id":"main","name":"Main","accounts":["a"],"overflow":"spare","localLogs":true}],"accounts":{"b":{"usedOutsideHub":true}}}"#
         let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
-        #expect(config.pools == [Config.Pool(id: "main", name: "Main", accounts: ["a"], overflow: "spare", localLogs: true)])
+        #expect(config.budgets == [Config.Budget(id: "main", name: "Main", steps: [.accounts(["a"]), .budget("spare")], localLogs: true)])
         #expect(config.accounts?["b"]?.usedOutsideHub == true)
     }
 

@@ -66,33 +66,6 @@ extension Config {
             self.note = note
         }
 
-        /// The budgets that saved pools stand for: a pool's accounts are one step, and the pool it
-        /// overflowed into is the step after. Overflow into itself, or the overflow that closes a
-        /// circle, is dropped, as the old settings ignored it.
-        public static func migrate(_ pools: [Pool]) -> [Budget] {
-            var budgets: [Budget] = []
-            for pool in pools {
-                var steps: [Step] = [.accounts(pool.accounts)]
-                if let overflow = pool.overflow, overflow != pool.id { steps.append(.budget(overflow)) }
-                budgets.append(Budget(id: pool.id, name: pool.name, short: pool.short, steps: steps, localLogs: pool.localLogs))
-                if circle(from: pool.id, in: budgets) { budgets[budgets.count - 1].steps.removeLast() }
-            }
-            return budgets
-        }
-
-        /// Whether following the budgets that `id` hands over to comes back to `id`.
-        private static func circle(from id: String, in budgets: [Budget]) -> Bool {
-            let byID = Dictionary(budgets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            var seen: Set<String> = []
-            var current = id
-            while let budget = byID[current], case let .budget(next)? = budget.steps.last {
-                if next == id { return true }
-                guard seen.insert(next).inserted else { return false }
-                current = next
-            }
-            return false
-        }
-
         /// A budget of one step for a pool hubbar made for a lone account, so it can be named and
         /// edited like any other.
         public init(lone pool: HubbarCore.Pool) {
@@ -165,11 +138,5 @@ extension Config {
             }
             return nil
         }
-    }
-
-    /// The budgets in effect: the saved ones, or the saved pools as budgets in a file from before
-    /// budgets existed.
-    public var resolvedBudgets: [Budget] {
-        budgets ?? Budget.migrate(pools ?? [])
     }
 }

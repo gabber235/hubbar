@@ -10,48 +10,25 @@ public struct SourceCheck: Equatable, Sendable {
         self.words = words
     }
 
-    /// Tries `source` once, as it is set in the editor, with `secret` as its key or token.
-    /// Nothing is saved or kept.
-    public static func run(
-        _ source: SourceConfig,
-        secret: String?,
-        session: URLSession = .shared,
-        runCommand: @escaping AntigravityCLI.CommandRunner = AntigravityCLI.runProcess
-    ) async -> SourceCheck {
+    /// Reads `source` once, just as polling does, with the settings and secrets given. Nothing is
+    /// saved or kept.
+    public static func run(_ source: SourceConfig, secrets: [String: String], access: SourceAccess = SourceAccess(), now: Date = Date()) async -> SourceCheck {
+        guard let kind = SourceKinds.adapter(for: source.kind) else {
+            return SourceCheck(ok: false, words: "hubbar can't test this kind of source.")
+        }
         do {
-            switch source.kind {
-            case .cliProxy:
-                guard let url = source.url else { return missingAddress(source) }
-                guard let secret, !secret.isEmpty else {
-                    return SourceCheck(ok: false, words: "No management key yet. Paste it in the editor.")
-                }
-                let snapshot = try await HubClient(api: HubAPI(baseURL: url, managementKey: secret), session: session).snapshot()
-                return SourceCheck(ok: true, words: "Connected. \(count(snapshot.accounts.count, "account")).")
-            case .machine:
-                guard let url = source.url else { return missingAddress(source) }
-                let snapshot = try await MachineClient(baseURL: url, token: secret, session: session).snapshot()
-                return SourceCheck(ok: true, words: "Connected to \(snapshot.hostname): \(count(snapshot.cpuCores, "core")), \(count(snapshot.disks.count, "disk")).")
-            case .cloudCredits:
-                let snapshot = try await CreditClient(source: source, apiKey: secret, session: session).fetch()
-                let left = snapshot.remainingDollars.map { String(format: " $%.2f left.", $0) } ?? ""
-                return SourceCheck(ok: true, words: "Connected.\(left)")
-            case .antigravity:
-                let snapshot = try await AntigravityCLI(sourceID: source.id, executablePath: source.cliPath, run: runCommand).poll()
-                return SourceCheck(ok: true, words: "Found the CLI. \(count(snapshot.accounts.count, "account")).")
-            default:
-                return SourceCheck(ok: false, words: "hubbar can't test this kind of source.")
-            }
+            let snapshot = try await kind.init(source: source, secrets: secrets, access: access).read(now: now)
+            return SourceCheck(ok: true, words: kind.connectedWords(snapshot))
         } catch {
             return SourceCheck(ok: false, words: SourceProblem.describe(error, source: source))
         }
     }
+}
 
-    private static func missingAddress(_ source: SourceConfig) -> SourceCheck {
-        SourceCheck(ok: false, words: "The address is missing or not one hubbar can use. Check it in the editor.")
-    }
-
-    private static func count(_ number: Int, _ word: String) -> String {
-        "\(number) \(word)\(number == 1 ? "" : "s")"
+extension Int {
+    /// The number with its word: "1 account", "3 accounts".
+    func counted(_ word: String) -> String {
+        "\(self) \(word)\(self == 1 ? "" : "s")"
     }
 }
 
