@@ -24,6 +24,8 @@ public struct InfiniteCanvasStudio: View {
     /// Where the Add menu is open, if it is, and whether the Find or do anything palette is.
     @State var addMenuPlace: StudioAddMenuPlace?
     @State var commandsOpen = false
+    /// Keeps what is typed right after Command K for Find.
+    @State var keeper = KeyKeeper()
     /// Whether the person chose to start empty instead of from a starting point.
     @State var startDismissed = false
     /// This Mac's name, for the Machines starting point.
@@ -85,7 +87,7 @@ public struct InfiniteCanvasStudio: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
                 } else {
-                    CanvasSurface(camera: camera, press: press, smartZoom: smartZoom(at:), tap: clearSelection, openMenu: openAddMenu(at:), content: world(scene, wires: wires))
+                    CanvasSurface(camera: camera, keeper: keeper, press: press, smartZoom: smartZoom(at:), tap: clearSelection, openMenu: openAddMenu(at:), content: world(scene, wires: wires))
                     .background(Color(nsColor: .windowBackgroundColor))
                 }
                 panels(scene)
@@ -128,6 +130,9 @@ public struct InfiniteCanvasStudio: View {
         }
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand(perform: closeAll)
+        .onChange(of: commandsOpen) { _, isOpen in
+            if !isOpen { keeper.letGo() }
+        }
         .onChange(of: reduceMotion, initial: true) { camera.setCalm(reduceMotion) }
         .onChange(of: shownDocument) { old, new in
             drags.settled()

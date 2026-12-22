@@ -27,6 +27,14 @@ let find = Play(name: "find", stage: { StudioStage() }) { play in
         return abs(frame.midX - play.screen.size.width / 2) < 60 && abs(frame.midY - play.screen.size.height / 2) < 90
     }
 
+    let names = stage.budgets.map(\.name)
+    try await play.click("pool:claude")
+    try await play.click("budget-name", times: 2)
+    try await play.press(.letter("k"), .command, thenAtOnce: "add hover".map { .letter($0) } + [.enter])
+    try await play.check("typed at once after Command K, out of a name being edited, every key reaches Find") {
+        stage.layout.hoverPanels.count == 3 && stage.budgets.map(\.name) == names
+    }
+
     let before = stage.layout
     try await play.press(.letter("k"), .command)
     try await play.check("Command K opens Find or do anything") { play.screen.shows("find") }

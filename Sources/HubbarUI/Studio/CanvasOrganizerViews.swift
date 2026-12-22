@@ -52,7 +52,6 @@ struct CanvasAreaView: View {
     @State private var renaming = false
     /// The title being typed; the layout only hears of it when renaming ends.
     @State private var draft = ""
-    @FocusState private var titleFocused: Bool
 
     var body: some View {
         let tint = Palette.tint(area.tint)
@@ -92,16 +91,9 @@ struct CanvasAreaView: View {
         HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 7, height: 7)
             if renaming {
-                TextField("Area name", text: $draft)
-                    .textFieldStyle(.plain)
-                    .focused($titleFocused)
+                KeyboardField(prompt: "Area name", text: $draft, font: .preferredFont(.callout, weight: .semibold)) { _ in finishRename() }
                     .frame(minWidth: 90)
                     .fixedSize()
-                    .onSubmit(finishRename)
-                    .onAppear { titleFocused = true }
-                    .onChange(of: titleFocused) { _, focused in
-                        if !focused { finishRename() }
-                    }
             } else {
                 Text(area.title.isEmpty ? "Untitled area" : area.title)
                     .lineLimit(1)

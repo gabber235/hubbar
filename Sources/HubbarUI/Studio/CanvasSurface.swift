@@ -7,6 +7,7 @@ import SwiftUI
 /// built, laid out or drawn again.
 struct CanvasSurface<Content: View>: NSViewRepresentable {
     let camera: StudioCamera
+    let keeper: KeyKeeper
     /// What a studio key does.
     let press: (StudioUndoKey) -> Void
     /// A two finger double tap at a point of the canvas view.
@@ -44,6 +45,7 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         host.safeAreaRegions = []
         host.sizingOptions = []
         let view = CanvasSurfaceView(camera: camera, host: host)
+        view.addSubview(keeper)
         host.laidOut = { [weak view] in view?.sharpen() }
         feed.surface.update(view, in: context.environment)
         camera.attach(view)
@@ -283,9 +285,8 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     /// Hands an event to the camera first. Returns nil when the canvas took it.
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let window, event.window === window else { return event }
-        // A text field being edited keeps its keys, for its own undo and cancel too.
-        let typing = event.type == .keyDown && window.firstResponder is NSText
-        if let key = StudioUndoKey(event), !typing {
+        let typing = event.type == .keyDown && StudioUndoKey.isTyping(in: window)
+        if let key = StudioUndoKey(event, in: window) {
             press(key)
             return nil
         }

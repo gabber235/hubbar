@@ -36,7 +36,8 @@ enum PlayKeys {
                 return nil
             }
             guard let window, event.windowNumber == window.windowNumber else { return event }
-            let studioTakesIt = (StudioUndoKey(event) != nil || event.keyCode == Player.Key.space.code) && !(window.firstResponder is NSText)
+            let pans = event.keyCode == Player.Key.space.code && !StudioUndoKey.isTyping(in: window)
+            let studioTakesIt = pans || StudioUndoKey(event, in: window) != nil
             guard !studioTakesIt else { return event }
             window.sendEvent(event)
             return nil

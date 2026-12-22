@@ -192,6 +192,16 @@ final class Player {
         try await film?.beat()
     }
 
+    /// Presses a key and types without a pause in between: every key is waiting before the app takes
+    /// the first, as when a person is quicker than a busy Mac.
+    func press(_ key: Key, _ flags: NSEvent.ModifierFlags, thenAtOnce keys: [Key]) async throws {
+        send(key, flags)
+        for key in keys { send(key, []) }
+        try await delivered()
+        try await screen.settle()
+        try await film?.beat()
+    }
+
     /// Keeps the space bar down, with the pointer at `point`, while `body` plays.
     func holdingSpace(at point: CGPoint, _ body: () async throws -> Void) async throws {
         send(.space, [], at: point, [.keyDown])

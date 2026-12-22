@@ -16,25 +16,17 @@ struct CanvasViewsStrip: View {
 
     @State private var renaming: String?
     @State private var draft = ""
-    @FocusState private var draftFocused: Bool
 
     var body: some View {
         HStack(spacing: 2) {
             segment("Everything", spot: everything)
             ForEach(views) { view in
                 if renaming == view.id {
-                    TextField("View name", text: $draft)
-                        .textFieldStyle(.plain)
-                        .focused($draftFocused)
+                    KeyboardField(prompt: "View name", text: $draft, font: .preferredFont(.callout, weight: .medium)) { _ in finishRename(view.id) }
                         .frame(width: 96)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Color.primary.opacity(0.08), in: Capsule())
-                        .onSubmit { finishRename(view.id) }
-                        .onAppear { draftFocused = true }
-                        .onChange(of: draftFocused) { _, focused in
-                            if !focused { finishRename(view.id) }
-                        }
                 } else {
                     segment(view.name, spot: view.camera)
                         .contextMenu {

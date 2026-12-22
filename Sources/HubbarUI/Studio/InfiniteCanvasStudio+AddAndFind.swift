@@ -45,6 +45,7 @@ extension InfiniteCanvasStudio {
             closeAddMenu()
             commandsOpen.toggle()
         }
+        if commandsOpen { keeper.keep() }
     }
 
     /// Makes one thing of `kind` and selects it. A block opens the block library instead, since

@@ -123,6 +123,17 @@ public enum StudioUndoKey: Equatable, Sendable {
     case undo, redo, close, find, add, delete
     case zoomIn, zoomOut, fullSize, everything, selection
 
+    /// The key as the studio takes it in `window`. A text field being edited keeps its keys, for its
+    /// own undo and cancel too, except the one for Find.
+    @MainActor public init?(_ event: NSEvent, in window: NSWindow) {
+        self.init(event)
+        if self != .find, Self.isTyping(in: window) { return nil }
+    }
+
+    @MainActor public static func isTyping(in window: NSWindow) -> Bool {
+        window.firstResponder is NSText || window.firstResponder is KeyKeeper
+    }
+
     public init?(_ event: NSEvent) {
         guard event.type == .keyDown else { return nil }
         // The keypad and the arrow marks say how a key was made, not what was held with it.
