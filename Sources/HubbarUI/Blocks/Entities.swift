@@ -98,6 +98,24 @@ extension Account: BlockEntity {
     var name: String { shortName }
 }
 
+extension [any BlockEntity] {
+    /// A short name for each, by key, that tells them apart: the usual one, and where two would
+    /// read the same, more letters of the last word: "MSt" and "MSe".
+    var shortNames: [String: String] {
+        var names = Dictionary(map { ($0.key, $0.short) }) { first, _ in first }
+        for (short, same) in Dictionary(grouping: self, by: \.short) where same.count > 1 {
+            let longer = (2 ... 4).lazy.map { count in same.map { Self.short($0.name, last: count) } }.first { Set($0).count == same.count }
+            for (index, entity) in same.enumerated() { names[entity.key] = longer?[index] ?? "\(short)\(index + 1)" }
+        }
+        return names
+    }
+
+    private static func short(_ name: String, last count: Int) -> String {
+        let words = name.split { !$0.isLetter && !$0.isNumber }
+        return Pool.initials(words.dropLast().suffix(2).joined(separator: " ")) + String(words.last?.prefix(count) ?? "").capitalized
+    }
+}
+
 extension MenuContent {
     /// Every one a list about `topic` has a row for.
     func entities(_ topic: Block.Topic) -> [any BlockEntity] {

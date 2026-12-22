@@ -74,8 +74,12 @@ final class AppModel {
         )
         content.lastSeen = readings.lastSeen
         content.savedResets = readings.savedResets
+        content.refreshing = engine.refreshing
         return content
     }
+
+    /// Reads every source now. The sample has none to read.
+    func refresh() { engine?.refresh() }
 
     private var sampleContent: MenuContent {
         guard let sample else { preconditionFailure("A model has an engine or a sample.") }

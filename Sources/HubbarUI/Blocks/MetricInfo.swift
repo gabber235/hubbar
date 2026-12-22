@@ -43,6 +43,8 @@ struct MetricInfo {
     let showsNumber: Bool
     /// Switches of its own.
     let switches: [BlockSetting]
+    /// Switches it has only in a list row.
+    let rowSwitches: [BlockSetting]
     private let read: (any BlockEntity, Ask) -> [Reading]
 
     /// What a block asks a metric for, from its settings.
@@ -57,13 +59,17 @@ struct MetricInfo {
         var reset = false
         /// Whether it is one of several in a list row.
         var inRow = false
+        /// Whether that row gives each limit a line of its own, so the rest need not repeat them.
+        var besideLimits = false
+        /// Whether those lines go account by account.
+        var byAccount = false
     }
 
     init<Entity: BlockEntity>(
         _ metric: Metric, _ title: String, _ summary: String, symbol: String, shapes: [DataShape] = [],
         look: Look = .none, wide: Look? = nil, bar: Look? = nil, place: RowPlace = .end, rowTitle: String? = nil,
         counts: (up: String, down: String)? = nil, countsDown: Bool = false, window: WindowSelection? = nil,
-        choosesDays: Bool = false, showsNumber: Bool = true, switches: [BlockSetting] = [],
+        choosesDays: Bool = false, showsNumber: Bool = true, switches: [BlockSetting] = [], rowSwitches: [BlockSetting] = [],
         read: @escaping (Entity, Ask) -> [Reading]
     ) {
         self.metric = metric
@@ -83,6 +89,7 @@ struct MetricInfo {
         self.choosesDays = choosesDays
         self.showsNumber = showsNumber
         self.switches = switches
+        self.rowSwitches = rowSwitches
         self.read = { entity, ask in (entity as? Entity).map { read($0, ask) } ?? [] }
     }
 
@@ -119,7 +126,7 @@ struct MetricInfo {
 /// stored, or something this surface does not offer, it takes the fallback.
 struct BlockSetting: Identifiable {
     enum Key: String {
-        case look, count, number, word, name, days, legend, reset, window
+        case look, count, number, word, name, days, legend, reset, window, accounts
     }
 
     struct Choice: Hashable {
@@ -179,7 +186,7 @@ struct MetricUse: Identifiable {
         }
         settings.append(.toggle(.number, "Number") { _ in inBar || inRow || info.showsNumber })
         if inBar { settings.append(.toggle(.word, "Word") { $0.width == .wide && info.topic == .budget }) }
-        return settings + (inBar || inRow ? [] : info.switches)
+        return settings + (inBar ? [] : inRow ? info.rowSwitches : info.switches)
     }
 
     private func fallbackLook(_ info: MetricInfo, _ block: Block) -> Look {
@@ -206,14 +213,17 @@ struct MetricUse: Identifiable {
     var look: Look { choice(.look).flatMap(Look.init) ?? .none }
 
     func readings(of entity: any BlockEntity, _ content: MenuContent) -> [Reading] {
-        info?.readings(of: entity, MetricInfo.Ask(
+        let limits = inRow ? block.uses(on: surface).filter(\.listsLimits) : []
+        return info?.readings(of: entity, MetricInfo.Ask(
             content: content,
             down: choice(.count) == "down",
             window: choice(.window).flatMap(WindowSelection.init) ?? .primary,
             days: choice(.days).flatMap { Int($0) } ?? 7,
             short: inBar ? choice(.name) == "short" : block.width == .compact,
             reset: isOn(.reset),
-            inRow: inRow
+            inRow: inRow,
+            besideLimits: !limits.isEmpty,
+            byAccount: limits.contains { $0.isOn(.accounts) }
         )) ?? []
     }
 
@@ -237,7 +247,11 @@ struct MetricUse: Identifiable {
 extension Block {
     /// The block's metrics as `surface` shows them, without those this version does not know.
     func uses(on surface: Surface) -> [MetricUse] {
-        shows.indices.map { MetricUse(block: self, index: $0, surface: surface) }.filter { $0.info != nil }
+        shows.indices.map { MetricUse(block: self, index: $0, surface: surface) }.filter { use in
+            guard let info = use.info else { return false }
+            // The accounts behind every budget have room in a menu's list, not in the menu bar.
+            return !(surface == .menuBar && subject == .each(.budget) && [.provider, .plan].contains(info.metric))
+        }
     }
 
     /// Whether it always takes a menu row of its own.
@@ -261,14 +275,14 @@ extension Block.Topic {
         switch self {
         case .budget: "Budgets"
         case .machine: "Machines"
-        case .credit: "Cloud Credits"
+        case .credit: "Credits"
         case .account: "Accounts"
         }
     }
 
     var listSummary: String {
         switch self {
-        case .budget: "Every budget in a row: used now and where it is headed."
+        case .budget: "Every budget in a row, with its accounts and all their limits."
         case .machine: "Every machine in a row, with the numbers you pick."
         case .credit: "Every credit account in a row, with its balance and how long it lasts."
         case .account: "Every account in a row, with its quota windows."

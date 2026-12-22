@@ -39,6 +39,8 @@ public struct MenuContent: Sendable {
     public var lastSeen: [String: Date] = [:]
     /// Accounts whose provider says how many resets they saved.
     public var savedResets: [AccountID: SavedResets] = [:]
+    /// Whether a refresh the person asked for is still under way.
+    public var refreshing = false
     /// How times and days read: the person's own locale and time zone in the app, fixed ones in
     /// stills.
     public var locale: Locale
@@ -198,6 +200,11 @@ public struct MenuContent: Sendable {
         return date.timeIntervalSince(now) < 86_400
             ? date.formatted(style.hour().minute())
             : date.formatted(style.weekday(.abbreviated).hour().minute())
+    }
+
+    /// The time of day alone: "10:01".
+    func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
     }
 
     /// The day's name: "Tue", or "Tuesday" when wide.

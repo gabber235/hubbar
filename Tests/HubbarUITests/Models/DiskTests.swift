@@ -104,6 +104,6 @@ struct DiskTests {
             try await draw(BlockView(block: Block(.disk, about: .machine("build"), width: width), content: content), 360, 200, says: ["95%"])
         }
         try await draw(MenuBarItem(block: Block(.disk, about: .machine("build"), width: .compact), content: content), 120, 24, says: ["95%"])
-        try await draw(BlockView(block: Block(each: .machine), content: content), 360, 200, says: ["Disk 95%"])
+        try await draw(BlockView(block: Block(each: .machine), content: content), 360, 200, says: ["Disk, 95%"])
     }
 }

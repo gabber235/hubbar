@@ -40,6 +40,10 @@ struct Reading: Equatable {
     var window: LimitKind?
     /// Whether that limit has to be named, since it is not the weekly one people expect.
     var named = false
+    /// When that limit resets, where a column already says that it is a reset.
+    var resets: String?
+    /// Whose limit it is, where a budget's limits are told account by account.
+    var account: AccountID?
     var headline: Headline?
     var graph = Graph()
     /// The parts a legend names.
@@ -60,10 +64,12 @@ struct StatView: View {
     @State private var picked: Int?
     @Environment(\.blockTitleHidden) private var titleHidden
 
+    @Environment(\.captionsReserved) private var captionsReserved
+
     var body: some View {
         Group {
             if !number {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     if figure?.hasRows == true { ListTitle(text: reading.title) }
                     graphic(height: 28)
                 }
@@ -75,7 +81,6 @@ struct StatView: View {
                 }
             }
         }
-        .fontDesign(.rounded)
         .monospacedDigit()
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -98,50 +103,52 @@ struct StatView: View {
         if let figure {
             FigureView(figure: figure, size: .menu(height: height), picked: $picked)
         }
-        if legend, !reading.parts.isEmpty {
+        if legend, figure?.hasRows != true, !reading.parts.isEmpty {
             HStack(spacing: 12) {
                 ForEach(reading.parts) { part in
-                    HStack(spacing: 4) {
+                    HStack(spacing: Scale.line) {
                         Circle().fill(part.color).frame(width: 6, height: 6)
-                        Text(verbatim: part.id).foregroundStyle(.secondary)
+                        Text(verbatim: part.id).foregroundStyle(Palette.caption)
                         Text(verbatim: part.text)
                     }
                 }
             }
-            .font(.caption)
+            .font(Scale.small)
             .lineLimit(1)
         }
     }
 
     private var wide: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Scale.gap) {
             if let headline = reading.headline {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(reading.title).font(.callout).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reading.title).font(Scale.body.weight(.medium)).foregroundStyle(Palette.caption).lineLimit(1)
                     Text(verbatim: headline.value)
-                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .font(Scale.hero)
                         .foregroundStyle(reading.tone.text)
                         .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     // Always one caption line, so the menu below keeps its place when the answer changes.
-                    Text(verbatim: headline.caption).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: headline.caption).font(Scale.small).foregroundStyle(Palette.caption)
                 }
                 .smoothly(value: headline)
             } else {
                 // A caption that does not fit beside the title goes under it.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        title(.callout)
-                        Spacer(minLength: 8)
-                        caption(.caption)
-                        value(size: 13)
+                    HStack(alignment: .firstTextBaseline, spacing: Scale.gap) {
+                        title(Scale.body)
+                        Spacer(minLength: Scale.gap)
+                        caption
+                        value(Scale.body.weight(.semibold), unit: Scale.small)
                     }
-                    VStack(alignment: .trailing, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            title(.callout)
-                            Spacer(minLength: 8)
-                            value(size: 13)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: Scale.gap) {
+                            title(Scale.body)
+                            Spacer(minLength: Scale.gap)
+                            value(Scale.body.weight(.semibold), unit: Scale.small)
                         }
-                        caption(.caption)
+                        caption
                     }
                 }
             }
@@ -149,48 +156,56 @@ struct StatView: View {
         }
     }
 
+    /// Tiles side by side have the same lines, so their numbers, captions and graphs start at the
+    /// same height.
     private var tile: some View {
         VStack(alignment: .leading, spacing: 2) {
-            title(.caption)
-            value(size: 20)
-            caption(.caption2)
-            Spacer(minLength: 6)
-            VStack(alignment: .leading, spacing: 8) { graphic(height: 28) }
+            title(Scale.small)
+            value(Scale.number, unit: Scale.small)
+            caption
+            if reading.caption == nil, figure != nil, captionsReserved { Text(verbatim: " ").font(Scale.small).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: Scale.gap) { graphic(height: 28) }.padding(.top, 6)
         }
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var compact: some View {
         VStack(alignment: .leading, spacing: 1) {
-            title(.caption)
-            value(size: 15)
+            title(Scale.small)
+            value(Scale.compact, unit: Scale.small)
         }
     }
 
     @ViewBuilder
     private func title(_ font: Font) -> some View {
         if !titleHidden {
-            Text(shown.title).font(font).foregroundStyle(.secondary).lineLimit(1)
+            Text(shown.title).font(font).foregroundStyle(Palette.caption).lineLimit(1).minimumScaleFactor(0.85)
         }
     }
 
     @ViewBuilder
-    private func caption(_ font: Font) -> some View {
-        if let caption = reading.caption {
-            Text(caption).font(font).foregroundStyle(.secondary).lineLimit(1)
+    private var caption: some View {
+        // Rows of a table or a ranked list say it themselves.
+        if let caption = reading.caption, figure?.hasRows != true {
+            Text(caption).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1).minimumScaleFactor(0.85)
         }
     }
 
-    private func value(size: CGFloat) -> some View {
+    /// The word after the number, unless the title has it already: "Weekly used 4%".
+    private var unit: String? {
+        shown.unit.flatMap { !titleHidden && shown.title.localizedCaseInsensitiveContains($0) ? nil : $0 }
+    }
+
+    private func value(_ font: Font, unit small: Font) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(verbatim: shown.value)
-                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .font(font)
                 .foregroundStyle(reading.tone.text)
                 .contentTransition(.numericText())
                 .minimumScaleFactor(0.6)
                 .layoutPriority(1)
-            if let unit = shown.unit {
-                Text(verbatim: unit).font(size > 14 ? .callout : .caption).foregroundStyle(.secondary)
+            if let unit {
+                Text(verbatim: unit).font(small).foregroundStyle(Palette.caption)
             }
         }
         .lineLimit(1)
@@ -207,35 +222,55 @@ struct WindowStatView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(reading.window?.label ?? reading.title)
-                    .font(width == .wide ? .callout : .caption)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 6)
-                if width == .wide, let caption = reading.caption {
-                    Text(verbatim: caption).font(.caption).foregroundStyle(.secondary)
+            // A caption that does not fit beside the name goes under it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Scale.gap) {
+                    name
+                    Spacer(minLength: Scale.gap)
+                    caption
+                    value
                 }
-                if number {
-                    Text(verbatim: reading.value)
-                        .font(.system(size: width == .compact ? 13 : 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(reading.tone.text)
-                        .contentTransition(.numericText())
-                    if width != .compact, let unit = reading.unit {
-                        Text(verbatim: unit).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Scale.gap) {
+                        name
+                        Spacer(minLength: Scale.gap)
+                        value
                     }
+                    caption
                 }
             }
             .lineLimit(1)
-            if width != .wide, let caption = reading.caption {
-                Text(verbatim: caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
             if width != .compact, let figure {
                 FigureView(figure: figure, size: .menu(height: 22))
             }
         }
-        .fontDesign(.rounded)
         .monospacedDigit()
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(reading.help)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var name: some View {
+        Text(reading.window?.label ?? reading.title).font(width == .wide ? Scale.body : Scale.small).foregroundStyle(Palette.caption)
+    }
+
+    private var caption: some View {
+        reading.caption.map { Text(verbatim: $0).font(Scale.small).foregroundStyle(Palette.caption) }
+    }
+
+    @ViewBuilder
+    private var value: some View {
+        if number {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                // Room for a full limit, so the captions before it line up.
+                ColumnText(all: reading.value.hasSuffix("%") ? ["100%"] : []) {
+                    Text(verbatim: reading.value).foregroundStyle(reading.tone.text).contentTransition(.numericText())
+                }
+                .font(Scale.body.weight(.semibold))
+                if width != .compact, let unit = reading.unit {
+                    Text(verbatim: unit).font(Scale.small).foregroundStyle(Palette.caption)
+                }
+            }
+        }
     }
 }
