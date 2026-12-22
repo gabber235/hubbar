@@ -36,10 +36,13 @@ public enum StudioNode: Hashable, Sendable {
 public struct StudioDocument: Equatable, Sendable {
     public var budgets: [Config.Budget]
     public var layout: Layout
+    /// The sources as the config holds them, without their secrets.
+    public var sources: [SourceConfig]
 
-    public init(budgets: [Config.Budget], layout: Layout) {
+    public init(budgets: [Config.Budget], layout: Layout, sources: [SourceConfig] = []) {
         self.budgets = budgets
         self.layout = layout
+        self.sources = sources
     }
 }
 

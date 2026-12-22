@@ -313,7 +313,7 @@ public extension StudioDocument {
         for id in gone {
             layout.canvas[.pool(id)] = nil
         }
-        return StudioDocument(budgets: next, layout: layout)
+        return StudioDocument(budgets: next, layout: layout, sources: sources)
     }
 }
 

@@ -84,6 +84,8 @@ public final class HubbarEngine {
 
     /// Why the config could not be read when hubbar started.
     private var configProblem: String?
+    /// Secrets of sources removed since the start, for a removal that is undone.
+    private var putAway: [String: [String: String]] = [:]
     /// Why this Mac's history could not be opened or written, by source; under "" for all.
     private var historyProblems: [String: String] = [:]
     private var syncs: [String: HistorySync] = [:]
@@ -303,21 +305,43 @@ public final class HubbarEngine {
         }
     }
 
-    /// Removes a source and its secrets. Returns why it could not, or nil.
-    public func deleteSource(_ id: String) -> String? {
+    /// Replaces every source at once, in the order given. Returns why it could not, or nil. The
+    /// secrets of a source that goes leave the Keychain with it, and come back if it does before
+    /// hubbar quits, so removing a source can be undone.
+    public func replaceSources(_ sources: [SourceConfig]) -> String? {
         do {
             var config = try dependencies.config.load()
-            config.sources.removeAll { $0.id == id }
-            try dependencies.config.save(config)
-            for key in Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }) {
-                try? dependencies.secrets.delete(key, of: id)
+            let before = Set(config.sources.map(\.id)), after = Set(sources.map(\.id))
+            for source in sources where !before.contains(source.id) {
+                for (key, value) in putAway[source.id] ?? [:] { try dependencies.secrets.write(value, key, of: source.id) }
             }
+            let gone = config.sources.filter { !after.contains($0.id) }
+            config.sources = sources
+            try dependencies.config.save(config)
+            for source in gone {
+                if let kind = SourceKinds.adapter(for: source.kind), let secrets = try? savedSecrets(of: source, kind: kind), !secrets.isEmpty {
+                    putAway[source.id] = secrets
+                }
+                for key in Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }) {
+                    try? dependencies.secrets.delete(key, of: source.id)
+                }
+            }
+            for id in after.subtracting(before) { putAway[id] = nil }
             configProblem = nil
-            apply(config)
+            apply(config, changed: after.subtracting(before))
             refreshForecast()
             return nil
         } catch {
-            return "Could not remove source: \(error.localizedDescription)"
+            return "Could not save the sources: \(error.localizedDescription)"
+        }
+    }
+
+    /// Removes a source and its secrets. Returns why it could not, or nil.
+    public func deleteSource(_ id: String) -> String? {
+        do {
+            return try replaceSources(dependencies.config.load().sources.filter { $0.id != id })
+        } catch {
+            return "Could not save the sources: \(error.localizedDescription)"
         }
     }
 

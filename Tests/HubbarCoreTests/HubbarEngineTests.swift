@@ -156,6 +156,23 @@ struct HubbarEngineTests {
         #expect(rig.web.requests("a.test").count + rig.web.requests("b.test").count == asked)
     }
 
+    /// Undo in the studio puts the sources back as they were; the key has to come along, since
+    /// nobody can type it again from memory.
+    @Test func aRemovedSourceComesBackWithItsSecrets() async throws {
+        let rig = try rig(.machine("a", host: "a.test"), .machine("b", host: "b.test"))
+        rig.web.answer("a.test", json: EngineRig.machineJSON("a"))
+        rig.web.answer("b.test", json: EngineRig.machineJSON("b"))
+        #expect(rig.engine.upsertSource(.machine("a", host: "a.test"), secrets: ["token": "t"]) == nil)
+        let before = try rig.saved().sources
+
+        #expect(rig.engine.replaceSources([before[1]]) == nil)
+        #expect(rig.secrets.all["source:a:token"] == nil)
+        #expect(rig.engine.replaceSources(before) == nil)
+        #expect(rig.secrets.all["source:a:token"] == "t")
+        #expect(try rig.saved().sources == before)
+        try await rig.until("both are read again") { Set(rig.engine.readings.machines.map(\.id)) == ["a", "b"] }
+    }
+
     @Test func aSourceIsReadAtItsOwnPace() async throws {
         let rig = try rig(.machine("build", host: "build.test", options: ["pollSeconds": "30"]))
         rig.web.answer("build.test", json: EngineRig.machineJSON("build"))
@@ -201,7 +218,7 @@ struct HubbarEngineTests {
         rig.engine.start()
         #expect(rig.engine.health.errorMessage?.contains("unreadable") == true)
         #expect(rig.engine.upsertSource(hub, secrets: [:]) != nil)
-        #expect(rig.engine.deleteSource("hub")?.hasPrefix("Could not remove source") == true)
+        #expect(rig.engine.deleteSource("hub")?.hasPrefix("Could not save the sources") == true)
         #expect(try String(contentsOf: rig.file, encoding: .utf8) == "{ not json")
     }
 
