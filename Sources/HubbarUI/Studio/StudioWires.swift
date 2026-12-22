@@ -71,16 +71,16 @@ extension StudioScene {
 struct StudioWires: View {
     let links: [StudioLink]
     let scene: StudioScene
-    let selection: StudioSelection?
+    let picked: [StudioSelection]
     let drags: StudioDrags
 
     var body: some View {
         let scene = scene.moving(drags.canvas)
         // Quiet wires: with a node selected, wires that do not touch it fade back.
-        let emphasized = StudioSelection.emphasizedLinks(for: selection, in: links)
+        let emphasized = StudioSelection.emphasizedLinks(for: picked, in: links)
         let lines = links.flatMap { link -> [WireLines.Line] in
             let route = scene.route(link)
-            let selected = selection == .link(link.id), hovered = drags.hoveredWire == link.id
+            let selected = picked.contains(.link(link.id)), hovered = drags.hoveredWire == link.id
             let faded = !hovered && emphasized.map { !$0.contains(link.id) } ?? false
             let (own, dash) = Self.style(link.kind)
             let color = selected ? Color.accentColor : own.opacity(faded ? 0.22 : hovered ? 1 : 0.88)

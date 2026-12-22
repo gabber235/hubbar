@@ -123,7 +123,7 @@ struct BlockInspector: View {
                         .fontWeight(uses.count > 1 && shown.index == use?.index ? .semibold : .regular)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bare)
                     if uses.count > 1 {
                         IconButton("xmark", "Stop showing \(shown.info?.title ?? "")", size: 20) { update { $0.shows.remove(at: shown.index) } }
                     }
@@ -331,7 +331,7 @@ struct BlockInspector: View {
             Label("Remove block", systemImage: "trash")
         }
         .buttonStyle(.studio(.danger, fills: true))
-        .help("Remove this block (Delete)")
+        .help("Remove this block", .delete)
     }
 
     private func set(_ use: MetricUse, _ options: [BlockSetting.Key: String]) {

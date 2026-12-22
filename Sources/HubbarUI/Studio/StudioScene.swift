@@ -25,6 +25,8 @@ struct StudioScene {
     /// The pools that get a card: each budget's first step, and each lone account's pool.
     let pools: [Pool]
     let sizes: [StudioNode: CGSize]
+    /// The budget whose card is open, which is wider then.
+    var open: StudioNode?
 
     init(layout: HubbarCore.Layout, content: MenuContent, budgets: [Config.Budget], sizes: [StudioNode: CGSize] = [:]) {
         self.layout = layout
@@ -56,7 +58,18 @@ struct StudioScene {
 
     func origin(_ node: StudioNode) -> CGPoint {
         let spot = position(node)
-        return CGPoint(x: spot.x, y: spot.y)
+        return CGPoint(x: spot.x - (node == open ? stepAside(node, at: spot) : 0), y: spot.y)
+    }
+
+    /// How far an open budget card moves to the left, so its extra width covers no card on its
+    /// right: only what it needs, and no further than there is room.
+    private func stepAside(_ node: StudioNode, at spot: CanvasPoint) -> CGFloat {
+        guard let size = sizes[node], size.width > BudgetCanvasCard.closedWidth else { return 0 }
+        let gap: CGFloat = 12, own = CGRect(x: spot.x, y: spot.y, width: BudgetCanvasCard.closedWidth, height: size.height)
+        let level = nodes.filter { $0 != node }.map(frame).filter { $0.minY < own.maxY && $0.maxY > own.minY }
+        let right = level.map(\.minX).filter { $0 >= own.maxX }.min() ?? .infinity
+        let left = level.map(\.maxX).filter { $0 <= own.minX }.max() ?? -.infinity
+        return max(0, min(own.minX + size.width + gap - right, own.minX - left - gap))
     }
 
     func frame(_ node: StudioNode) -> CGRect {
@@ -154,8 +167,10 @@ struct StudioScene {
         case let .moveNode(node):
             return layout.canvas[node] == nil ? [node.id: position(node)] : [:]
         case let .moveArea(id):
+            return unsavedSpots(movedBy: .moveGroup(CanvasGroup(areas: [id])))
+        case let .moveGroup(group):
             let drawn = Dictionary(nodes.map { ($0.id, position($0)) }) { first, _ in first }
-            return layout.canvas.unsavedSpots(carriedBy: id, drawn: drawn)
+            return layout.canvas.unsavedSpots(carriedBy: group, drawn: drawn)
         case .resizeArea, .moveNote:
             return [:]
         }

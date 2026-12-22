@@ -26,6 +26,8 @@ final class StudioDrags {
     private(set) var canvas: CanvasLayout?
     private(set) var wire: Wire?
     private(set) var wireTarget: WireTarget?
+    /// The box being drawn around things to pick them, in the world.
+    var box: CGRect?
     /// The wire under the pointer, by id, which stands out while it is.
     var hoveredWire: String?
     /// The block being dragged. It changes only when the spot it would drop on does.
@@ -96,6 +98,7 @@ final class StudioDrags {
         if wire != nil { wire = nil }
         if wireTarget != nil { wireTarget = nil }
         if block != nil { block = nil }
+        if box != nil { box = nil }
         hover(ghost: nil, removeZone: false)
     }
 
@@ -103,6 +106,8 @@ final class StudioDrags {
     func settled() {
         if held == nil, canvas != nil { canvas = nil }
     }
+
+    var isDragging: Bool { held != nil }
 
     /// Escape: puts back what was being dragged.
     func drop() {

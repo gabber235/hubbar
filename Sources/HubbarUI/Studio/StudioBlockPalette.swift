@@ -34,10 +34,12 @@ struct StudioBlockPalette: View {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.caption)
                     TextField("Search blocks", text: $search)
+                        // Return adds the best fit, so a block is a few letters away.
+                        .onSubmit { if let best = shown(for: target).first, !search.isEmpty { add(best, to: target) } }
                 }
                 .fieldFace()
                 .frame(width: 170)
-                IconButton("xmark", "Close (Escape)", action: close)
+                IconButton("xmark", "Close", .close, action: close)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -62,7 +64,7 @@ struct StudioBlockPalette: View {
             }
             .scrollIndicators(.never)
             .scrollDisabled(dragging != nil)
-            Text(pointed?.face.summary ?? "Click to add, or drag it where you want it.")
+            Text(pointed?.face.summary ?? "Click to add, or drag it where you want it. Return adds the first one found.")
                 .font(Scale.small)
                 .foregroundStyle(Palette.caption)
                 .lineLimit(1)
@@ -70,6 +72,7 @@ struct StudioBlockPalette: View {
         .padding(14)
         .frame(width: Self.width)
         .frame(maxHeight: Self.maxHeight)
+        .environment(\.rowsAcross, 3)
         .studioPanel()
     }
 
@@ -114,17 +117,20 @@ struct StudioBlockPalette: View {
         .onHover { inside in
             if inside { pointed = template } else if pointed == template { pointed = nil }
         }
-        .onTapGesture {
-            if let id = layout.insert(template.placed(on: target.surface, id: UUID().uuidString), into: target, at: insertAt?.index ?? layout[target].count) {
-                selection = .block(id)
-            }
-            if insertAt != nil { close() }
-        }
+        .onTapGesture { add(template, to: target) }
+        .reachable(corner: 8, press: { add(template, to: target) })
         .studioBlockDrag(.palette(template), space: rootSpace, callbacks: dragCallbacks)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(face.summary)
         .accessibilityIdentifier("tile:\(template.id)")
+    }
+
+    private func add(_ template: Block, to target: SurfaceTarget) {
+        if let id = layout.insert(template.placed(on: target.surface, id: UUID().uuidString), into: target, at: insertAt?.index ?? layout[target].count) {
+            selection = .block(id)
+        }
+        if insertAt != nil { close() }
     }
 
     /// Where a click adds a block: the surface last edited, else the first item's first column.

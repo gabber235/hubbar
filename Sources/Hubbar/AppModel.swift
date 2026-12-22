@@ -114,10 +114,11 @@ final class AppModel {
     var actions: StudioActions {
         StudioActions(
             upsertSource: { [engine] source, secrets in engine?.upsertSource(source, secrets: secrets) },
-            deleteSource: { [engine] id in
+            replaceSources: { [engine] sources in
                 guard let engine else { return "The sample keeps its sources." }
-                return engine.deleteSource(id)
+                return engine.replaceSources(sources)
             },
+            refresh: { [engine] in engine?.refresh() },
             renamePool: { [engine] pool, name, short in engine?.rename(pool, name: name, short: short) },
             replaceBudgets: { [self] budgets in replaceBudgets(budgets) },
             reorderPools: { [engine] ids in engine?.reorderPools(ids) },

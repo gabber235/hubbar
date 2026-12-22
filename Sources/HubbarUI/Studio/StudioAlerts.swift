@@ -61,7 +61,7 @@ struct LiveNotice: View {
             .background(tone.fill.opacity(0.14), in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bare)
     }
 }
 

@@ -2,7 +2,7 @@ import AppKit
 import HubbarCore
 import SwiftUI
 
-/// Where the Add menu is open: over the toolbar (the Add button or Command N), or at the spot a
+/// Where the Add menu is open: over the toolbar (the Add button or its shortcut), or at the spot a
 /// right click on empty canvas chose.
 public enum StudioAddMenuPlace: Equatable, Sendable {
     case toolbar
@@ -46,7 +46,7 @@ public struct StudioAddSpot: Equatable, Sendable {
     }
 
     /// About how much room the Add menu takes, so a menu opened at the pointer stays on screen.
-    public static let menuSize = CGSize(width: 360, height: 340)
+    public static let menuSize = CGSize(width: 360, height: 500)
 
     /// The menu's top left: at the pointer, moved in just enough to stay whole inside the canvas.
     public func menuOrigin(in canvas: CGSize, menu: CGSize = menuSize, margin: CGFloat = 12) -> CGPoint {

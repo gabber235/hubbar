@@ -7,15 +7,18 @@ import SwiftUI
 /// built, laid out or drawn again.
 struct CanvasSurface<Content: View>: NSViewRepresentable {
     let camera: StudioCamera
-    let keeper: KeyKeeper
-    /// What a studio key does.
-    let press: (StudioUndoKey) -> Void
     /// A two finger double tap at a point of the canvas view.
     let smartZoom: (CGPoint) -> Void
     /// A press on nothing but canvas.
     let tap: () -> Void
     /// A right click on the bare canvas, at a point of the canvas view.
     let openMenu: (CGPoint) -> Void
+    /// A drag on nothing but canvas, from where it began to where it is; false when it moves the
+    /// canvas.
+    let dragBare: (CGPoint, CGPoint) -> Bool
+    let dragBareEnded: () -> Void
+    /// The menu of what lies at a point of the canvas view, if anything there has one.
+    let contextMenu: (CGPoint) -> NSMenu?
     /// Built by the studio, not in here: the studio's own state only redraws what the studio reads.
     let content: Content
 
@@ -45,7 +48,6 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         host.safeAreaRegions = []
         host.sizingOptions = []
         let view = CanvasSurfaceView(camera: camera, host: host)
-        view.addSubview(keeper)
         host.laidOut = { [weak view] in view?.sharpen() }
         feed.surface.update(view, in: context.environment)
         camera.attach(view)
@@ -66,8 +68,8 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
 
     private func update(_ view: CanvasSurfaceView, in environment: EnvironmentValues) {
         view.grid.color = CanvasGrid.color(in: environment)
-        view.press = press
         view.smartZoom = smartZoom
+        view.contextMenu = contextMenu
     }
 }
 
@@ -94,7 +96,8 @@ private struct CanvasWorld<Content: View>: View {
                 // The surface moves the camera itself, from the pointer on screen: this only tells
                 // it that the press was on nothing but canvas.
                 DragGesture(minimumDistance: 3, coordinateSpace: .local)
-                    .onChanged { _ in surface.camera.panFromPress() }
+                    .onChanged { if !surface.dragBare($0.startLocation, $0.location) { surface.camera.panFromPress() } }
+                    .onEnded { _ in surface.dragBareEnded() }
             )
             .overlay { CanvasMenuClick(open: surface.openMenu) }
             // Over it rather than beside it, so the world never makes this larger than the window.
@@ -124,7 +127,7 @@ private struct Rested: ViewModifier {
     }
 }
 
-private final class CanvasHost<Root: View>: NSHostingView<Root> {
+private final class CanvasHost<Root: View>: NSHostingView<Root>, KeyboardFloor {
     var laidOut: () -> Void = {}
 
     override func layout() {
@@ -157,7 +160,7 @@ class FlippedView: NSView {
 /// takes over the camera's place and the transform goes.
 final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     let grid = CanvasGridView()
-    var press: (StudioUndoKey) -> Void = { _ in }
+    var contextMenu: (CGPoint) -> NSMenu? = { _ in nil }
     var smartZoom: (CGPoint) -> Void = { _ in }
 
     private let camera: StudioCamera
@@ -200,7 +203,7 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     // MARK: Showing the camera
 
     var isMoving: Bool { camera.isMoving }
-    var isWatched: Bool { window?.isVisible == true }
+    var isWatched: Bool { window?.isVisible == true && window?.screen != nil }
 
     func show(_ viewport: CanvasViewport) {
         let scale = viewport.zoom / settled.zoom
@@ -325,18 +328,19 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     /// Hands an event to the camera first. Returns nil when the canvas took it.
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let window, event.window === window else { return event }
-        let typing = event.type == .keyDown && StudioUndoKey.isTyping(in: window)
-        if let key = StudioUndoKey(event, in: window) {
-            press(key)
-            return nil
-        }
+        // The space bar writes in a field and presses the control that has the keyboard.
+        let busy = event.type == .keyDown && (Shortcut.isTyping(in: window) || KeyboardReach.holdsControl(in: window))
         let point = convert(event.locationInWindow, from: nil)
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type), bounds.contains(point) {
             // A panel over the canvas takes its own presses; the canvas moves on under it.
             guard isBare(event.locationInWindow, in: window) || event.type == .otherMouseDown else { return event }
             camera.settle()
+            if StudioAddSpot.opensMenu(event.type, flags: event.modifierFlags), let menu = contextMenu(point) {
+                StudioMenu.show(menu, event, self)
+                return nil
+            }
         }
-        guard !typing, let input = CanvasInputEvent(event, at: point) else { return event }
+        guard !busy, let input = CanvasInputEvent(event, at: point) else { return event }
         let answer = camera.handle(input) { delta in
             self.scrollAreaMoves(by: delta, at: event.locationInWindow, in: window)
         }

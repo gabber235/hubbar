@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 @testable import HubbarCore
 @testable import HubbarUI
@@ -25,7 +24,12 @@ struct StudioEditorTests {
                     document.budgets = budgets
                     return nil
                 },
-                layout: { [self] layout in document.layout = layout }
+                layout: { [self] layout in document.layout = layout },
+                sources: { [self] sources in
+                    if let refusal { return refusal }
+                    document.sources = sources
+                    return nil
+                }
             )
         }
     }
@@ -181,34 +185,34 @@ struct StudioEditorTests {
         #expect(editor.document(shown: start) == start)
     }
 
-    /// Command Z undoes, Shift Command Z redoes, and Escape alone closes what is open.
-    @Test func commandZUndoesAndShiftCommandZRedoes() throws {
-        func key(_ characters: String, _ flags: NSEvent.ModifierFlags, code: UInt16 = 6) throws -> NSEvent {
-            try #require(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
-                context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                isARepeat: false, keyCode: code
-            ))
-        }
-        #expect(StudioUndoKey(try key("z", .command)) == .undo)
-        #expect(StudioUndoKey(try key("Z", [.command, .shift])) == .redo)
-        #expect(StudioUndoKey(try key("z", [])) == nil)
-        #expect(StudioUndoKey(try key("z", [.command, .option])) == nil)
-        #expect(StudioUndoKey(try key("x", .command)) == nil)
-        #expect(StudioUndoKey(try key("\u{1b}", [], code: 53)) == .close)
-        #expect(StudioUndoKey(try key("\u{1b}", .command, code: 53)) == nil)
-        #expect(StudioUndoKey(try key("k", .command)) == .find)
-        #expect(StudioUndoKey(try key("n", .command)) == .add)
-        #expect(StudioUndoKey(try key("k", [])) == nil)
-        for (typed, flags, meant) in [
-            ("+", [.command, .shift], .zoomIn), ("=", .command, .zoomIn), ("-", .command, .zoomOut),
-            ("0", .command, .fullSize), ("1", .command, .everything), ("2", .command, .selection),
-        ] as [(String, NSEvent.ModifierFlags, StudioUndoKey)] {
-            #expect(StudioUndoKey(try key(typed, flags)) == meant)
-            #expect(StudioUndoKey(try key(typed, [])) == nil)
-        }
-        #expect(StudioUndoKey(try key("\u{7f}", [], code: 51)) == .delete)
-        #expect(StudioUndoKey(try key("\u{7f}", .command, code: 51)) == nil)
-        #expect(StudioUndoKey(try key("n", [.command, .shift])) == nil)
+    /// What went is named, with the way back beside it; what a step took back is named too.
+    @Test func aRemovalAndEachStepBackSayWhatTheyDid() {
+        let target = Target(withPool)
+        let editor = StudioEditor()
+        edit(editor, target, to: start, at: 0)
+        #expect(editor.word == StudioWord(words: "Removed Spare", offer: .undo))
+
+        _ = editor.undo(from: target.document, write: target.write)
+        #expect(editor.word == StudioWord(words: "Undone: Removed Spare", offer: .redo))
+        editor.changed(from: start, to: target.document)
+        _ = editor.redo(from: target.document, write: target.write)
+        #expect(editor.word == StudioWord(words: "Redone: Removed Spare", offer: .undo))
+        editor.changed(from: withPool, to: target.document)
+
+        // A small change can be seen, and says nothing.
+        var renamed = target.document
+        renamed.budgets[0].name = "Other"
+        edit(editor, target, to: renamed, at: 9)
+        #expect(editor.word == nil)
+    }
+
+    /// A refused edit leaves nothing behind for the next change to say.
+    @Test func aRefusedEditLeavesNoWords() {
+        let target = Target(start)
+        let editor = StudioEditor()
+        target.refusal = "No."
+        #expect(editor.applyAlone(.success(withPool), over: start, write: target.write) == nil)
+        #expect(editor.word == nil)
+        #expect(editor.notice == "No.")
     }
 }

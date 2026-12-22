@@ -153,7 +153,7 @@ public struct MenuView: View {
                 } label: {
                     Image(systemName: "chevron.left").font(Scale.small.weight(.semibold)).accessibilityLabel("Previous page")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bare)
                 .disabled(clamped == 0)
                 .foregroundStyle(clamped == 0 ? Palette.track : Palette.caption)
 
@@ -171,7 +171,7 @@ public struct MenuView: View {
                                     Capsule().fill(index == clamped ? Color.primary.opacity(0.10) : Color.clear)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bare)
                         .accessibilityAddTraits(index == clamped ? .isSelected : [])
                     }
                 }
@@ -181,7 +181,7 @@ public struct MenuView: View {
                 } label: {
                     Image(systemName: "chevron.right").font(Scale.small.weight(.semibold)).accessibilityLabel("Next page")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bare)
                 .disabled(clamped == cols.count - 1)
                 .foregroundStyle(clamped == cols.count - 1 ? Palette.track : Palette.caption)
             }
@@ -284,18 +284,18 @@ private struct MenuFooter: View {
 
     private func buttons(hints: Bool) -> some View {
         HStack(spacing: 2) {
-            Button(action: openStudio) { label("Studio", hints ? "⌘," : nil) }
-                .keyboardShortcut(",")
+            Button(action: openStudio) { label("Studio", hints ? Shortcut.menuStudio.mark : nil) }
+                .keyboardShortcut(.menuStudio)
                 .help("Change what hubbar shows")
             if let refresh {
-                Button(action: refresh) { label("Refresh", hints ? "⌘R" : nil, busy: content.refreshing) }
-                    .keyboardShortcut("r")
+                Button(action: refresh) { label("Refresh", hints ? Shortcut.menuRefresh.mark : nil, busy: content.refreshing) }
+                    .keyboardShortcut(.menuRefresh)
                     .disabled(content.refreshing)
                     .help("Read every source now. Last read \(content.clock(content.now)).")
             }
             Spacer(minLength: Scale.gap)
-            Button { NSApplication.shared.terminate(nil) } label: { label("Quit", hints ? "⌘Q" : nil) }
-                .keyboardShortcut("q")
+            Button { NSApplication.shared.terminate(nil) } label: { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
+                .keyboardShortcut(.menuQuit)
                 .help("Quit hubbar")
         }
     }

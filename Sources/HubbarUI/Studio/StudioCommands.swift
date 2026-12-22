@@ -122,6 +122,9 @@ struct StudioCommand: Identifiable {
         case goTo = "Go to"
         case add = "Add"
         case act = "Do"
+        case linked = "Linked"
+        case link = "Link to"
+        case picked = "What is picked"
     }
 
     let id: String
@@ -129,6 +132,9 @@ struct StudioCommand: Identifiable {
     let detail: String
     let symbol: String
     let group: Group
+    var shortcut: Shortcut?
+    /// Whether it only shows once it is looked for, since few ever need it.
+    var quiet = false
     let run: () -> Void
 
     /// How well `query` fits a title and detail, higher is better, or nil when it does not fit.
@@ -154,7 +160,7 @@ struct StudioCommand: Identifiable {
 
     /// The commands that fit `query`, best first, keeping their own order among equals.
     static func matching(_ query: String, in commands: [StudioCommand]) -> [StudioCommand] {
-        ranked(commands, by: query, title: \.title, detail: \.detail)
+        ranked(query.isEmpty ? commands.filter { !$0.quiet } : commands, by: query, title: \.title, detail: \.detail)
     }
 
     /// The items whose title and detail fit `query`, best first, keeping their order among equals.

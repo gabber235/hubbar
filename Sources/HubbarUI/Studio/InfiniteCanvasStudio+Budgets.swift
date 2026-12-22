@@ -13,11 +13,9 @@ extension InfiniteCanvasStudio {
                 budgets: scene.budgets,
                 content: scene.content,
                 open: selection == .pool(pool.id),
+                picked: pick.contains(.pool(pool.id)),
                 portY: StudioScene.portY(node),
-                onSelect: {
-                    editor.notice = nil
-                    selection = .pool(pool.id)
-                },
+                onSelect: { click(.pool(pool.id)) },
                 edit: editBudgets,
                 wire: wirePort(for: node)
             )
@@ -25,19 +23,20 @@ extension InfiniteCanvasStudio {
             PoolCanvasCard(
                 pool: pool,
                 content: scene.content,
-                selected: selection == .pool(pool.id),
+                selected: pick.contains(.pool(pool.id)),
                 portY: StudioScene.portY(node),
-                onSelect: { selection = .pool(pool.id) },
+                onSelect: { click(.pool(pool.id)) },
                 wire: wirePort(for: node)
             )
         }
     }
 
-    /// What stays selected once undo or redo put a step back: an open budget card stays open while
-    /// its budget is still there, so its edits can be undone one by one; anything else closes.
-    var keptAfterHistoryStep: StudioSelection? {
-        if case let .pool(id) = selection, document.budgets.budget(id) != nil { return selection }
-        return nil
+    /// Once undo or redo put a step back, an open budget card stays open while its budget is still
+    /// there, so its edits can be undone one by one. Any other editor closes, since it may hold
+    /// drafts of what was just taken back; what is picked stays picked.
+    func keepAfterHistoryStep() {
+        if case let .pool(id) = selection, document.budgets.budget(id) != nil { return }
+        pick = .several(pick.items)
     }
 
     /// Saves an edit of the budgets, made on them as they are now, as an undo step of its own.

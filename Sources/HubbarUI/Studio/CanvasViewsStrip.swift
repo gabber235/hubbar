@@ -15,7 +15,7 @@ struct CanvasViewsStrip: View {
     let rename: (String, String) -> Void
     let remove: (String) -> Void
 
-    @State private var renaming: String?
+    @Binding var renaming: String?
     @State private var draft = ""
 
     var body: some View {

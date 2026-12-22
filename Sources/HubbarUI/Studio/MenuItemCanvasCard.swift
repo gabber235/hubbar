@@ -26,7 +26,8 @@ struct StudioGhostFramesKey: PreferenceKey {
 struct MenuItemCanvasCard: View {
     let entry: MenuBarEntry
     let content: MenuContent
-    @Binding var selection: StudioSelection?
+    let pick: StudioPick
+    let click: (StudioSelection) -> Void
     @Binding var activeTarget: SurfaceTarget?
     let drag: StudioBlockDrag?
     let highlightedTarget: SurfaceTarget?
@@ -87,14 +88,19 @@ struct MenuItemCanvasCard: View {
         }
         .padding(14)
         .frame(width: innerWidth + 28, alignment: .leading)
-        .cardFace(selected: selection == .menuItem(entry.id))
+        .cardFace(selected: pick.contains(.menuItem(entry.id)))
         .ports(in: Palette.used, out: Palette.series(3), at: portY, wire)
         .onTapGesture(perform: select)
+        .onChange(of: pick.lead) {
+            // A picked block shows, also when it is on another page.
+            if entry.presentation == .pages, case let .block(id)? = pick.lead,
+               let page = entry.columns.firstIndex(where: { $0.blocks.contains { $0.id == id } }) { activePage = page }
+        }
     }
 
     private func select() {
         columnMenu = nil
-        selection = .menuItem(entry.id)
+        click(.menuItem(entry.id))
     }
 
     // MARK: Menu bar strip
@@ -118,7 +124,7 @@ struct MenuItemCanvasCard: View {
         .reportTargetFrame(target, in: rootSpace)
         .onTapGesture {
             activeTarget = target
-            selection = .menuItem(entry.id)
+            click(.menuItem(entry.id))
         }
     }
 
@@ -138,7 +144,7 @@ struct MenuItemCanvasCard: View {
                         .padding(.vertical, 3)
                         .background(Capsule().fill(index == current ? AnyShapeStyle(Ground.tint) : AnyShapeStyle(.clear)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bare)
             }
             Button {
                 edit.addColumn()
@@ -200,7 +206,7 @@ struct MenuItemCanvasCard: View {
             .onTapGesture {
                 columnMenu = nil
                 activeTarget = target
-                selection = .menuItem(entry.id)
+                click(.menuItem(entry.id))
             }
         }
     }
@@ -293,17 +299,18 @@ struct MenuItemCanvasCard: View {
             block: block,
             target: target,
             content: content,
-            selected: selection == .block(block.id),
+            selected: pick.contains(.block(block.id)),
             lifted: drag?.previewID == block.id,
             held: drag?.heldID == block.id,
             rootSpace: rootSpace,
             dragCallbacks: dragCallbacks
         ) {
             columnMenu = nil
-            selection = .block(block.id)
+            click(.block(block.id))
             activeTarget = target
         }
         .findable("block:\(block.id)")
+        .picked(pick.contains(.block(block.id)))
     }
 
     /// What a column is about, beside its title: one budget, machine or credit account, or a mix.

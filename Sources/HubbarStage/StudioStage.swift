@@ -21,6 +21,8 @@ public final class StudioStage {
     /// What the editor's Test connection answers, and how many times it was asked.
     public var testAnswer = SourceCheck(ok: true, words: "Connected.")
     public private(set) var tests = 0
+    /// How many times every source was read again.
+    public fileprivate(set) var refreshes = 0
 
     /// By default the sample's own setup, with every box at a fixed spot.
     public init(
@@ -72,9 +74,18 @@ private struct StudioStageView: View {
             configuredBudgets: stage.budgets,
             actions: StudioActions(
                 upsertSource: { source, _ in
-                    stage.sources?.append(source)
+                    if let index = stage.sources?.firstIndex(where: { $0.id == source.id }) {
+                        stage.sources?[index] = source
+                    } else {
+                        stage.sources?.append(source)
+                    }
                     return nil
                 },
+                replaceSources: { sources in
+                    stage.sources = sources
+                    return nil
+                },
+                refresh: { stage.refreshes += 1 },
                 replaceBudgets: { budgets in
                     stage.save(budgets)
                     return nil

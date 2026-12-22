@@ -1,0 +1,405 @@
+import AppKit
+import HubbarCore
+import HubbarSample
+import HubbarStage
+@testable import HubbarUI
+import SwiftUI
+import Testing
+
+/// The whole studio with nothing but keys, each sent to the studio's own window. Nothing here is
+/// ever on screen. What the app's event queue adds to this is played (Sources/HubbarLook/Plays).
+///
+/// One at a time: they share the main thread, and a line that shows for seconds would be gone.
+@MainActor @Suite(.serialized)
+struct StudioKeyTests {
+    @MainActor private final class Keys {
+        let stage: StudioStage
+        let screen: Screen
+
+        init(_ stage: StudioStage? = nil) {
+            let stage = stage ?? StudioStage(sources: Sample.live.sources)
+            self.stage = stage
+            let screen = stage.screen(window: KeyedWindow.init(content:))
+            screen.window.showFarAway()
+            self.screen = screen
+        }
+
+        /// Sends the keys of `shortcut`, as a keyboard would.
+        func press(_ shortcut: Shortcut) async throws { try await press(shortcut.chords[0]) }
+
+        func press(_ chord: KeyChord) async throws {
+            try send(chord)
+            try await screen.settle()
+        }
+
+        func send(_ chord: KeyChord) throws {
+            let event = try chord.event(in: screen.window)
+            guard let view = screen.window.contentView?.descendant(StudioKeysView.self) else { throw StageError("no studio takes keys") }
+            if let left = view.handle(event) { screen.window.sendEvent(left) }
+        }
+
+        func type(_ text: String) async throws {
+            for letter in text { try send(KeyChord(.character(letter), [])) }
+            try await screen.settle()
+        }
+
+        /// What says it is picked.
+        var picked: [String] { screen.root.all.filter(\.isSelected).compactMap(\.identifier) }
+        var saysDone: String { screen.find("word")?.all.map(\.words).first { !$0.isEmpty } ?? "" }
+    }
+
+    /// Goes from source to budget to menu bar item, and picks that.
+    private func pickItem(_ keys: Keys) async throws -> MenuBarEntry {
+        try await keys.press(.find)
+        try await keys.type("claude menu")
+        try await keys.press(.close)
+        for _ in 0 ..< 3 { try await keys.press(.goRight) }
+        let item = try #require(keys.stage.layout.items.first { keys.picked == ["item:\($0.id)"] }, "picked \(keys.picked)")
+        return item
+    }
+
+    // MARK: Going around
+
+    @Test func theArrowsGoFromBoxToBox() async throws {
+        let keys = Keys()
+        for (shortcut, box) in [
+            (Shortcut.goRight, "source:hub"), (.goRight, "pool:claude"), (.goDown, "pool:claude-spare"), (.goLeft, "source:antigravity"), (.goUp, "source:hub"),
+        ] {
+            try await keys.press(shortcut)
+            #expect(keys.picked == [box], "after \(shortcut)")
+        }
+        #expect(!keys.screen.shows("editor"))
+    }
+
+    /// Tab goes into a card and through its blocks, and back out.
+    @Test func tabStepsThroughTheBlocksOfACard() async throws {
+        let keys = Keys()
+        let item = try await pickItem(keys)
+        let blocks = (item.menuBar + item.columns.flatMap(\.blocks)).map { "block:\($0.id)" }
+        try await keys.press(.stepIn)
+        #expect(keys.picked == [blocks[0]])
+        try await keys.press(.stepIn)
+        #expect(keys.picked == [blocks[1]])
+        try await keys.press(.stepOut)
+        try await keys.press(.stepOut)
+        #expect(keys.picked == ["item:\(item.id)"])
+    }
+
+    /// Return opens a box with the keyboard in its editor, and Escape goes back one step at a time.
+    @Test func returnOpensAndEscapeGoesBackAStep() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        try await keys.press(.open)
+        #expect(keys.screen.shows("editor"))
+        #expect(KeyboardReach.holdsControl(in: keys.screen.window) || Shortcut.isTyping(in: keys.screen.window))
+        while Shortcut.isTyping(in: keys.screen.window) { try await keys.press(.stepIn) }
+        try await keys.press(.close)
+        #expect(!keys.screen.shows("editor"))
+        #expect(keys.picked == ["source:hub"])
+        try await keys.press(.close)
+        #expect(keys.picked.isEmpty)
+    }
+
+    /// Keys typed right after the shortcut land in the name, whether or not it is drawn yet.
+    @Test func renamingTakesTheKeysTypedAtOnce() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        try await keys.press(.goRight)
+        try keys.send(Shortcut.rename.chords[0])
+        for letter in "Work" { try keys.send(KeyChord(.character(letter), [])) }
+        try keys.send(KeyChord(.enter))
+        try await keys.screen.settle()
+        #expect(keys.stage.budgets[0].name == "Work")
+    }
+
+    // MARK: Picking several
+
+    @Test func shiftAndTheArrowsPickMore() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        try await keys.press(.pickDown)
+        #expect(Set(keys.picked) == ["source:hub", "source:antigravity"])
+        try await keys.press(.pickUp)
+        try await keys.press(.pickRight)
+        #expect(Set(keys.picked).isSuperset(of: ["source:hub", "source:antigravity"]))
+        #expect(keys.picked.count > 2)
+        try await keys.press(.pickLeft)
+        #expect(!keys.screen.shows("editor"))
+    }
+
+    @Test func everythingIsPickedAndMovesAsOne() async throws {
+        let keys = Keys()
+        try await keys.press(.pickAll)
+        let boxes = keys.stage.sources!.count + keys.stage.content.pools.count + keys.stage.layout.items.count + keys.stage.layout.hoverPanels.count
+        #expect(keys.picked.count == boxes)
+        let before = keys.stage.layout.canvas.positions
+        try await keys.press(.moveRight)
+        for (id, spot) in keys.stage.layout.canvas.positions { #expect(spot.x == before[id]!.x + 24 && spot.y == before[id]!.y) }
+        try await keys.press(.undo)
+        #expect(keys.stage.layout.canvas.positions == before)
+        #expect(keys.saysDone.hasPrefix("Undone: Moved"))
+    }
+
+    // MARK: Changing
+
+    @Test func optionAndTheArrowsMoveABox() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        let start = keys.stage.layout.canvas.positions["source:hub"]!
+        for (shortcut, x, y) in [(Shortcut.moveUp, 0.0, -24.0), (.moveLeft, -24, -24), (.moveDown, -24, 0), (.moveRight, 0, 0)] {
+            try await keys.press(shortcut)
+            #expect(keys.stage.layout.canvas.positions["source:hub"] == CanvasPoint(x: start.x + x, y: start.y + y), "after \(shortcut)")
+        }
+    }
+
+    @Test func aBlockIsMovedCopiedAndRemoved() async throws {
+        let keys = Keys()
+        let id = try await pickItem(keys).id
+        func column() -> [Block] { keys.stage.layout.items.first { $0.id == id }!.columns[0].blocks }
+        let strip = keys.stage.layout.items.first { $0.id == id }!.menuBar.count
+        for _ in 0 ... strip { try await keys.press(.stepIn) }
+        let before = column()
+        #expect(keys.picked == ["block:\(before[0].id)"])
+
+        try await keys.press(.moveDown)
+        #expect(column().map(\.id).prefix(2) == [before[1].id, before[0].id])
+        try await keys.press(.moveUp)
+        #expect(column() == before)
+
+        try await keys.press(.duplicate)
+        #expect(column().count == before.count + 1)
+        #expect(column()[1].shows == before[0].shows && column()[1].id != before[0].id)
+        #expect(keys.picked == ["block:\(column()[1].id)"])
+
+        try await keys.press(.delete)
+        #expect(column() == before)
+        #expect(keys.saysDone == "Removed a block")
+        // The next one is picked, so a second Delete goes on from there.
+        #expect(keys.picked == ["block:\(before[1].id)"])
+
+        try await keys.press(.cut)
+        #expect(column().count == before.count - 1)
+        try await keys.press(.paste)
+        #expect(column().count == before.count)
+        try await keys.press(.undo)
+        try await keys.press(.undo)
+        #expect(column() == before)
+        try await keys.press(.redo)
+        #expect(column().count == before.count - 1)
+    }
+
+    @Test func aCopiedMenuBarItemIsPutDownBesideIt() async throws {
+        let keys = Keys()
+        let item = try await pickItem(keys)
+        try await keys.press(.copy)
+        #expect(keys.saysDone == "Copied")
+        try await keys.press(.paste)
+        let copy = try #require(keys.stage.layout.items.last)
+        #expect(copy.name == "\(item.name) copy" && copy.id != item.id)
+        #expect(keys.picked == ["item:\(copy.id)"])
+        // No two blocks share an id, or an edit to one would change both.
+        let ids = keys.stage.layout.items.flatMap { $0.menuBar + $0.columns.flatMap(\.blocks) }.map(\.id)
+        #expect(Set(ids).count == ids.count)
+    }
+
+    /// Copying a source says why it can't be, instead of nothing.
+    @Test func aSourceIsRemovedAndComesBackButIsNeverCopied() async throws {
+        let keys = Keys()
+        let sources = keys.stage.sources
+        try await keys.press(.goRight)
+        try await keys.press(.copy)
+        #expect(keys.screen.texts.contains { $0.contains("A source can't be copied") })
+        try await keys.press(.delete)
+        #expect(keys.stage.sources?.contains { $0.id == "hub" } == false)
+        #expect(keys.saysDone.hasPrefix("Removed"))
+        try await keys.press(.undo)
+        #expect(keys.stage.sources == sources)
+    }
+
+    @Test func theLastMenuBarItemSaysWhyItStays() async throws {
+        let keys = Keys()
+        keys.stage.layout.items.removeLast(keys.stage.layout.items.count - 1)
+        _ = try await pickItem(keys)
+        try await keys.press(.delete)
+        #expect(keys.stage.layout.items.count == 1)
+        #expect(keys.screen.texts.contains { $0.contains("needs one menu bar item") })
+    }
+
+    @Test func linkingAndUnlinkingNeedNoMouse() async throws {
+        let keys = Keys()
+        keys.stage.budgets.append(Config.Budget(id: "work", name: "Work", steps: [.accounts([])]))
+        try await keys.press(.goRight)
+        try await keys.press(.goRight)
+        #expect(keys.picked == ["pool:claude"])
+        try await keys.press(.link)
+        try await keys.type("work")
+        try await keys.press(.open)
+        func linked() -> Bool { keys.stage.budgets.contains { $0.steps.contains(.budget("work")) || ($0.id == "work" && $0.steps.contains(.budget("claude"))) } }
+        #expect(linked())
+        #expect(keys.saysDone.hasPrefix("Linked"))
+        try await keys.press(.link)
+        try await keys.type("work")
+        try await keys.press(.open)
+        #expect(!linked())
+        #expect(keys.saysDone.hasPrefix("Unlinked"))
+    }
+
+    // MARK: Making
+
+    @Test func anAreaIsMadeNamedAndSized() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        try await keys.press(.pickDown)
+        try keys.send(Shortcut.area.chords[0])
+        for letter in "Work" { try keys.send(KeyChord(.character(letter), [])) }
+        try await keys.press(KeyChord(.enter))
+        let area = try #require(keys.stage.layout.canvas.areas.last)
+        #expect(area.title == "Work")
+        #expect(keys.picked == ["area:\(area.id)"])
+        for (shortcut, width, height) in [(Shortcut.growRight, 24.0, 0.0), (.growDown, 24, 24), (.growLeft, 0, 24), (.growUp, 0, 0)] {
+            try await keys.press(shortcut)
+            let now = try #require(keys.stage.layout.canvas.areas.last)
+            #expect(now.width == area.width + width && now.height == area.height + height, "after \(shortcut)")
+        }
+    }
+
+    /// The Add menu opens on its first row; the arrows go down it and Return makes the thing.
+    @Test func theAddMenuNeedsNoMouse() async throws {
+        let keys = Keys()
+        try await keys.press(.add)
+        #expect(keys.screen.shows("add-menu"))
+        try await keys.press(.goDown)
+        try await keys.press(.goDown)
+        try await keys.press(.open)
+        #expect(!keys.screen.shows("add-menu"))
+        #expect(keys.stage.budgets.count == 3, "budgets \(keys.stage.budgets.map(\.name)), items \(keys.stage.layout.items.count)")
+    }
+
+    @Test func aBlockIsFoundAndAddedWithKeys() async throws {
+        let keys = Keys()
+        let id = try await pickItem(keys).id
+        func column() -> [Block] { keys.stage.layout.items.first { $0.id == id }!.columns[0].blocks }
+        let before = column().count
+        try await keys.press(.addBlock)
+        try await keys.type("disk")
+        try await keys.press(.open)
+        #expect(column().count == before + 1)
+        try await keys.press(.close)
+        try await keys.press(.close)
+        #expect(!keys.screen.shows("palette"))
+    }
+
+    @Test func arrangingIsOneStep() async throws {
+        let keys = Keys()
+        let before = keys.stage.layout.canvas.positions
+        try await keys.press(.arrange)
+        #expect(keys.stage.layout.canvas.positions != before)
+        #expect(keys.saysDone.hasPrefix("Arranged"))
+        try await keys.press(.undo)
+        #expect(keys.stage.layout.canvas.positions == before)
+    }
+
+    @Test func aNoteTakesTheKeysTypedAtOnce() async throws {
+        let keys = Keys()
+        try await keys.press(.find)
+        try await keys.type("add a note")
+        try keys.send(KeyChord(.enter))
+        for letter in "Plan" { try keys.send(KeyChord(.character(letter), [])) }
+        try await keys.press(.close)
+        #expect(keys.stage.layout.canvas.notes.map(\.text) == ["Plan"])
+    }
+
+    // MARK: Looking
+
+    @Test func findShortcutsAndRefreshOpenAndClose() async throws {
+        let keys = Keys()
+        try await keys.press(.shortcuts)
+        #expect(keys.screen.shows("shortcuts"))
+        #expect(keys.screen.texts.contains { $0.contains("Put in an area") })
+        try await keys.press(.close)
+        #expect(!keys.screen.shows("shortcuts"))
+        try await keys.press(.refresh)
+        #expect(keys.stage.refreshes == 1)
+        for chord in Shortcut.find.chords {
+            try await keys.press(chord)
+            #expect(keys.screen.shows("find"))
+            try await keys.press(.close)
+            #expect(!keys.screen.shows("find"))
+        }
+    }
+
+    @Test func theZoomKeysChangeWhatIsInView() async throws {
+        let keys = Keys()
+        try await keys.press(.goRight)
+        func width() -> CGFloat { keys.screen.find("source:hub")?.frame.width ?? 0 }
+        try await keys.press(.fullSize)
+        let full = width()
+        try await keys.press(.zoomOut)
+        #expect(width() < full)
+        try await keys.press(.zoomIn)
+        #expect(abs(width() - full) < 1)
+        try await keys.press(.everything)
+        let everything = width()
+        #expect(everything < full)
+        try await keys.press(.selection)
+        #expect(width() > everything)
+    }
+}
+
+/// The table of shortcuts itself.
+@MainActor
+struct ShortcutTableTests {
+    /// Every key means one thing, and the press of it is read as that.
+    @Test func everyKeyIsReadAsItsOwnShortcut() throws {
+        let window = QuietWindow(content: NSView())
+        for shortcut in Shortcut.allCases where shortcut.place == .studio {
+            for chord in shortcut.chords { #expect(Shortcut.studio(try chord.event(in: window)) == shortcut, "\(chord.mark)") }
+        }
+    }
+
+    /// The overview lists every shortcut once, so none can be added without being shown.
+    @Test func theOverviewListsEveryShortcutOnce() {
+        let listed = Shortcut.groups.flatMap(\.lines).flatMap(\.shortcuts)
+        #expect(listed.count == Shortcut.allCases.count)
+        #expect(Set(listed) == Set(Shortcut.allCases))
+    }
+
+    @Test func lettersWithoutCommandAreNoShortcut() throws {
+        let window = QuietWindow(content: NSView())
+        for letter in "abcdefghijklmnopqrstuvwxyz0123456789+-=" {
+            #expect(Shortcut.studio(try KeyChord(.character(letter), []).event(in: window)) == nil)
+        }
+        for (key, held) in [(KeyChord.Key.character("z"), KeyChord.Held([.command, .option])), (.escape, .command), (.delete, .command), (.character("n"), [.command, .shift])] {
+            #expect(Shortcut.studio(try KeyChord(key, held).event(in: window)) == nil)
+        }
+    }
+
+    /// A text being typed in keeps every key but the ones for Find and to close it.
+    @Test func aFieldKeepsItsKeys() throws {
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        let window = QuietWindow(content: text)
+        window.makeFirstResponder(text)
+        for shortcut in Shortcut.allCases where shortcut.place == .studio {
+            for chord in shortcut.chords { #expect(Shortcut.studio(try chord.event(in: window), in: window) == ([.find, .close].contains(shortcut) ? shortcut : nil)) }
+        }
+        // While a letter is being put together, as in Japanese, Escape is for that.
+        text.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 0, length: 0))
+        #expect(Shortcut.studio(try Shortcut.close.chords[0].event(in: window), in: window) == nil)
+    }
+
+    /// On a French keyboard the digits need Shift and the question mark too.
+    @Test func otherKeyboardsReachTheSameShortcuts() throws {
+        let window = QuietWindow(content: NSView())
+        func press(_ typed: String, _ plain: String, _ code: UInt16, _ held: NSEvent.ModifierFlags) throws -> Shortcut? {
+            Shortcut.studio(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: held, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: typed, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code
+            )))
+        }
+        #expect(try press("&", "&", 18, .command) == .everything)
+        #expect(try press("à", "à", 29, .command) == .fullSize)
+        #expect(try press("?", "?", 46, .shift) == .shortcuts)
+        // Where the A is on a French keyboard, which types it with the key of a Q.
+        #expect(try press("a", "a", 12, .command) == .pickAll)
+    }
+}

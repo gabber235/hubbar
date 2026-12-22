@@ -67,59 +67,65 @@ struct StudioPositionCleanupTests {
         #expect(target.document == start)
     }
 
-    /// Removing a source drops its position, without an undo step of its own: the source itself
-    /// is not on the undo history, so that step would undo nothing anyone can see.
-    @Test func aRemovedSourceTakesItsPositionWithoutAnUndoStep() {
+    /// A studio over a config held here, with one thing picked.
+    private final class Rig {
+        var layout: HubbarCore.Layout
+        var sources: [SourceConfig]
+        var refusal: String?
         let content = Sample.small
-        var layout = content.layout
-        let source = content.sources[0].id
-        layout.canvas[.source(source)] = CanvasPoint(x: 1, y: 2)
-        var removed: [String] = []
-        let studio = InfiniteCanvasStudio(
-            layout: Binding(get: { layout }, set: { layout = $0 }),
-            content: content,
-            actions: StudioActions(deleteSource: { id in
-                removed.append(id)
-                return nil
-            })
-        )
 
-        #expect(studio.removeSource(source))
-        #expect(removed == [source])
-        #expect(layout.canvas[.source(source)] == nil)
+        init() {
+            layout = content.layout
+            sources = content.sources
+            layout.canvas[.source(content.sources[0].id)] = CanvasPoint(x: 1, y: 2)
+        }
+
+        @MainActor func studio(picked: [StudioSelection]) -> InfiniteCanvasStudio {
+            InfiniteCanvasStudio(
+                layout: Binding(get: { self.layout }, set: { self.layout = $0 }),
+                content: content,
+                actions: StudioActions(replaceSources: { [self] next in
+                    if let refusal { return refusal }
+                    sources = next
+                    return nil
+                }),
+                picked: picked
+            )
+        }
     }
 
-    /// The tidy write after a source goes is no undo step.
-    @Test func aTidyIsNoUndoStep() {
-        var layout = Layout.standard
-        layout.canvas[.source("gone")] = CanvasPoint(x: 1, y: 2)
-        let start = StudioDocument(budgets: [], layout: layout)
-        let target = StudioEditorTests.Target(start)
-        let editor = StudioEditor()
-        var tidied = layout
-        tidied.canvas[.source("gone")] = nil
+    /// Removing a source drops its position in the same step.
+    @Test func aRemovedSourceTakesItsPosition() {
+        let rig = Rig(), source = rig.sources[0].id
+        rig.studio(picked: [.source(source)]).removePicked()
+        #expect(!rig.sources.contains { $0.id == source })
+        #expect(rig.layout.canvas[.source(source)] == nil)
+    }
 
-        editor.tidy(tidied, over: start, write: target.write)
+    /// Undo puts a removed source and its position back as one step.
+    @Test func undoPutsTheSourceAndItsPositionBack() {
+        let content = Sample.small, source = content.sources[0].id
+        var layout = content.layout
+        layout.canvas[.source(source)] = CanvasPoint(x: 1, y: 2)
+        let start = StudioDocument(budgets: [], layout: layout, sources: content.sources)
+        let target = StudioEditorTests.Target(start), editor = StudioEditor()
+        var next = start
+        next.sources.removeAll { $0.id == source }
+        next.layout.canvas[.source(source)] = nil
+
+        editor.applyAlone(.success(next), over: start, write: target.write)
         editor.changed(from: start, to: target.document)
-
-        #expect(target.document.layout == tidied)
-        #expect(!editor.history.canUndo)
+        #expect(target.document == next)
+        #expect(editor.undo(from: target.document, write: target.write))
+        #expect(target.document == start)
     }
 
-    /// A source the app refused to remove, or a studio with no way to remove one, keeps its
-    /// position.
+    /// A source the app refused to remove keeps its position.
     @Test func aSourceThatStaysKeepsItsPosition() {
-        let content = Sample.small
-        var layout = content.layout
-        let source = content.sources[0].id
-        layout.canvas[.source(source)] = CanvasPoint(x: 1, y: 2)
-        let binding = Binding(get: { layout }, set: { layout = $0 })
-
-        let refusing = InfiniteCanvasStudio(layout: binding, content: content, actions: StudioActions(deleteSource: { _ in "No" }))
-        #expect(!refusing.removeSource(source))
-        let without = InfiniteCanvasStudio(layout: binding, content: content)
-        #expect(!without.removeSource(source))
-
-        #expect(layout.canvas[.source(source)] == CanvasPoint(x: 1, y: 2))
+        let rig = Rig(), source = rig.sources[0].id
+        rig.refusal = "No"
+        rig.studio(picked: [.source(source)]).removePicked()
+        #expect(rig.sources.contains { $0.id == source })
+        #expect(rig.layout.canvas[.source(source)] == CanvasPoint(x: 1, y: 2))
     }
 }

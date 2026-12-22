@@ -11,6 +11,18 @@ struct CanvasOrganizerDrag: Equatable {
         /// The area's corner handle: only its size changes.
         case resizeArea(String)
         case moveNote(String)
+        /// Everything that is picked.
+        case moveGroup(CanvasGroup)
+
+        /// The one thing this moves.
+        var moved: StudioSelection? {
+            switch self {
+            case let .moveNode(node): StudioSelection(node)
+            case let .moveArea(id): .area(id)
+            case let .moveNote(id): .note(id)
+            case .resizeArea, .moveGroup: nil
+            }
+        }
     }
 
     var kind: Kind
@@ -30,6 +42,7 @@ struct CanvasOrganizerDrag: Equatable {
         case let .moveArea(id): return placed.movingArea(id, by: delta)
         case let .resizeArea(id): return canvas.resizingArea(id, by: delta)
         case let .moveNote(id): return canvas.movingNote(id, by: delta)
+        case let .moveGroup(group): return placed.moving(group, by: delta)
         }
     }
 }
@@ -41,13 +54,16 @@ struct CanvasOrganizerDrag: Equatable {
 struct CanvasAreaView: View {
     let area: CanvasArea
     let selected: Bool
+    /// Whether its name is being typed.
+    let open: Bool
     /// Drags one part of it.
     let drag: (CanvasOrganizerDrag.Kind) -> CanvasDragHandler
     let select: () -> Void
+    /// Starts renaming, and ends it.
+    let rename: () -> Void
+    let close: () -> Void
     /// Saves a new title, once, when renaming ends.
     let commitTitle: (String) -> Void
-    let retint: (CanvasTint) -> Void
-    let remove: () -> Void
 
     @State private var renaming = false
     /// The title being typed; the layout only hears of it when renaming ends.
@@ -69,14 +85,14 @@ struct CanvasAreaView: View {
             .overlay(alignment: .bottomTrailing) {
                 resizeHandle(tint: tint)
             }
-            .onChange(of: selected) { _, isSelected in
-                if !isSelected { finishRename() }
+            .onChange(of: open, initial: true) { _, isOpen in
+                if isOpen { startRename() } else { finishRename() }
             }
             .onDisappear(perform: finishRename)
     }
 
     private func startRename() {
-        select()
+        guard !renaming else { return }
         draft = area.title
         renaming = true
     }
@@ -85,6 +101,7 @@ struct CanvasAreaView: View {
         guard renaming else { return }
         renaming = false
         if draft != area.title { commitTitle(draft) }
+        close()
     }
 
     private func titlePill(tint: Color) -> some View {
@@ -95,8 +112,7 @@ struct CanvasAreaView: View {
                     .frame(minWidth: 90)
                     .fixedSize()
             } else {
-                Text(area.title.isEmpty ? "Untitled area" : area.title)
-                    .lineLimit(1)
+                CutText(area.title.isEmpty ? "Untitled area" : area.title)
             }
         }
         .font(Scale.body.weight(.semibold))
@@ -106,24 +122,13 @@ struct CanvasAreaView: View {
         .background(Ground.card, in: Capsule())
         .outline(Capsule().strokeBorder(selected ? Color.accentColor : tint.opacity(0.6), lineWidth: selected ? 2 : 1))
         .contentShape(Capsule())
-        .onTapGesture(count: 2, perform: startRename)
+        .onTapGesture(count: 2, perform: rename)
         .onTapGesture(perform: select)
         .canvasDrag(minimum: 3, drag(.moveArea(area.id)))
-        .contextMenu {
-            Button("Rename", action: startRename)
-            Menu("Color") {
-                ForEach(CanvasTint.allCases, id: \.self) { tint in
-                    Button { retint(tint) } label: {
-                        if tint == area.tint { Label(tint.rawValue.capitalized, systemImage: "checkmark") } else { Text(tint.rawValue.capitalized) }
-                    }
-                }
-            }
-            Divider()
-            Button("Delete area", role: .destructive, action: remove)
-        }
-        .help("Drag to move it with what is inside. Double click to rename.")
+        .help("Drag to move it with what is inside. Double click to rename.", .rename)
         .accessibilityAddTraits(.isButton)
         .findable("area:\(area.id)")
+        .picked(selected)
     }
 
     private func resizeHandle(tint: Color) -> some View {
@@ -145,12 +150,14 @@ struct CanvasAreaView: View {
 
 // MARK: Note
 
-/// A sticky note. A selected note edits in place; otherwise it shows its first line in bold.
+/// A sticky note. An open note edits in place; otherwise it shows its first line in bold.
 struct CanvasNoteView: View {
     nonisolated static let estimatedHeight: CGFloat = 110
 
     let note: CanvasNote
     let selected: Bool
+    /// Whether its text is being typed.
+    let open: Bool
     /// Drags one part of it.
     let drag: (CanvasOrganizerDrag.Kind) -> CanvasDragHandler
     let select: () -> Void
@@ -190,14 +197,15 @@ struct CanvasNoteView: View {
         .contentShape(shape)
         .onTapGesture(perform: select)
         .canvasDrag(minimum: 3, drag(.moveNote(note.id)), including: editing ? .subviews : .all)
-        .onChange(of: selected, initial: true) { _, isSelected in
-            if isSelected { startEditing() } else { finishEditing() }
+        .onChange(of: open, initial: true) { _, isOpen in
+            if isOpen { startEditing() } else { finishEditing() }
         }
         .onChange(of: focused) { _, isFocused in
             if !isFocused { save() }
         }
         .onDisappear(perform: finishEditing)
         .findable("note:\(note.id)")
+        .picked(selected)
     }
 
     private func startEditing() {

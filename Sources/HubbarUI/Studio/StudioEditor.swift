@@ -8,6 +8,16 @@ struct StudioWrite {
     /// Saves the budgets; returns why it could not, or nil when it did.
     var budgets: ([Config.Budget]) -> String?
     var layout: (HubbarCore.Layout) -> Void
+    /// Saves the sources; returns why it could not, or nil when it did.
+    var sources: ([SourceConfig]) -> String? = { _ in "Sources can't be changed here." }
+}
+
+/// One short line over the canvas about what was just done, and what takes it back.
+struct StudioWord: Equatable {
+    enum Offer: Equatable { case undo, redo }
+
+    let words: String
+    var offer: Offer?
 }
 
 /// The studio's edits outside the view: wire edits, undo and redo, and the notice that says why an
@@ -17,7 +27,12 @@ struct StudioWrite {
 final class StudioEditor {
     private(set) var history = StudioHistory()
     /// Why the last edit could not happen, shown until the next canvas action.
-    var notice: String?
+    var notice: String? {
+        didSet { if notice != nil { word = nil } }
+    }
+    /// What just happened, shown for a few seconds or until something else happens.
+    private(set) var word: StudioWord?
+    @ObservationIgnored private var wordTask: Task<Void, Never>?
     /// The document as of the latest change, for closures from an earlier render whose own inputs
     /// are stale.
     private(set) var latest: StudioDocument?
@@ -25,6 +40,7 @@ final class StudioEditor {
     private var putting: StudioDocument?
     /// Whether the next change is a step of its own (`separateNextChange`).
     private var nextIsSeparate = false
+    private var nextWords: String?
 
     init(history: StudioHistory = StudioHistory()) {
         self.history = history
@@ -37,20 +53,49 @@ final class StudioEditor {
 
     /// Makes the next change its own undo step, for a finished edit or a single action. Call it
     /// only right before a write that changes the document, so it never lingers onto a later change.
-    func separateNextChange() {
+    ///
+    /// `saying` tells what it did in a line over the canvas, for a change too large to follow.
+    func separateNextChange(saying words: String? = nil) {
         nextIsSeparate = true
+        nextWords = words
+    }
+
+    /// Takes `separateNextChange` back, when no change came of it.
+    func changeTogether() {
+        nextIsSeparate = false
+        nextWords = nil
     }
 
     /// Records a change the view saw, unless undo or redo made it.
     func changed(from old: StudioDocument, to new: StudioDocument, at now: Date = Date()) {
         latest = new
-        let separate = nextIsSeparate
-        nextIsSeparate = false
+        let separate = nextIsSeparate, words = nextWords
+        changeTogether()
         if new == putting {
             putting = nil
             return
         }
         history.record(old, at: now, separate: separate)
+        // Someone who removed something by mistake may not have seen what.
+        let change = StudioChange(from: old, to: new)
+        if words != nil || change.kind == .removed { say(words ?? change.words, offer: .undo) } else { word = nil }
+    }
+
+    /// Shows one short line for a few seconds.
+    func say(_ words: String, offer: StudioWord.Offer? = nil) {
+        word = StudioWord(words: words, offer: offer)
+        wordTask?.cancel()
+        wordTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(7))
+            if !Task.isCancelled { self?.word = nil }
+        }
+    }
+
+    func hush() { word = nil }
+
+    /// Says what a step back or forward changed, such as "Undone: Removed Claude".
+    private func tell(_ verb: String, _ old: StudioDocument, _ new: StudioDocument, offer: StudioWord.Offer) {
+        say("\(verb): \(StudioChange(from: old, to: new).words)", offer: offer)
     }
 
     /// Applies a wire edit and returns the edited document, or notes why it did not happen.
@@ -72,17 +117,8 @@ final class StudioEditor {
     func applyAlone(_ result: Result<StudioDocument, StudioRefusal>, over current: StudioDocument, write: StudioWrite) -> StudioDocument? {
         if case let .success(next) = result, next != current { nextIsSeparate = true }
         let applied = apply(result, over: current, write: write)
-        if applied == nil { nextIsSeparate = false }
+        if applied == nil { changeTogether() }
         return applied
-    }
-
-    /// Writes a layout that only tidies after a change made outside the studio's history (such as
-    /// a source removed from the config), so it is no undo step of its own.
-    func tidy(_ layout: HubbarCore.Layout, over current: StudioDocument, write: StudioWrite) {
-        var next = current
-        next.layout = layout
-        guard next != current else { return }
-        _ = put(next, over: current, write: write, restoring: true)
     }
 
     /// Steps back one change. History only moves once the step has been put back.
@@ -90,6 +126,7 @@ final class StudioEditor {
         var trial = history
         guard let previous = trial.undo(from: current), put(previous, over: current, write: write, restoring: true) else { return false }
         history = trial
+        tell("Undone", previous, current, offer: .redo)
         return true
     }
 
@@ -98,12 +135,18 @@ final class StudioEditor {
         var trial = history
         guard let next = trial.redo(from: current), put(next, over: current, write: write, restoring: true) else { return false }
         history = trial
+        tell("Redone", current, next, offer: .undo)
         return true
     }
 
-    /// Writes `next`: the budgets first, since the app may refuse them, then the layout.
+    /// Writes `next`: the budgets and sources first, since the app may refuse them, then the layout.
     private func put(_ next: StudioDocument, over current: StudioDocument, write: StudioWrite, restoring: Bool = false) -> Bool {
         if next.budgets != current.budgets, let problem = write.budgets(next.budgets) {
+            notice = problem
+            return false
+        }
+        if next.sources != current.sources, let problem = write.sources(next.sources) {
+            if next.budgets != current.budgets { _ = write.budgets(current.budgets) }
             notice = problem
             return false
         }
@@ -112,48 +155,5 @@ final class StudioEditor {
         latest = next
         if next.layout != current.layout { write.layout(next.layout) }
         return true
-    }
-}
-
-/// What a key press asks of the studio: Command Z undoes, Shift Command Z redoes, Command K opens
-/// Find or do anything, Command N opens the Add menu, Escape closes what is open and Delete removes
-/// what is selected. Command plus and minus zoom, Command 0 shows full size, Command 1 everything
-/// and Command 2 the selection.
-public enum StudioUndoKey: Equatable, Sendable {
-    case undo, redo, close, find, add, delete
-    case zoomIn, zoomOut, fullSize, everything, selection
-
-    /// The key as the studio takes it in `window`. A text field being edited keeps its keys, for its
-    /// own undo and cancel too, except the one for Find.
-    @MainActor public init?(_ event: NSEvent, in window: NSWindow) {
-        self.init(event)
-        if self != .find, Self.isTyping(in: window) { return nil }
-    }
-
-    @MainActor public static func isTyping(in window: NSWindow) -> Bool {
-        window.firstResponder is NSText || window.firstResponder is KeyKeeper
-    }
-
-    public init?(_ event: NSEvent) {
-        guard event.type == .keyDown else { return nil }
-        // The keypad and the arrow marks say how a key was made, not what was held with it.
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        switch (event.keyCode, flags) {
-        case (53, []): self = .close
-        case (51, []), (117, []): self = .delete
-        default:
-            switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
-            case ("z", .command): self = .undo
-            case ("z", [.command, .shift]): self = .redo
-            case ("k", .command): self = .find
-            case ("n", .command): self = .add
-            case ("+", .command), ("=", .command), ("+", [.command, .shift]): self = .zoomIn
-            case ("-", .command): self = .zoomOut
-            case ("0", .command): self = .fullSize
-            case ("1", .command): self = .everything
-            case ("2", .command): self = .selection
-            default: return nil
-            }
-        }
     }
 }

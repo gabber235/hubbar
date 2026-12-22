@@ -144,8 +144,8 @@ struct CanvasAreasTests {
             "pool:spare": CanvasPoint(x: 10, y: 10),
             "pool:far": CanvasPoint(x: 900, y: 10),
         ]
-        #expect(organized.unsavedSpots(carriedBy: "coding", drawn: drawn) == ["pool:spare": CanvasPoint(x: 10, y: 10)])
-        #expect(organized.unsavedSpots(carriedBy: "gone", drawn: drawn).isEmpty)
+        #expect(organized.unsavedSpots(carriedBy: CanvasGroup(areas: ["coding"]), drawn: drawn) == ["pool:spare": CanvasPoint(x: 10, y: 10)])
+        #expect(organized.unsavedSpots(carriedBy: CanvasGroup(areas: ["gone"]), drawn: drawn).isEmpty)
     }
 
     /// Saved views are numbered after the highest number in use, and can be renamed and deleted.
@@ -185,21 +185,21 @@ struct CanvasAreasTests {
         let links = StudioLinks.links(in: StudioDocument(budgets: budgets, layout: content.layout), world: world)
         #expect(links.count > 2)
 
-        #expect(StudioSelection.emphasizedLinks(for: nil, in: links) == nil)
-        #expect(StudioSelection.emphasizedLinks(for: .area("coding"), in: links) == nil)
+        #expect(StudioSelection.emphasizedLinks(for: [], in: links) == nil)
+        #expect(StudioSelection.emphasizedLinks(for: [.area("coding")], in: links) == nil)
 
-        let ofPool = StudioSelection.emphasizedLinks(for: .pool("claude"), in: links)
+        let ofPool = StudioSelection.emphasizedLinks(for: [.pool("claude")], in: links)
         let touching = Set(links.filter { $0.from == .pool("claude") || $0.to == .pool("claude") }.map(\.id))
         #expect(ofPool == touching)
         #expect(!touching.isEmpty && touching.count < links.count)
 
         for (selection, node) in [(StudioSelection.source("hub"), StudioNode.source("hub")), (.menuItem("main"), .item("main")), (.hoverPanel("pool-default"), .hover("pool-default"))] {
             let expected = Set(links.filter { $0.from == node || $0.to == node }.map(\.id))
-            #expect(StudioSelection.emphasizedLinks(for: selection, in: links) == expected)
+            #expect(StudioSelection.emphasizedLinks(for: [selection], in: links) == expected)
         }
 
         let link = links[0]
-        #expect(StudioSelection.emphasizedLinks(for: .link(link.id), in: links) == [link.id])
+        #expect(StudioSelection.emphasizedLinks(for: [.link(link.id)], in: links) == [link.id])
     }
 
     /// Undo puts a dragged area, and the nodes it carried, back where they were.

@@ -7,6 +7,8 @@ struct StudioAddMenu: View {
     let add: (StudioAddKind) -> Void
     let addSource: (StudioSourceChoice) -> Void
     var addItem: (StudioItemChoice) -> Void = { _ in }
+    /// What else a right click on the canvas offers, under the things to add.
+    var onCanvas: [StudioAction] = []
     let close: () -> Void
 
     @State var choosingSource = false
@@ -16,13 +18,13 @@ struct StudioAddMenu: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 if choosingSource || choosingItem {
-                    IconButton("chevron.left", "Back to everything you can add") { (choosingSource, choosingItem) = (false, false) }
+                    IconButton("chevron.left", "Back to everything you can add") { choose(source: false, item: false) }
                 }
                 Text(choosingSource ? "Add a source" : choosingItem ? "Add a menu bar item" : "Add")
                     .font(Scale.compact)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                IconButton("xmark", "Close (Escape)", action: close)
+                IconButton("xmark", "Close", .close, action: close)
             }
             .padding(.leading, choosingSource || choosingItem ? 2 : 8)
             .padding([.trailing, .top], 2)
@@ -40,19 +42,62 @@ struct StudioAddMenu: View {
                 ForEach(StudioAddKind.allCases) { kind in
                     StudioMenuRow(title: kind.title, summary: kind.summary, symbol: kind.symbol, more: kind == .source || kind == .menuBarItem) {
                         switch kind {
-                        case .source: choosingSource = true
-                        case .menuBarItem: choosingItem = true
+                        case .source: choose(source: true, item: false)
+                        case .menuBarItem: choose(source: false, item: true)
                         default: add(kind)
                         }
                     }
                 }
+                if !onCanvas.isEmpty {
+                    Divider().padding(.vertical, 4)
+                    ForEach(onCanvas, id: \.title) { action in
+                        StudioMenuRow(title: action.title, summary: "", symbol: action.symbol, shortcut: action.shortcut, dense: true) {
+                            close()
+                            action.run()
+                        }
+                        .disabled(!action.enabled)
+                    }
+                }
             }
         }
+        .environment(\.rowsAcross, 1)
         .padding(8)
         .frame(width: StudioAddSpot.menuSize.width)
         .findable("add-menu")
         .studioPanel()
+        .background { WindowReader(window: $window) }
     }
+
+    @State private var window: NSWindow?
+
+    /// Shows the kinds of one thing, or everything again. The keyboard goes along to the new rows.
+    private func choose(source: Bool, item: Bool) {
+        (choosingSource, choosingItem) = (source, item)
+        if KeyboardReach.shared.visible { KeyboardReach.enter(in: window) }
+    }
+}
+
+/// Tells a view which window it is in.
+struct WindowReader: NSViewRepresentable {
+    @Binding var window: NSWindow?
+
+    func makeNSView(context _: Context) -> Reader { Reader() }
+    func updateNSView(_ view: Reader, context _: Context) { view.found = { window = $0 } }
+
+    final class Reader: NSView {
+        var found: (NSWindow?) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = window
+            Task { @MainActor [weak self] in self?.found(window) }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// How many controls stand side by side where the arrows go from one to the next. Zero where
+    /// they do not.
+    @Entry var rowsAcross = 0
 }
 
 /// A row of the Add menu or of Find: an icon, a title, and what it is. The Add menu explains each
@@ -61,6 +106,7 @@ struct StudioMenuRow: View {
     let title: String
     let summary: String
     let symbol: String
+    var shortcut: Shortcut?
     var more = false
     /// Whether it is one line high.
     var dense = false
@@ -68,6 +114,7 @@ struct StudioMenuRow: View {
     let action: () -> Void
 
     @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         let shape = Corner.shape(Corner.control)
@@ -75,9 +122,10 @@ struct StudioMenuRow: View {
             HStack(spacing: 10) {
                 Tile(face: .symbol(symbol), size: dense ? 22 : 30)
                 if dense {
-                    Text(title).font(Scale.body.weight(.medium)).lineLimit(1)
+                    CutText(title).font(Scale.body.weight(.medium))
                     Spacer(minLength: 12)
                     Text(summary).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1).layoutPriority(-1)
+                    if let shortcut { KeyCap(shortcut.mark) }
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title).font(Scale.body.weight(.medium))
@@ -95,7 +143,8 @@ struct StudioMenuRow: View {
             .overlay { if highlighted { shape.strokeBorder(Color.accentColor.opacity(0.6)) } }
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bare)
+        .opacity(enabled ? 1 : 0.4)
         .accessibilityIdentifier("row:\(title)")
         .accessibilityAddTraits(highlighted ? .isSelected : [])
         .onHover { hovered = $0 }
@@ -105,6 +154,7 @@ struct StudioMenuRow: View {
 /// Find or do anything: type to find a box, a view or an action, then Return runs the one
 /// highlighted. Up and Down move the highlight; Escape closes.
 struct StudioCommandPalette: View {
+    var prompt = "Find or do anything"
     let commands: [StudioCommand]
     let close: () -> Void
 
@@ -119,7 +169,7 @@ struct StudioCommandPalette: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(Scale.compact).foregroundStyle(Palette.caption)
-                KeyboardField(prompt: "Find or do anything", text: typing, font: .preferredFont(forTextStyle: .title3)) { step in
+                KeyboardField(prompt: prompt, text: typing, font: .preferredFont(forTextStyle: .title3)) { step in
                     highlighted = min(max(highlighted + step, 0), max(0, self.found.count - 1))
                 } ended: { ending in
                     switch ending {
@@ -132,7 +182,7 @@ struct StudioCommandPalette: View {
             .padding(12)
             Divider()
             if found.isEmpty {
-                Text("Nothing fits \"\(query)\"")
+                Text(query.isEmpty ? "Nothing to link yet. Add another box first." : "Nothing fits \"\(query)\"")
                     .font(Scale.body)
                     .foregroundStyle(Palette.caption)
                     .padding(16)
@@ -149,7 +199,7 @@ struct StudioCommandPalette: View {
                                         .padding(.top, index == 0 ? 2 : 10)
                                         .padding(.bottom, 2)
                                 }
-                                StudioMenuRow(title: command.title, summary: command.detail, symbol: command.symbol, dense: true, highlighted: index == highlighted) {
+                                StudioMenuRow(title: command.title, summary: command.detail, symbol: command.symbol, shortcut: command.shortcut, dense: true, highlighted: index == highlighted) {
                                     close()
                                     command.run()
                                 }
@@ -197,6 +247,8 @@ struct StudioLiveMenuBar: View {
     var openAlert: (StudioAlert) -> Void = { _ in }
     var troubles: [SourceTrouble] = []
     var openTrouble: (SourceTrouble) -> Void = { _ in }
+    /// What a right click on an item offers.
+    var menu: (String) -> [[StudioAction]] = { _ in [] }
     let open: (String) -> Void
 
     var body: some View {
@@ -225,6 +277,7 @@ struct StudioLiveMenuBar: View {
                 Button { open(item.id) } label: { itemLabel(item) }
                     .buttonStyle(LiveItemStyle(selected: selectedItemID == item.id))
                     .help("Edit \(item.name)")
+                    .contextMenu { ActionButtons(groups: menu(item.id)) }
                     .accessibilityIdentifier("live:\(item.id)")
             }
         }
@@ -241,6 +294,24 @@ struct StudioLiveMenuBar: View {
             MenuBarStrip(blocks: item.menuBar, content: content)
         } else {
             Text(item.name).font(MenuBarItem.font)
+        }
+    }
+}
+
+/// The same actions as a right click menu of SwiftUI's, for what does not lie on the canvas.
+private struct ActionButtons: View {
+    let groups: [[StudioAction]]
+
+    var body: some View {
+        ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+            if index > 0 { Divider() }
+            ForEach(group, id: \.title) { action in
+                Button(role: action.mark == .danger ? .destructive : nil, action: action.run) {
+                    Label(action.title, systemImage: action.symbol)
+                }
+                .keyboardShortcut(action.shortcut?.chords[0].swiftUI)
+                .disabled(!action.enabled)
+            }
         }
     }
 }

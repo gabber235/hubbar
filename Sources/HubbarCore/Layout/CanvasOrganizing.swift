@@ -145,6 +145,20 @@ public struct CanvasView: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Several things on the canvas that move together.
+public struct CanvasGroup: Equatable, Sendable {
+    /// By `StudioNode.id`.
+    public var nodes: Set<String>
+    public var areas: Set<String>
+    public var notes: Set<String>
+
+    public init(nodes: Set<String> = [], areas: Set<String> = [], notes: Set<String> = []) {
+        self.nodes = nodes
+        self.areas = areas
+        self.notes = notes
+    }
+}
+
 public extension CanvasLayout {
     /// The layout with the area moved by `delta`, carrying every node and note whose top left point
     /// lies inside the area's old rectangle, and every other area wholly inside it. Each thing moves
@@ -152,30 +166,34 @@ public extension CanvasLayout {
     /// never placed (it has no entry in `positions` and sits at its default spot) is not carried;
     /// the studio saves the spots it draws before it moves an area, so this holds for what is seen.
     func movingArea(_ id: String, by delta: CanvasPoint) -> CanvasLayout {
-        guard let index = areas.firstIndex(where: { $0.id == id }) else { return self }
-        let old = areas[index]
+        moving(CanvasGroup(areas: [id]), by: delta)
+    }
+
+    /// The layout with everything in `group` moved by `delta`. A picked area carries what is in it,
+    /// as `movingArea` does.
+    func moving(_ group: CanvasGroup, by delta: CanvasPoint) -> CanvasLayout {
+        let picked = areas.filter { group.areas.contains($0.id) }
+        func carried(_ x: Double, _ y: Double) -> Bool { picked.contains { $0.contains(CanvasPoint(x: x, y: y)) } }
         var next = self
-        next.areas[index].x += delta.x
-        next.areas[index].y += delta.y
-        for nested in next.areas.indices where nested != index && old.contains(areas[nested]) {
-            next.areas[nested].x += delta.x
-            next.areas[nested].y += delta.y
+        for index in areas.indices where group.areas.contains(areas[index].id) || picked.contains(where: { $0.id != areas[index].id && $0.contains(areas[index]) }) {
+            next.areas[index].x += delta.x
+            next.areas[index].y += delta.y
         }
-        for (node, point) in positions where old.contains(point) {
+        for (node, point) in positions where group.nodes.contains(node) || carried(point.x, point.y) {
             next.positions[node] = CanvasPoint(x: point.x + delta.x, y: point.y + delta.y)
         }
-        for noteIndex in next.notes.indices where old.contains(CanvasPoint(x: notes[noteIndex].x, y: notes[noteIndex].y)) {
-            next.notes[noteIndex].x += delta.x
-            next.notes[noteIndex].y += delta.y
+        for index in notes.indices where group.notes.contains(notes[index].id) || carried(notes[index].x, notes[index].y) {
+            next.notes[index].x += delta.x
+            next.notes[index].y += delta.y
         }
         return next
     }
 
-    /// Of the nodes drawn at `drawn`, those with no saved spot that lie inside the area. Moving an
-    /// area carries nodes by their saved spots, so these need saving first or they stay behind.
-    func unsavedSpots(carriedBy areaID: String, drawn: [String: CanvasPoint]) -> [String: CanvasPoint] {
-        guard let area = areas.first(where: { $0.id == areaID }) else { return [:] }
-        return drawn.filter { node, spot in positions[node] == nil && area.contains(spot) }
+    /// Of the nodes drawn at `drawn`, those with no saved spot that moving `group` moves. They are
+    /// moved by their saved spots, so these need saving first or they stay behind.
+    func unsavedSpots(carriedBy group: CanvasGroup, drawn: [String: CanvasPoint]) -> [String: CanvasPoint] {
+        let picked = areas.filter { group.areas.contains($0.id) }
+        return drawn.filter { node, spot in positions[node] == nil && (group.nodes.contains(node) || picked.contains { $0.contains(spot) }) }
     }
 
     mutating func setTitle(_ title: String, ofArea id: String) {
@@ -218,6 +236,18 @@ public extension CanvasLayout {
         let area = CanvasArea(x: center.x - 240, y: center.y - 160, tint: tint)
         areas.append(area)
         return area.id
+    }
+
+    /// Adds a new area around a rectangle, with room for its title and a margin, and returns its id.
+    @discardableResult
+    mutating func addArea(around x: Double, _ y: Double, width: Double, height: Double) -> String {
+        let margin: Double = 28
+        let id = addArea(centeredOn: CanvasPoint(x: 0, y: 0)), index = areas.count - 1
+        areas[index].x = x - margin
+        areas[index].y = y - margin - 12
+        areas[index].width = max(CanvasArea.minimumWidth, width + 2 * margin)
+        areas[index].height = max(CanvasArea.minimumHeight, height + 2 * margin + 12)
+        return id
     }
 
     /// Adds an empty note centered on `center` and returns its id.

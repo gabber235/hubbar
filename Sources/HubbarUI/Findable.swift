@@ -6,4 +6,7 @@ extension View {
     func findable(_ id: String) -> some View {
         accessibilityElement(children: .contain).accessibilityIdentifier(id)
     }
+
+    /// Says to VoiceOver, and so to tests, that this is picked on the canvas.
+    func picked(_ picked: Bool) -> some View { accessibilityAddTraits(picked ? .isSelected : []) }
 }

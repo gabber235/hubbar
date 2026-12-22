@@ -5,13 +5,14 @@ import SwiftUI
 /// the same card opens in place into the budget's editor, so the stack is changed where it is seen.
 struct BudgetCanvasCard: View {
     nonisolated static let closedWidth: CGFloat = 280
-    static let openWidth: CGFloat = 400
+    static let openWidth: CGFloat = 364
 
     let budget: Config.Budget
     /// Every budget, which each edit returns changed.
     let budgets: [Config.Budget]
     let content: MenuContent
     let open: Bool
+    var picked = false
     let portY: CGFloat
     let onSelect: () -> Void
     /// Saves an edit as one undo step. The edit is applied to the budgets as the studio holds them
@@ -40,10 +41,10 @@ struct BudgetCanvasCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if open { editor } else { summary }
+            if open { editor.environment(\.keyboardReach, true) } else { summary }
         }
         .frame(width: open ? Self.openWidth : Self.closedWidth, alignment: .leading)
-        .cardFace(selected: open)
+        .cardFace(selected: open || picked)
         .modifier(ReadableWhenOpen(open: open))
         .ports(in: Palette.used, out: Palette.used, at: portY, wire)
         .onTapGesture { if !open { onSelect() } }
@@ -152,12 +153,12 @@ struct BudgetCanvasCard: View {
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("budget-name")
                     .focused($focus, equals: .name)
-                    .onSubmit { focus = nil }
+                    .onSubmit(finishNaming)
                 TextField("Short", text: $short, prompt: Text(Pool.initials(name)))
                     .fieldFace()
                     .frame(width: 58)
                     .focused($focus, equals: .short)
-                    .onSubmit { focus = nil }
+                    .onSubmit(finishNaming)
                     .help("One to three letters for the menu bar")
                 if let activeAlert { AlertBadge(alert: activeAlert) }
             }
@@ -274,6 +275,7 @@ struct BudgetCanvasCard: View {
                 set: { on in edit { $0.settingLocalLogs(on, in: budget.id) } }
             ))
             .toggleStyle(.checkbox)
+            .reachable(press: { edit { $0.settingLocalLogs(budget.localLogs != true, in: budget.id) } })
             .font(Scale.body)
             .help("This Mac's Claude Code and Codex logs are this budget's history")
             Spacer()
@@ -454,6 +456,13 @@ struct BudgetCanvasCard: View {
         editing = false
         focus = nil
         adding = false
+    }
+
+    /// Return in a name. It saves by itself too: keys typed faster than the card is drawn end the
+    /// typing before SwiftUI ever said the field had the keyboard.
+    private func finishNaming() {
+        focus = nil
+        commitNames()
     }
 
     /// Saves the name and short name once, when editing them ends, so typing is one undo step.

@@ -21,6 +21,9 @@ public struct Element {
     /// Its tooltip, which names the buttons that show only an icon.
     public var help: String? { string("accessibilityHelp") }
 
+    /// Whether it is the chosen one, or one of those picked.
+    public var isSelected: Bool { node.isAccessibilitySelected?() ?? false }
+
     /// Where it is in its window, counted from the bottom left as AppKit's events are.
     public var frame: CGRect {
         window?.convertFromScreen(node.accessibilityFrame?() ?? .zero) ?? .zero

@@ -107,6 +107,38 @@ struct Tile: View {
     }
 }
 
+/// Words that may be cut at the end. The tooltip then has them in full; words that fit have none,
+/// since it would only repeat them.
+struct CutText: View {
+    let text: String
+    var lines = 1
+    @State private var shown = CGSize.zero
+    @State private var whole = CGSize.zero
+
+    init(_ text: String, lines: Int = 1) {
+        self.text = text
+        self.lines = lines
+    }
+
+    var body: some View {
+        Text(text)
+            .lineLimit(lines)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { shown = $0 }
+            .background(alignment: .topLeading) {
+                // The same words in the same width with nothing holding them back.
+                Text(text)
+                    .fixedSize(horizontal: lines == 1, vertical: true)
+                    .frame(width: lines == 1 ? nil : shown.width, alignment: .leading)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { whole = $0 }
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            .help(isCut ? text : "")
+    }
+
+    private var isCut: Bool { whole.width > shown.width + 1 || whole.height > shown.height + 1 }
+}
+
 /// The top of every card: what it is, its name, and one line under it that says the thing to know.
 struct CardHeader<Trailing: View>: View {
     let face: Tile.Face
@@ -129,7 +161,7 @@ struct CardHeader<Trailing: View>: View {
         HStack(alignment: .top, spacing: 10) {
             Tile(face: face)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(Scale.compact).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                CutText(name, lines: 2).font(Scale.compact).fixedSize(horizontal: false, vertical: true)
                 caption?.font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
             }
             .frame(minHeight: 32)
@@ -224,30 +256,33 @@ struct StudioButtonStyle: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == StudioButtonStyle {
-    static func studio(_ kind: StudioButtonStyle.Kind = .plain, fills: Bool = false) -> StudioButtonStyle {
-        StudioButtonStyle(kind: kind, fills: fills)
+extension PrimitiveButtonStyle where Self == ReachableButtonStyle<StudioButtonStyle> {
+    static func studio(_ kind: StudioButtonStyle.Kind = .plain, fills: Bool = false) -> Self {
+        ReachableButtonStyle(look: StudioButtonStyle(kind: kind, fills: fills))
     }
 }
 
-/// A small button that is only an icon. Its help is also what VoiceOver says.
+/// A small button that is only an icon. Its help is also what VoiceOver says; the tooltip adds the
+/// keys that do the same.
 struct IconButton: View {
     let symbol: String
     let help: String
+    let shortcut: Shortcut?
     var size: CGFloat = 22
     let action: () -> Void
 
-    init(_ symbol: String, _ help: String, size: CGFloat = 22, action: @escaping () -> Void) {
+    init(_ symbol: String, _ help: String, _ shortcut: Shortcut? = nil, size: CGFloat = 22, action: @escaping () -> Void) {
         self.symbol = symbol
         self.help = help
+        self.shortcut = shortcut
         self.size = size
         self.action = action
     }
 
     var body: some View {
         Button(action: action) { Image(systemName: symbol) }
-            .buttonStyle(IconButtonStyle(size: size))
-            .help(help)
+            .buttonStyle(ReachableButtonStyle(look: IconButtonStyle(size: size), corner: size * 0.27))
+            .help(shortcut.map { "\(help)  \($0.mark)" } ?? help)
             .accessibilityLabel(help)
     }
 }
@@ -307,7 +342,7 @@ struct Segments<Value: Hashable>: View {
                         .overlay { if chosen { Corner.shape(5).strokeBorder(Ground.edge) } }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bare)
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
@@ -462,7 +497,7 @@ struct EditorPane<Trailing: View, Content: View, Footer: View>: View {
                 HStack(spacing: 10) {
                     Tile(face: face)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(title).font(Scale.compact).lineLimit(2).accessibilityAddTraits(.isHeader)
+                        CutText(title, lines: 2).font(Scale.compact).accessibilityAddTraits(.isHeader)
                         if let kind { Text(kind).font(Scale.small).foregroundStyle(Palette.caption) }
                     }
                     Spacer(minLength: 0)
@@ -512,8 +547,15 @@ struct Choices<Value: Hashable>: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+        // The arrows go through the choices, since a menu only opens under a pointer.
+        .reachable(turn: turn)
         .accessibilityLabel(label)
         .accessibilityValue(choices.first { $0.value == selection }?.title ?? "")
+    }
+
+    private func turn(_ step: Int) {
+        guard let now = choices.firstIndex(where: { $0.value == selection }), choices.indices.contains(now + step) else { return }
+        selection = choices[now + step].value
     }
 }
 
@@ -534,6 +576,7 @@ struct SwitchRow: View {
             Text(title).font(Scale.body)
             Spacer(minLength: 12)
             Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityIdentifier(id ?? "")
+                .reachable(corner: 9, press: { isOn.toggle() })
         }
     }
 }
@@ -550,6 +593,7 @@ struct WidthSlider: View {
             Slider(value: Binding(get: { width }, set: { width = ($0 / 20).rounded() * 20 }), in: range)
                 .controlSize(.small)
                 .accessibilityLabel("Width")
+                .reachable(turn: { width = min(max(width + Double($0) * 20, range.lowerBound), range.upperBound) })
             Text("Wide")
         }
         .font(Scale.small)

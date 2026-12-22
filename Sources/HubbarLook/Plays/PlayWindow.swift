@@ -3,12 +3,9 @@ import HubbarStage
 import HubbarUI
 import Synchronization
 
-/// The plays' window. It never is the real key window, so the person's keyboard stays with their
-/// own app, yet it tells SwiftUI it is, so focus, text fields and keys behave as for a person.
-final class PlayWindow: QuietWindow {
+/// The plays' window, which notes what reaches it and who has the keyboard.
+final class PlayWindow: KeyedWindow {
     let trace = PlayTrace()
-
-    override var isKeyWindow: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
         let kind: String? = switch event.type {
@@ -59,8 +56,8 @@ enum PlayKeys {
                 return nil
             }
             guard let window, event.windowNumber == window.windowNumber else { return event }
-            let pans = event.keyCode == Player.Key.space.code && !StudioUndoKey.isTyping(in: window)
-            let studioTakesIt = pans || StudioUndoKey(event, in: window) != nil
+            let pans = event.keyCode == Player.Key.space.code && !Shortcut.isTyping(in: window) && !KeyboardReach.holdsControl(in: window)
+            let studioTakesIt = pans || Shortcut.studio(event, in: window) != nil
             guard !studioTakesIt else { return event }
             window.sendEvent(event)
             return nil

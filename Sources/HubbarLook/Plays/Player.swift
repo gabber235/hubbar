@@ -15,6 +15,9 @@ final class Player {
     private(set) var failures: [String] = []
     private let trace: PlayTrace
     private var window: QuietWindow { screen.window }
+    /// The right click menu that would be open now. A real one would open over the person's own
+    /// windows and wait for their mouse.
+    private(set) var menu: NSMenu?
 
     init(_ play: Play, filmingInto folder: URL?) {
         stage = play.stage()
@@ -29,6 +32,7 @@ final class Player {
         film = folder.map { Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
         window.showBehindEverything()
         PlayKeys.window = window
+        StudioMenu.show = { [weak self] menu, _, _ in self?.menu = menu }
     }
 
     // MARK: Checks
@@ -87,6 +91,23 @@ final class Player {
         let spot = stage.layout.canvas.positions[id] ?? CanvasPoint(x: 0, y: 0)
         let shown = try await screen.element(.id(id)).frame
         return CanvasPoint(x: spot.x + (point.x - shown.minX) / zoom, y: spot.y + (shown.maxY - point.y) / zoom)
+    }
+
+    // MARK: Right click menus
+
+    /// Picks a line of the open right click menu, or of a menu inside it.
+    func choose(_ titles: String...) async throws {
+        guard var open = menu else { throw StageError("no right click menu is open") }
+        menu = nil
+        for title in titles.dropLast() {
+            guard let inner = open.item(withTitle: title)?.submenu else { throw StageError("the menu has no \(title)") }
+            open = inner
+        }
+        let index = titles.last.map(open.indexOfItem(withTitle:)) ?? -1
+        guard index >= 0, open.item(at: index)?.isEnabled == true else { throw StageError("the menu can't do \(titles.joined(separator: ", ")): \(open.items.map(\.title))") }
+        open.performActionForItem(at: index)
+        try await screen.settle()
+        try await film?.beat()
     }
 
     // MARK: Pointer
