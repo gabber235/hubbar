@@ -116,7 +116,11 @@ struct LimitDisplayTests {
         content.savedResets = [a: SavedResets(count: 2, soonestExpiry: date("2026-12-09T00:00:00Z")), b: SavedResets(count: 1)]
         #expect(block.reading(content)?.value == "3")
         #expect(block.reading(content)?.caption == "first expires Wed 9 Dec")
-        #expect(Block(.savedResets, about: .one(.account, "b")).reading(content)?.value == "1")
+        #expect(block.reading(content)?.help.contains("not known") == false)
+        let undated = Block(.savedResets, about: .one(.account, "b")).reading(content)
+        #expect(undated?.value == "1")
+        #expect(undated?.caption == nil)
+        #expect(undated?.help.contains("When they expire is not known.") == true)
         #expect(bar(.savedResets, content) == "Saved resets 3 saved")
     }
 }

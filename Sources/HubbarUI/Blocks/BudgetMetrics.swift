@@ -194,7 +194,7 @@ extension MetricInfo {
             return [Reading(
                 title: "Saved resets", value: "\(saved.count)", unit: "saved", barUnit: saved.count == 1 ? " reset" : " resets",
                 caption: expiry.map { saved.count == 1 ? "expires \($0)" : "first expires \($0)" },
-                help: "\(entity.name) can clear its limits early this many times. Spend them where the provider offers it; hubbar only shows them."
+                help: "\(entity.name) can clear its limits early this many times. Spend them where the provider offers it; hubbar only shows them.\(expiry == nil ? " When they expire is not known." : "")"
             )]
         }
     }
