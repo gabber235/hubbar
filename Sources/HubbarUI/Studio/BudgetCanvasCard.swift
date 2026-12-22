@@ -47,6 +47,7 @@ struct BudgetCanvasCard: View {
         .background(Color(nsColor: .controlBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(open ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: open ? 1.5 : 1))
         .background(shape.stroke(Color.accentColor.opacity(open ? 0.16 : 0), lineWidth: 6))
+        .compositingGroup()
         .shadow(color: .black.opacity(open ? 0.18 : 0.07), radius: open ? 24 : 8, y: open ? 12 : 4)
         .overlay(alignment: .topLeading) {
             CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
@@ -145,6 +146,7 @@ struct BudgetCanvasCard: View {
                 TextField("Name", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .font(.headline)
+                    .accessibilityIdentifier("budget-name")
                     .focused($focus, equals: .name)
                     .onSubmit { focus = nil }
                 TextField("Short", text: $short)
@@ -212,6 +214,7 @@ struct BudgetCanvasCard: View {
                 ForEach(Array(budget.steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { handOver }
                     stepEditor(index: index, step: step)
+                        .findable("step:\(index)")
                 }
             }
             .padding(.horizontal, 10)
@@ -265,6 +268,7 @@ struct BudgetCanvasCard: View {
                 set: { on in edit { $0.settingAlert(Config.Budget.Alert(enabled: on, chance: alert.chance), in: budget.id) } }
             ))
             .toggleStyle(.switch)
+            .accessibilityIdentifier("alert-switch")
             .font(.callout)
             Picker("How likely", selection: Binding(
                 get: { alert.chance },
@@ -314,6 +318,7 @@ struct BudgetCanvasCard: View {
                         .scrollContentBackground(.hidden)
                         .scrollDisabled(true)
                         .focused($focus, equals: .note)
+                        .accessibilityIdentifier("budget-note")
                 }
                 .padding(6)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -486,6 +491,7 @@ struct BudgetCanvasCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("add:\(row.id)")
                 .font(.callout)
             }
         }

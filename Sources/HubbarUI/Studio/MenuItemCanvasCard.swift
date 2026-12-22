@@ -82,6 +82,7 @@ struct MenuItemCanvasCard: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(displayedCols, id: \.element.id) { index, column in
                     columnView(index, column)
+                        .findable("column:\(index)")
                         .zIndex(columnMenu == column.id ? 1 : 0)
                 }
                 if ghost { ghostColumn }
@@ -91,6 +92,7 @@ struct MenuItemCanvasCard: View {
         .frame(width: innerWidth + 28, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
+        .compositingGroup()
         .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
         .overlay(alignment: .topLeading) {
             CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
@@ -275,6 +277,7 @@ struct MenuItemCanvasCard: View {
         .frame(width: 168)
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+        .compositingGroup()
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
     }
 
@@ -329,6 +332,7 @@ struct MenuItemCanvasCard: View {
             }
         }
         .help("Add a column")
+        .findable("ghost-column")
     }
 
     private func chip(_ block: Block, in target: SurfaceTarget) -> some View {
@@ -346,6 +350,7 @@ struct MenuItemCanvasCard: View {
             selection = .block(block.id)
             activeTarget = target
         }
+        .findable("block:\(block.id)")
     }
 
     /// What a column is about, beside its title: one budget, machine or credit account, or a mix.

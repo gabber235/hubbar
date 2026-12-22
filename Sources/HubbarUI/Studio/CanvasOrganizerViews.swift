@@ -150,6 +150,7 @@ struct CanvasAreaView: View {
             Button("Delete Area", role: .destructive, action: remove)
         }
         .help("Drag to move the area and what is inside it. Double click to rename.")
+        .findable("area:\(area.id)")
     }
 
     private func resizeHandle(tint: Color) -> some View {
@@ -198,6 +199,7 @@ struct CanvasNoteView: View {
                     .frame(maxWidth: .infinity, minHeight: 14)
                     .contentShape(Rectangle())
                     .gesture(handlers.gesture(.moveNote(note.id)))
+                    .findable("note-grip")
                 editor
             } else {
                 reading
@@ -211,6 +213,7 @@ struct CanvasNoteView: View {
         .foregroundStyle(Palette.noteText)
         .background(Palette.noteFill, in: shape)
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Palette.noteBorder, lineWidth: selected ? 1.5 : 1))
+        .compositingGroup()
         .shadow(color: .black.opacity(0.10), radius: 8, y: 4)
         .contentShape(shape)
         .onTapGesture(perform: select)
@@ -222,6 +225,7 @@ struct CanvasNoteView: View {
             if !isFocused { save() }
         }
         .onDisappear(perform: finishEditing)
+        .findable("note:\(note.id)")
     }
 
     private func startEditing() {

@@ -118,6 +118,7 @@ struct StudioBlockPalette: View {
         }
         .studioBlockDrag(.palette(template), space: rootSpace, callbacks: dragCallbacks)
         .help(face.summary)
+        .findable("tile:\(template.id)")
     }
 
     /// Where a click adds a block: the surface last edited, else the first item's first column.
