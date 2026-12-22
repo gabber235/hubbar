@@ -742,12 +742,13 @@ struct Timeline: View {
             }
             .frame(height: labels == nil ? 8 : 12)
             if let labels {
-                HStack(spacing: 6) {
+                UnderMark(share: now) {
                     Text("now")
-                    Spacer(minLength: 4)
-                    Text(verbatim: labels.end)
-                    if let outcome = labels.outcome {
-                        Text(verbatim: outcome).foregroundStyle(color)
+                    HStack(spacing: 6) {
+                        Text(verbatim: labels.end)
+                        if let outcome = labels.outcome {
+                            Text(verbatim: outcome).foregroundStyle(color)
+                        }
                     }
                 }
                 .font(Scale.small)
@@ -757,6 +758,30 @@ struct Timeline: View {
         }
         .smoothly(value: [now, out ?? -1])
         .accessibilityHidden(true)
+    }
+
+    /// Its first label centered under a share of the width, its second at the end. Near either end the
+    /// first moves over just enough to stay whole and apart from the second.
+    struct UnderMark: SwiftUI.Layout {
+        let share: Double
+        static let gap: CGFloat = 8
+
+        static func start(share: Double, label: CGFloat, end: CGFloat, width: CGFloat) -> CGFloat {
+            max(0, min(width * min(max(share, 0), 1) - label / 2, width - end - gap - label))
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) -> CGSize {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            let least = sizes.reduce(Self.gap) { $0 + $1.width }
+            return CGSize(width: max(least, proposal.replacingUnspecifiedDimensions(by: CGSize(width: least, height: 0)).width), height: sizes.map(\.height).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) {
+            guard subviews.count == 2 else { return }
+            let label = subviews[0].sizeThatFits(.unspecified).width, end = subviews[1].sizeThatFits(.unspecified).width
+            subviews[0].place(at: CGPoint(x: bounds.minX + Self.start(share: share, label: label, end: end, width: bounds.width), y: bounds.minY), proposal: .unspecified)
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing, proposal: .unspecified)
+        }
     }
 
     /// Where the running out label starts: centered on its mark, kept inside the line, assuming
