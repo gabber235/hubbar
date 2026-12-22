@@ -51,6 +51,7 @@ struct StudioAlertLine: View {
             }
             .buttonStyle(.plain)
             .help(first.detail)
+            .accessibilityIdentifier("live-alert")
         }
     }
 

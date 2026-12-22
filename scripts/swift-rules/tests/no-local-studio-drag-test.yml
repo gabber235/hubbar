@@ -1,0 +1,5 @@
+id: no-local-studio-drag
+valid:
+  - 'DragGesture(minimumDistance: 5, coordinateSpace: .named(space))'
+invalid:
+  - 'DragGesture(minimumDistance: 5)'

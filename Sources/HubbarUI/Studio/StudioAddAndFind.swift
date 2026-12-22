@@ -60,6 +60,7 @@ struct StudioAddMenu: View {
         }
         .padding(8)
         .frame(width: StudioAddSpot.menuSize.width)
+        .findable("add-menu")
         .studioPanel()
     }
 }
@@ -103,6 +104,7 @@ struct StudioMenuRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("row:\(title)")
         .onHover { hovered = $0 }
     }
 }
@@ -126,6 +128,7 @@ struct StudioCommandPalette: View {
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($focused)
+                    .accessibilityIdentifier("find-field")
                     .onSubmit { run(found) }
                     .onKeyPress(.downArrow) {
                         highlighted = min(highlighted + 1, max(0, found.count - 1))
@@ -188,6 +191,7 @@ struct StudioCommandPalette: View {
                 .padding(.vertical, 7)
         }
         .frame(width: 520)
+        .findable("find")
         .fixedSize(horizontal: false, vertical: true)
         .studioPanel()
         .onAppear { focused = true }
@@ -241,6 +245,7 @@ struct StudioLiveMenuBar: View {
                     }
                     .buttonStyle(.plain)
                     .help("Open \(item.name) on the canvas")
+                    .accessibilityIdentifier("live:\(item.id)")
                 }
             }
             .padding(3)

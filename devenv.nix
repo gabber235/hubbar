@@ -1,9 +1,28 @@
-{ pkgs, lib, config, inputs, ... }:
+{ pkgs, config, ... }:
 
+let
+  # Fearlezz as its release ships it. Its flake would compile it, about four minutes in every CI
+  # leg. Move the version here, its hashes and .github/workflows/proof.yml together.
+  fearlezz = pkgs.stdenvNoCC.mkDerivation rec {
+    pname = "fearlezz";
+    version = "0.7.0";
+    arch = pkgs.stdenv.hostPlatform.parsed.cpu.name;
+    src = pkgs.fetchurl {
+      url = "https://github.com/fearlezz-dev/fearlezz/releases/download/v${version}/fearlezz-${arch}-apple-darwin.tar.gz";
+      sha256 = {
+        aarch64 = "f3a66020ca7a7c0357b7af11eefa2d7400dd6665140a1e6ac5206758a33b33a4";
+        x86_64 = "5b891499aeaab799da0d6de4549a2604a78cd0d672d1ab4eb8547736280b76ff";
+      }.${arch};
+    };
+    sourceRoot = ".";
+    dontFixup = true;
+    installPhase = "install -D $(find . -type f -name fearlezz) $out/bin/fearlezz";
+  };
+in
 {
   packages = [
     # Runs the checks fearlezz.toml lists, on this machine and in CI, and reports only what fails.
-    inputs.fearlezz.packages.${pkgs.stdenv.system}.default
+    fearlezz
     # Fearlezz's safety check scans each change with it, so the management key never lands here.
     pkgs.gitleaks
     # Fearlezz reads the stills and films with it to compare them with the base.
@@ -30,201 +49,64 @@
   stdenv = pkgs.stdenvNoCC;
 
   scripts = {
-    # Runs the unit tests, printing only failures and the summary.
+    # Runs every unit and interaction test, printing only failures and the summary. Give it
+    # `--filter <suite or test>` for one of them.
     test.exec = ''
       swift test --quiet "$@"
     '';
 
-    # Runs structural ast-grep rules over Swift sources inside devenv shell (Fearlezz 0.7.0 runs
-    # built-in [rule.*] outside devenv shell, where pkgs.ast-grep is not on PATH in CI).
+    # Draws the named stills, or all of them, into build/look and prints where.
+    still.exec = ''
+      cd "${config.devenv.root}"
+      swift run -q HubbarLook build/look/stills "$@"
+      echo "build/look/stills"
+    '';
+
+    # Plays the named plays, or all of them, with real events in a window behind every other one.
+    play.exec = ''
+      swift run -q HubbarLook play "$@"
+    '';
+
+    # The same, filmed into build/look/films.
+    film.exec = ''
+      cd "${config.devenv.root}"
+      swift run -q HubbarLook studio build/look/films "$@"
+    '';
+
+    # Runs the structural Swift rules (sgconfig.yml), each tried on its own test first, and writes
+    # what they find to the folder given. Not Fearlezz's own [rule.*]: those run outside this
+    # shell, where CI has no ast-grep.
     swift-rules.exec = ''
       set -euo pipefail
       out="$1"
-      root="${config.devenv.root}"
+      cd "${config.devenv.root}"
       mkdir -p "$out"
-      python3 - "$out/findings.jsonl" "$root" <<'PY'
-      import json, os, subprocess, sys, tempfile
-
-      out_path, root = sys.argv[1], os.path.realpath(sys.argv[2])
-
-      RULES = [
-          {
-              "id": "no-labeled-segmented-picker",
-              "level": "gate",
-              "paths": ["Sources/HubbarUI"],
-              "message": "A segmented Picker with a visible label squishes its label vertically inside narrow inspectors.",
-              "fix": "Put the label in a VStack above the Picker and add .labelsHidden() before .pickerStyle(.segmented).",
-              "yaml": """id: no-labeled-segmented-picker
-      language: swift
-      rule:
-        pattern: 'Picker($TITLE, selection: $SEL) { $$$BODY }.pickerStyle(.segmented)'
-      """,
-              "bad": 'Picker("Mode", selection: $mode) { Text("A") }.pickerStyle(.segmented)',
-              "good": 'Picker("Mode", selection: $mode) { Text("A") }.labelsHidden().pickerStyle(.segmented)',
-          },
-          {
-              "id": "no-force-try",
-              "level": "gate",
-              "paths": ["Sources"],
-              "message": "Force-trying crashes the app on runtime errors.",
-              "fix": "Handle the error with do/catch, try?, or propagate it.",
-              "yaml": """id: no-force-try
-      language: swift
-      rule:
-        pattern: 'try! $EXPR'
-      """,
-              "bad": "let data = try! encoder.encode(value)",
-              "good": "let data = try encoder.encode(value)",
-          },
-          {
-              "id": "no-debug-print",
-              "level": "flag",
-              "paths": ["Sources/HubbarCore", "Sources/HubbarUI"],
-              "message": "Debug print call left in library or UI code.",
-              "fix": "Remove the print call or surface structured status/errors through the model.",
-              "yaml": """id: no-debug-print
-      language: swift
-      rule:
-        any:
-          - pattern: 'print($$$ARGS)'
-          - pattern: 'debugPrint($$$ARGS)'
-      """,
-              "bad": 'print("debug", value)',
-              "good": 'logger.debug("state updated")',
-          },
-          {
-              "id": "no-local-studio-drag",
-              "level": "gate",
-              "paths": ["Sources/HubbarUI/Studio"],
-              "message": "DragGesture without coordinateSpace inside Studio scales deltas by canvas zoom and causes runaway drag speed.",
-              "fix": "Pass an explicit unscaled coordinateSpace (such as .named(Self.viewportSpace) or .named(space)).",
-              "yaml": """id: no-local-studio-drag
-      language: swift
-      rule:
-        any:
-          - pattern: 'DragGesture()'
-          - pattern: 'DragGesture(minimumDistance: $D)'
-      """,
-              "bad": "DragGesture(minimumDistance: 5)",
-              "good": "DragGesture(minimumDistance: 5, coordinateSpace: .named(space))",
-          },
-      ]
-
-      def run_scan(yaml_text, paths):
-          proc = subprocess.run(
-              ["ast-grep", "scan", "--inline-rules", yaml_text, "--json=stream"] + paths,
-              text=True,
-              capture_output=True,
-              cwd=root,
-          )
-          if proc.returncode not in (0, 1):
-              sys.stderr.write(proc.stderr or f"ast-grep failed with exit {proc.returncode}\n")
-              sys.exit(proc.returncode)
-          matches = []
-          for line in proc.stdout.splitlines():
-              line = line.strip()
-              if line:
-                  matches.append(json.loads(line))
-          return matches
-
-      findings = []
-      with tempfile.TemporaryDirectory() as tmp:
-          for rule in RULES:
-              # Self-test each rule against its bad and good snippets first.
-              bad_file = os.path.join(tmp, f"{rule['id']}_bad.swift")
-              good_file = os.path.join(tmp, f"{rule['id']}_good.swift")
-              with open(bad_file, "w", encoding="utf-8") as fh:
-                  fh.write(rule["bad"] + "\n")
-              with open(good_file, "w", encoding="utf-8") as fh:
-                  fh.write(rule["good"] + "\n")
-
-              if not run_scan(rule["yaml"], [bad_file]):
-                  sys.stderr.write(f"rule {rule['id']} self-test failed: bad snippet did not match\n")
-                  sys.exit(1)
-              if run_scan(rule["yaml"], [good_file]):
-                  sys.stderr.write(f"rule {rule['id']} self-test failed: good snippet matched unexpectedly\n")
-                  sys.exit(1)
-
-              existing = [p for p in rule["paths"] if os.path.exists(os.path.join(root, p))]
-              if not existing:
-                  continue
-              for hit in run_scan(rule["yaml"], existing):
-                  file_path = hit.get("file", "")
-                  if os.path.isabs(file_path):
-                      real = os.path.realpath(file_path)
-                      file_path = real[len(root) + 1:] if real.startswith(root + os.sep) else file_path
-                  line_no = hit.get("range", {}).get("start", {}).get("line", 0) + 1
-                  findings.append({
-                      "file": file_path,
-                      "line": line_no,
-                      "level": rule["level"],
-                      "rule": rule["id"],
-                      "message": rule["message"],
-                      "fix": rule["fix"],
-                  })
-
-      with open(out_path, "w", encoding="utf-8") as fh:
-          for item in findings:
-              fh.write(json.dumps(item) + "\n")
-      PY
+      ast-grep test --skip-snapshot-tests > "$out/rule-tests.log" || { cat "$out/rule-tests.log" >&2; exit 1; }
+      # A found error makes the scan exit 1; what it found is read below.
+      ast-grep scan --json=stream > "$out/scan.jsonl" || [ $? -eq 1 ]
+      python3 scripts/findings.py ast-grep < "$out/scan.jsonl" > "$out/findings.jsonl"
     '';
 
-    # Builds all Swift products and tests and emits every compiler warning in Sources/ or Tests/
-    # as Fearlezz JSONL findings so warnings on changed lines block at the working stage.
+    # Builds everything and writes every compiler warning in Sources/ and Tests/ to the folder
+    # given. A build says nothing about files it has no need to compile again, so each is touched
+    # first: a warning an earlier build already printed would otherwise be missed.
     swift-warnings.exec = ''
       set -euo pipefail
       out="$1"
-      root="${config.devenv.root}"
-      log="$out/swift-build.log"
+      cd "${config.devenv.root}"
       mkdir -p "$out"
-      set +e
-      swift build --build-tests > "$log" 2>&1
-      status=$?
-      set -e
-      python3 - "$log" "$out/findings.jsonl" "$root" <<'PY'
-      import json, os, re, sys
-
-      log_path, out_path, root = sys.argv[1], sys.argv[2], os.path.realpath(sys.argv[3])
-      ansi = re.compile(r"\x1b\[[0-9;]*m")
-      pattern = re.compile(r"^(.+?):(\d+):(\d+): (warning|error): (.+)$")
-      seen = set()
-      findings = []
-      with open(log_path, "r", encoding="utf-8", errors="replace") as fh:
-          for raw in fh:
-              clean = ansi.sub("", raw).rstrip("\n")
-              m = pattern.match(clean)
-              if not m:
-                  continue
-              file_path, line_s, _col, kind, msg = m.groups()
-              real = os.path.realpath(file_path) if os.path.exists(file_path) else file_path
-              if real.startswith(root + os.sep):
-                  rel = real[len(root) + 1:]
-              elif file_path.startswith("Sources/") or file_path.startswith("Tests/"):
-                  rel = file_path
-              else:
-                  continue
-              if not (rel.startswith("Sources/") or rel.startswith("Tests/")):
-                  continue
-              key = (rel, int(line_s), kind, msg)
-              if key in seen:
-                  continue
-              seen.add(key)
-              findings.append({
-                  "file": rel,
-                  "line": int(line_s),
-                  "level": "gate",
-                  "rule": "swift-" + kind,
-                  "message": msg,
-                  "fix": "Resolve the Swift compiler " + kind + " so the build stays warning-free.",
-              })
-      with open(out_path, "w", encoding="utf-8") as out:
-          for item in findings:
-              out.write(json.dumps(item) + "\n")
-      PY
-      if [ "$status" -ne 0 ]; then
-        cat "$log" >&2
-      fi
+      find Sources Tests -name '*.swift' -exec touch {} +
+      status=0
+      swift build --build-tests > "$out/swift-build.log" 2>&1 || status=$?
+      python3 scripts/findings.py swift-build . < "$out/swift-build.log" > "$out/findings.jsonl"
+      [ "$status" -eq 0 ] || cat "$out/swift-build.log" >&2
       exit "$status"
+    '';
+
+    # Tests the scripts in scripts/.
+    test-scripts.exec = ''
+      cd "${config.devenv.root}/scripts"
+      python3 -m unittest --quiet
     '';
 
     # Runs the Rust machine monitor agent unit tests.

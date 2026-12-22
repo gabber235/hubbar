@@ -7,3 +7,5 @@ devenv.local.nix
 .DS_Store
 dist/
 agent/target/
+/stills/
+__pycache__/

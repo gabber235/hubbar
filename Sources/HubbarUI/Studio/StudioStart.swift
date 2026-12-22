@@ -93,6 +93,7 @@ struct StudioStartView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .findable("start:\(point)")
         .studioPanel()
     }
 }

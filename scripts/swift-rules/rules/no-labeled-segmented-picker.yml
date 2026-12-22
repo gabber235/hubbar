@@ -1,0 +1,9 @@
+id: no-labeled-segmented-picker
+language: swift
+severity: error
+message: A segmented Picker with a visible label squishes its label vertically inside narrow inspectors.
+note: Put the label in a VStack above the Picker and add .labelsHidden() before .pickerStyle(.segmented).
+files:
+  - Sources/HubbarUI/**
+rule:
+  pattern: 'Picker($TITLE, selection: $SEL) { $$$BODY }.pickerStyle(.segmented)'

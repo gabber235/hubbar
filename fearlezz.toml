@@ -17,15 +17,16 @@ use = ["devenv", "safety", "commits", "actions", "github", "osv-scanner"]
 no_proof = ["*.md", "docs/**"]
 
 # The app targets macOS 27 and only builds on a Mac with Xcode, free on a public repo. CI splits
-# the proof into legs, one runner each, that run side by side: the checks a `job` names below go
-# to that job's leg (the stills, the films and app window, the studio plays), the rest to the plain
-# `macos` leg.
+# the proof into legs, one runner each, that run side by side. A leg sets its runner up and builds
+# from nothing, so checks that share a build share a leg: `look` draws and films from the debug
+# build of HubbarLook, `app` packages and records the release build of the app, and the plain
+# `macos` leg has the rest (tests, warnings, lints).
 [platform.macos]
 runs-on = "macos-26"
 os = "macos"
 default = true
 
-# The unit tests: hub and Usage Keeper parsing, forecasts, layout, config, Keychain. Their
+# Every unit, rendering and interaction test (README.md says which goes where). Their
 # coverage (lcov) lets Fearlezz name changed lines no test ran, and junit + test_files count tests
 # and prove red-before-green on fixes.
 [check.tests]
@@ -71,7 +72,14 @@ run = "cargo clippy --all-targets --quiet --message-format=json"
 findings = { read = "cargo", lints = ["clippy", "rustc"] }
 stage = "working"
 
-# Structural AST rules enforced via ast-grep inside devenv shell across Swift sources.
+# The scripts the checks run (scripts/).
+[check.scripts]
+run = "test-scripts"
+tests = { count = 'Ran (\d+) tests?' }
+stage = "working"
+light = true
+
+# Structural AST rules (scripts/swift-rules) enforced via ast-grep across Swift sources.
 [check.swift-rules]
 run = "swift-rules \"$FEARLEZZ_OUT\""
 findings = "jsonl"
@@ -83,7 +91,7 @@ light = true
 [check.look]
 run = "swift run -q HubbarLook \"$FEARLEZZ_OUT/stills\""
 stage = "look"
-job = "stills"
+job = "look"
 stills = "stills/**/*.png"
 
 # Films of the menu and the pop-up while the sample data steps from on track to running out and
@@ -92,25 +100,27 @@ stills = "stills/**/*.png"
 [check.motion]
 run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
-job = "films"
+job = "look"
 films = "films/**/*.mp4"
 
-# A film of the studio canvas driven by real AppKit pointer and key events: wires dragged,
-# refused, undone, redone and unlinked. It fails when any of those does not work, so it is the
-# proof for the canvas's gestures, which unit tests cannot reach. Needs Screen Recording.
+# Films of the studio driven by real AppKit pointer and key events: drags, scrolls, right clicks and
+# shortcuts (Sources/HubbarLook/Plays). It fails when any of those does not work, so it is the
+# proof for what only real events reach. `play` runs the same plays without filming. Needs Screen
+# Recording.
 [check.studio-play]
 run = "swift run -q HubbarLook studio \"$FEARLEZZ_OUT/studio\""
 stage = "look"
-job = "studio"
+job = "look"
 films = "studio/*.mp4"
 
 # The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
-# once with the same sample data as HubbarLook, so the still holds no one's accounts. Fearlezz
+# once with the same sample data as HubbarLook, so the still holds no one's accounts, behind every
+# other window and without taking focus. Fearlezz
 # records the window, which needs Screen Recording (CI's Mac runners have it).
 [check.app-look]
 run = 'app="$(build-app | tail -1)" && exec "$app/Contents/MacOS/Hubbar" --look'
 stage = "look"
-job = "films"
+job = "app"
 # The app never quits by itself, so Fearlezz stops it after a few seconds.
 record = { still = "window", seconds = 5 }
 
@@ -121,3 +131,7 @@ record = { still = "window", seconds = 5 }
 version = "Resources/Info.plist"
 files = ["dist/Hubbar-*.zip"]
 dry = "package-app"
+
+# Its dry run, beside the other check that needs the release build.
+[check."release/github"]
+job = "app"

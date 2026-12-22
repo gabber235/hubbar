@@ -1,0 +1,254 @@
+import AppKit
+import HubbarCore
+import HubbarStage
+import HubbarUI
+
+/// Plays one script into a studio window: aims at elements by name, sends real AppKit events
+/// through the app's own queue as a mouse and keyboard would, and checks what they did.
+///
+/// The person's own pointer and keyboard are never touched. The window sits behind everything,
+/// never becomes key and never beeps (`QuietWindow`).
+final class Player {
+    let stage: StudioStage
+    let screen: Screen
+    let film: Film?
+    private(set) var failures: [String] = []
+    private var window: QuietWindow { screen.window }
+
+    init(_ play: Play, filmingInto folder: URL?) {
+        stage = play.stage()
+        screen = stage.screen(animated: folder != nil, window: PlayWindow.init(content:))
+        let window = screen.window
+        film = folder.map { Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
+        window.showBehindEverything()
+        PlayKeys.window = window
+    }
+
+    // MARK: Checks
+
+    /// Checks that `condition` comes true.
+    func check(_ what: String, _ condition: () -> Bool) async throws {
+        do {
+            try await eventually(what, within: .seconds(5), condition)
+            pass(what)
+        } catch {
+            fail(what)
+        }
+        try await film?.beat()
+    }
+
+    /// Checks that `condition` still holds once everything came to rest, for what must not happen.
+    func checkStill(_ what: String, _ condition: () -> Bool) async throws {
+        try await screen.settle()
+        if condition() { pass(what) } else { fail(what) }
+        try await film?.beat()
+    }
+
+    private func pass(_ what: String) {
+        print("PASS \(what)")
+        PlayWatchdog.mark(what)
+    }
+
+    func fail(_ what: String) {
+        print("FAIL \(what)")
+        PlayWatchdog.mark(what)
+        failures.append(what)
+        let picture = FileManager.default.temporaryDirectory.appending(path: "hubbar-play-failed-\(failures.count).png")
+        if (try? screen.picture().write(to: picture)) != nil { print("     the window then: \(picture.path(percentEncoded: false))") }
+    }
+
+    // MARK: Where things are
+
+    /// An element once it shows and stopped moving.
+    func element(_ query: Query, in container: Query? = nil) async throws -> Element {
+        try await screen.settle()
+        return try await screen.element(query, inside: container)
+    }
+
+    func middle(of query: Query, in container: Query? = nil) async throws -> CGPoint {
+        let frame = try await element(query, in: container).frame
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// A point of the window counted from its top left, for spots on the bare canvas.
+    func bare(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: screen.size.height - y) }
+
+    /// The canvas point under a spot of the window, with the camera the studio opens with.
+    func world(_ point: CGPoint) -> CanvasPoint {
+        CanvasViewport().worldPoint(for: CGPoint(x: point.x, y: screen.size.height - point.y - InfiniteCanvasStudio.liveBarHeight))
+    }
+
+    // MARK: Pointer
+
+    enum Button { case left, right, control }
+
+    func click(_ query: Query, in container: Query? = nil, with button: Button = .left, times: Int = 1) async throws {
+        try await click(middle(of: query, in: container), with: button, times: times)
+    }
+
+    func click(_ point: CGPoint, with button: Button = .left, times: Int = 1) async throws {
+        let (down, up): (NSEvent.EventType, NSEvent.EventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
+        for count in 1 ... times {
+            mouse(down, point, clicks: count, flags: button == .control ? .control : [])
+            try await Task.sleep(for: .milliseconds(20))
+            mouse(up, point, clicks: count, flags: button == .control ? .control : [])
+            try await delivered()
+        }
+        try await screen.settle()
+        try await film?.beat()
+    }
+
+    func drag(from start: CGPoint, to end: CGPoint) async throws {
+        mouse(.leftMouseDown, start)
+        for step in 1 ... 30 {
+            let t = Double(step) / 30
+            mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+            try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(20))
+        }
+        try await delivered()
+        try await screen.settle()
+        try await film?.beat()
+        mouse(.leftMouseUp, end)
+        try await delivered()
+        try await screen.settle()
+        try await film?.beat()
+    }
+
+    /// A trackpad swipe up over `point`, which moves the content under it up.
+    func scroll(over point: CGPoint) async throws {
+        for _ in 0 ..< 20 {
+            // A mouse move made for this window carries the window; turned into a scroll it still
+            // does, where a scroll made from scratch goes to whatever window is in front.
+            guard let move = mouseEvent(.mouseMoved, point, clicks: 0, flags: []).cgEvent else { throw StageError("no event to scroll with") }
+            move.type = .scrollWheel
+            move.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            move.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -12)
+            move.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -1)
+            guard let event = NSEvent(cgEvent: move) else { throw StageError("no event to scroll with") }
+            post(event, "scroll at \(point)")
+            try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(16))
+        }
+        try await delivered()
+        try await screen.settle()
+        try await film?.beat()
+    }
+
+    private func mouse(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) {
+        post(mouseEvent(type, point, clicks: clicks, flags: flags), "\(type) at \(Int(point.x)), \(Int(point.y))")
+    }
+
+    private func mouseEvent(_ type: NSEvent.EventType, _ point: CGPoint, clicks: Int, flags: NSEvent.ModifierFlags) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks,
+            pressure: type == .leftMouseUp || type == .rightMouseUp ? 0 : 1
+        )!
+    }
+
+    // MARK: Keys
+
+    enum Key {
+        case letter(Character), enter, escape
+
+        var characters: String {
+            switch self {
+            case let .letter(letter): String(letter)
+            case .enter: "\r"
+            case .escape: "\u{1b}"
+            }
+        }
+
+        var code: UInt16 {
+            switch self {
+            case .letter("z"): 6
+            case .letter("k"): 40
+            case .letter("n"): 45
+            case .letter: 0
+            case .enter: 36
+            case .escape: 53
+            }
+        }
+    }
+
+    func press(_ key: Key, _ flags: NSEvent.ModifierFlags = []) async throws {
+        send(key, flags)
+        try await delivered()
+        try await screen.settle()
+        try await film?.beat()
+    }
+
+    /// Types into whatever has focus, one character at a time.
+    func type(_ text: String) async throws {
+        for character in text {
+            send(.letter(character), [])
+            try await delivered()
+            if film != nil { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        try await screen.settle()
+        try await film?.beat()
+    }
+
+    private func send(_ key: Key, _ flags: NSEvent.ModifierFlags) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: key.characters,
+                charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
+            )!
+            post(event, "key \(key)")
+        }
+    }
+
+    // MARK: Events
+
+    /// Queued like a real event rather than handed to the window: a text field that takes a press
+    /// waits in its own loop for the release to come through the app's queue.
+    private func post(_ event: NSEvent, _ what: String) {
+        PlayWatchdog.mark(what)
+        NSApplication.shared.postEvent(event, atStart: false)
+    }
+
+    /// Waits until the app took every event sent so far: a marker queued behind them came out.
+    private func delivered() async throws {
+        let marker = PlayKeys.nextMarker()
+        let event = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0, context: nil, subtype: PlayKeys.markerSubtype, data1: marker, data2: 0
+        )!
+        NSApplication.shared.postEvent(event, atStart: false)
+        try await eventually("the app takes the events") { PlayKeys.lastMarker >= marker }
+    }
+
+    func finish() async throws {
+        let unhandled = window.unhandledKeys
+        if unhandled.isEmpty { pass("every key pressed was handled") } else { fail("nothing handled \(unhandled.joined(separator: ", "))") }
+        try await film?.stop()
+        PlayKeys.window = nil
+        window.orderOut(nil)
+    }
+}
+
+/// One play's film, with the pauses that let a person follow it.
+final class Film {
+    private let window: NSWindow
+    private let file: URL
+    private var recording: FilmRecording?
+
+    init(_ window: NSWindow, file: URL) {
+        self.window = window
+        self.file = file
+    }
+
+    func start() async throws {
+        recording = try await FilmRecording(window, to: file)
+        try await Task.sleep(for: .seconds(1))
+    }
+
+    func beat() async throws { try await Task.sleep(for: .milliseconds(450)) }
+
+    func stop() async throws {
+        try await Task.sleep(for: .milliseconds(700))
+        try await recording?.stop()
+        print(file.path(percentEncoded: false))
+    }
+}

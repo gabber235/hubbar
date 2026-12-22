@@ -28,6 +28,8 @@ extension InfiniteCanvasStudio {
             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1.5))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .findable("editor")
+            .compositingGroup()
             .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                 openEditorSize = size

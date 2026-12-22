@@ -1,0 +1,5 @@
+id: no-force-try
+valid:
+  - 'let data = try encoder.encode(value)'
+invalid:
+  - 'let data = try! encoder.encode(value)'

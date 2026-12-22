@@ -301,6 +301,7 @@ public struct InfiniteCanvasStudio: View {
                             wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
+                        .findable(node.id)
                         .offset(x: pos.x, y: pos.y)
                         .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
@@ -329,6 +330,7 @@ public struct InfiniteCanvasStudio: View {
                             wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
+                        .findable(node.id)
                         .offset(x: pos.x, y: pos.y)
                         .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
@@ -350,6 +352,7 @@ public struct InfiniteCanvasStudio: View {
                             wire: wirePort(for: node, in: shownLayout, preview: preview)
                         )
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
+                        .findable(node.id)
                         .offset(x: pos.x, y: pos.y)
                         .gesture(nodeDragGesture(node: node, startPos: pos))
                     }
@@ -985,6 +988,7 @@ struct CanvasPort: View {
                         .onEnded(wire.ended)
                 )
                 .help("Drag to another box to link it")
+                .findable("wire-out")
                 .padding(-6)
         } else {
             dot.allowsHitTesting(false)
@@ -1089,6 +1093,7 @@ private struct SourceCanvasCard: View {
         .frame(width: 244)
         .background(Color(nsColor: .controlBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
+        .compositingGroup()
         .shadow(color: .black.opacity(selected ? 0.14 : 0.07), radius: selected ? 14 : 8, y: 4)
         .overlay(alignment: .topTrailing) {
             CanvasPort(color: Palette.used, wire: wire).offset(x: 5, y: portY - 5)
@@ -1168,6 +1173,7 @@ struct PoolCanvasCard: View {
         .frame(width: 244)
         .background(Color(nsColor: .controlBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
+        .compositingGroup()
         .shadow(color: .black.opacity(selected ? 0.14 : 0.07), radius: selected ? 14 : 8, y: 4)
         .overlay(alignment: .topLeading) {
             CanvasPort(color: Palette.used).offset(x: -5, y: portY - 5)
@@ -1260,6 +1266,7 @@ private struct HoverPanelCanvasCard: View {
         .frame(width: CGFloat(max(240, panel.width)) + 28, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: shape)
         .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 2 : 1))
+        .compositingGroup()
         .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 18 : 12, y: 6)
         .overlay(alignment: .topLeading) {
             CanvasPort(color: Palette.series(1)).offset(x: -5, y: portY - 5)

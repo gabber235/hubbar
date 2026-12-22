@@ -47,6 +47,7 @@ struct StudioProblemLine: View {
             }
             .buttonStyle(.plain)
             .help(first.message)
+            .accessibilityIdentifier("live-problem")
         }
     }
 

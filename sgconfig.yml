@@ -1,0 +1,6 @@
+# The structural Swift rules (`swift-rules` in devenv.nix runs them). A rule is one file with its
+# test beside it; severity error stops a change, warning only points at it.
+ruleDirs:
+  - scripts/swift-rules/rules
+testConfigs:
+  - testDir: scripts/swift-rules/tests

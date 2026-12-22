@@ -1,0 +1,5 @@
+id: no-labeled-segmented-picker
+valid:
+  - 'Picker("Mode", selection: $mode) { Text("A") }.labelsHidden().pickerStyle(.segmented)'
+invalid:
+  - 'Picker("Mode", selection: $mode) { Text("A") }.pickerStyle(.segmented)'

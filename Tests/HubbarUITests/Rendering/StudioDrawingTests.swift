@@ -1,0 +1,146 @@
+import Foundation
+@testable import HubbarCore
+import HubbarSample
+import HubbarStage
+@testable import HubbarUI
+import SwiftUI
+import Testing
+
+/// The studio says what it should in each state. The look tool's stills show how these states
+/// look; this says what must be in them.
+@MainActor
+struct StudioDrawingTests {
+    let content: MenuContent
+    let layout: HubbarCore.Layout
+    let budgets = [
+        Config.Budget(id: "claude", name: "Claude", steps: [.accounts(["a"]), .budget("agy")]),
+        Config.Budget(id: "agy", name: "Gemini", steps: [.accounts(["antigravity:gemini-models"])]),
+    ]
+
+    init() {
+        var layout = Sample.small.layout
+        layout.items[0].columns[0].blocks.append(Block(.cpu, about: .machine("mac-studio")))
+        layout.canvas.areas = [CanvasArea(id: "coding", title: "Coding", x: 20, y: 20, width: 320, height: 300, tint: .orange)]
+        layout.canvas.notes = [CanvasNote(id: "plan", text: "Plan\nClaude first", x: 400, y: 600), CanvasNote(id: "blank", x: 700, y: 600)]
+        layout.canvas.views = [CanvasView(id: "v1", name: "View 1", camera: CanvasCamera(x: 0, y: 0, zoom: 0.68))]
+        self.layout = layout
+        content = Sample.small.with(layout)
+    }
+
+    @Test func theCanvasShowsEveryBoxAreaNoteAndView() async throws {
+        let screen = try await draw(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets), 1100, 760,
+            says: ["CLIProxy Hub", "Mac Studio", "Coding", "Claude first", "View 1"]
+        )
+        for node in ["source:hub", "source:mac-studio", "source:openrouter", "pool:claude", "pool:agy", "item:main", "hover:pool-default", "area:coding", "note:plan", "note:blank"] {
+            #expect(screen.shows(.id(node)), "\(node)")
+        }
+        #expect(!screen.shows("editor"))
+    }
+
+    @Test(arguments: [
+        (StudioSelection.source("hub"), "Save Source"), (.source("mac-studio"), "Save Source"), (.source("openrouter"), "Save Source"),
+        (.menuItem("main"), "Default Hover Panel"), (.hoverPanel("pool-default"), "Hover Panel"),
+    ]) func selectingABoxOpensItsSettings(_ selection: StudioSelection, says words: String) async throws {
+        let screen = try await draw(
+            InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: selection), 1100, 760, says: [words]
+        )
+        #expect(screen.shows("editor"))
+    }
+
+    /// A block opens its settings beside the box that holds it: a menu bar item or a hover panel.
+    @Test func selectingABlockOpensItsSettings() async throws {
+        let blocks = [layout.items[0].menuBar.first, layout.hoverPanels[0].blocks.first]
+        for block in blocks {
+            let id = try #require(block?.id)
+            let screen = try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .block(id)), 1100, 760, says: [])
+            #expect(screen.shows("editor"), "\(id)")
+        }
+    }
+
+    @Test func aWireThatCantBeUnlinkedSaysWhy() async throws {
+        let world = StudioWorld(sources: content.sources, accounts: content.accounts, inUsePoolID: "claude")
+        let links = StudioLinks.links(in: StudioDocument(budgets: budgets, layout: layout), world: world)
+        let free = try #require(links.first { $0.locked == nil })
+        let locked = try #require(links.first { $0.locked != nil })
+        try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .link(free.id)), 1100, 760, says: ["Unlink"])
+        try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, selection: .link(locked.id)), 1100, 760, says: [#require(locked.locked)])
+    }
+
+    @Test func anAccountInNoBudgetOffersToMakeOne() async throws {
+        var content = content
+        let lone = Account(id: AccountID(rawValue: "c"), provider: .codex, label: "codex@example.com", status: .active, requestsServed: 0, recentRequests: [], sourceID: "hub")
+        content.accounts.append(lone)
+        content.pools.append(Pool(id: "c", name: "codex", accounts: [lone.id]))
+        let actions = StudioActions(renamePool: { _, _, _ in }, replaceBudgets: { _ in nil }, reorderPools: { _ in })
+        try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, actions: actions, selection: .pool("c")), 1100, 760, says: ["codex", "Create Budget"])
+    }
+
+    /// The library opens from the toolbar and from a plus line of the column being edited.
+    @Test func theBlockLibraryShowsItsTiles() async throws {
+        let column = SurfaceTarget.column(itemID: "main", columnID: layout.items[0].columns[0].id)
+        let places: [StudioBlockPalettePlace] = [.toolbar, .plusLine(StudioBlockDrag.DropTarget(target: column, index: 1), anchor: CGPoint(x: 400, y: 300))]
+        for place in places {
+            let screen = try await draw(
+                InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets, activeTarget: column, palettePlace: place), 1100, 760, says: []
+            )
+            #expect(screen.shows("tile:budget pace"))
+        }
+    }
+
+    /// Accounts used together, credits that run out, and a hand over to another budget.
+    @Test func anOpenBudgetShowsItsStack() async throws {
+        let stacks = [
+            Config.Budget(id: "claude", name: "Claude", short: "CL", steps: [.accounts(["a", "antigravity:gemini-models"]), .credits("openrouter")], localLogs: true),
+            Config.Budget(id: "empty", name: "Empty", steps: [.accounts([]), .budget("claude")]),
+        ]
+        var content = content
+        content.pools = Pool.resolve(budgets: stacks, accounts: content.accounts)
+        content.outlooks = [
+            "claude": PoolOutlook(pool: "claude", runOutChance: 0.9, runsOutAt: content.now.addingTimeInterval(86_400 * 2), spareAtReset: [:]),
+            "claude/2": PoolOutlook(pool: "claude/2", runOutChance: 0, runsOutAt: nil, spareAtReset: [Pool.creditsAccount("openrouter"): 30]),
+        ]
+        for (open, second) in [("claude", "OpenRouter"), ("empty", "Claude")] {
+            let screen = try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: stacks, selection: .pool(open)), 1100, 760, says: ["Add to the stack"])
+            let step = try #require(screen.find("step:1"))
+            #expect(step.all.contains { $0.words.contains(second) }, "\(step.all.map(\.words))")
+        }
+    }
+
+    /// The menu card draws each column's title and topic, an open column menu, an empty column's
+    /// hint, an empty menu bar, and the page tabs with their add button.
+    @Test func aMenuCardShowsItsColumnsTheirOpenMenuAndItsPages() async throws {
+        let content = Sample.small
+        var entry = MenuBarEntry(id: "main", name: "Main", menuBar: [], columns: [
+            MenuColumn(id: "budget", title: "Claude", blocks: [Block(.pace, about: .pool("claude"))]),
+            MenuColumn(id: "machine", blocks: [Block(.cpu, about: .machine("mac-studio"))]),
+            MenuColumn(id: "credit", blocks: [Block(.balance, about: .creditAccount("openrouter"))]),
+            MenuColumn(id: "mixed", blocks: [Block(.pace, about: .pool("claude")), Block(.cpu, about: .machine("mac-studio"))]),
+            MenuColumn(id: "empty"),
+        ])
+        let edits = MenuCardEdits(addColumn: {}, removeColumn: { _ in }, moveColumn: { _, _ in }, togglePresentation: {}, openLibrary: { _, _ in })
+        let wire = WirePort(space: "root", changed: { _ in }, ended: { _ in }, hoverVerdict: nil)
+        let callbacks = StudioDragCallbacks(changed: { _, _, _ in }, ended: { _, _, _ in })
+        for presentation in MenuBarEntry.Presentation.allCases {
+            entry.presentation = presentation
+            for (menu, active) in [("budget", "empty"), ("empty", "budget")] {
+                let card = MenuItemCanvasCard(
+                    entry: entry,
+                    content: content,
+                    selection: .constant(nil),
+                    activeTarget: .constant(.column(itemID: "main", columnID: active)),
+                    drag: nil,
+                    highlightedTarget: nil,
+                    ghostHot: presentation == .columns,
+                    dragCallbacks: callbacks,
+                    rootSpace: "root",
+                    portY: 40,
+                    edit: edits,
+                    wire: wire,
+                    columnMenu: menu
+                )
+                try await draw(card.coordinateSpace(name: "root"), 2000, 800, says: ["Main", "Claude", "Drag or click blocks to add to menu bar"] + (presentation == .columns ? ["Remove column", "72%", "$42.50"] : []))
+            }
+        }
+    }
+}

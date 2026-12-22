@@ -143,6 +143,25 @@ public enum Sample {
     public static let live = MenuContent(connection: .live, accounts: accounts, busy: AccountID(rawValue: "b"), quotas: quotas, plans: plans, now: now, pools: pools, outlooks: outlooks, stats: stats, sources: sources, sourceHealth: sourceHealth, machines: machines, credits: credits, locale: locale, timeZone: utc)
     public static let unconfigured = MenuContent(connection: .notConfigured, accounts: [], busy: nil, quotas: [:], now: now, locale: locale, timeZone: utc)
 
+    /// The sample's boxes at fixed spots on the studio canvas, all but the hover panel in view.
+    public static let studioSpots: [String: CanvasPoint] = [
+        "source:hub": CanvasPoint(x: 40, y: 40),
+        "source:antigravity": CanvasPoint(x: 40, y: 180),
+        "source:mac-studio": CanvasPoint(x: 40, y: 320),
+        "source:openrouter": CanvasPoint(x: 40, y: 460),
+        "pool:claude": CanvasPoint(x: 360, y: 40),
+        "pool:claude-spare": CanvasPoint(x: 360, y: 180),
+        "pool:c": CanvasPoint(x: 360, y: 320),
+        "pool:d": CanvasPoint(x: 360, y: 460),
+        "item:main": CanvasPoint(x: 700, y: 40),
+        "hover:pool-default": CanvasPoint(x: 1500, y: 40),
+    ]
+    public static let studioLayout: HubbarCore.Layout = {
+        var layout = live.layout
+        layout.canvas.positions = studioSpots
+        return layout
+    }()
+
     /// The busy Claude pool partway through more use: used, spare at the reset, the chance it runs
     /// out, and the hours used since the sample's last one. A refresh in the app moves the same way.
     public static func later(used: Double, spare: Double, chance: Double, runsOut: Date? = nil, hours: [Double]) -> MenuContent {

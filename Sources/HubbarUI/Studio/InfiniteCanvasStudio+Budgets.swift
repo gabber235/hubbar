@@ -42,6 +42,7 @@ extension InfiniteCanvasStudio {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { nodeSizes[node] = $0 }
+        .findable(node.id)
         .offset(x: pos.x, y: pos.y)
         .gesture(nodeDragGesture(node: node, startPos: pos))
         // The open card draws above every other node, so its editor is never covered.

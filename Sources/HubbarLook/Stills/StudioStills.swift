@@ -1,0 +1,83 @@
+import HubbarCore
+import HubbarSample
+import HubbarStage
+import HubbarUI
+import SwiftUI
+
+/// Every metric's settings at full length on both surfaces, and every look a metric offers, drawn
+/// as the block draws it.
+let inspectorStills: [Still] = [Surface.menu, .menuBar].flatMap { surface in
+    (LookSheet.blocks + Block.Topic.allCases.map { Block(id: "\($0.rawValue)-each", each: $0) }).map { block in
+        Still("inspector/\(surface.rawValue)-\(block.id)") {
+            var block = block
+            block.width = surface == .menuBar ? .regular : .wide
+            return InspectorStill(block: block, on: surface, content: Sample.live)
+        }
+    } + LookSheet.blocks.filter { LookSheet.hasLooks($0, on: surface) }.map { block in
+        Still("looks/\(surface.rawValue)-\(block.id)") { LookSheet(block: block, on: surface, content: Sample.live) }
+    }
+}
+
+/// The studio with nothing selected, with each kind of thing selected, and with each panel open.
+let studioStills: [Still] = [
+    Still("studio-canvas") { studio() },
+    Still("studio-inspector-menu-item") { studio(selection: .menuItem("main")) },
+    Still("studio-inspector-pool") { studio(selection: .pool("claude")) },
+    // An account in no budget: its panel's one action makes it a budget.
+    Still("studio-inspector-lone-account") { studio(selection: .pool("c")) },
+    Still("studio-inspector-source") { studio(selection: .source("openrouter")) },
+    Still("studio-inspector-source-anthropic") { studio(selection: .source("anthropic-credits")) },
+    Still("studio-inspector-hover") { studio(selection: .hoverPanel("pool-default")) },
+    Still("studio-inspector-block-pools") { studio(selection: .block("menu-pools")) },
+    Still("studio-inspector-block-accounts") { studio(selection: .block("menu-accounts")) },
+    Still("studio-inspector-link") { studio(selection: .link("source:hub->pool:claude")) },
+    Still("studio-inspector-link-locked") { studio(selection: .link("pool:claude-spare->item:main")) },
+    Still("studio-add-block") { studio(palettePlace: .toolbar) },
+    // A menu's column being edited: its plus lines, its menu button and the ghost column.
+    Still("studio-menu-column") { studio(activeTarget: .column(itemID: "main", columnID: "col-1")) },
+    Still("studio-add-menu") { studio(addMenuPlace: .toolbar) },
+    Still("studio-find") { studio(commandsOpen: true) },
+    // First run: an empty studio with its starting points.
+    Still("studio-first-run") {
+        var empty = Sample.live
+        empty.sources = []
+        return InfiniteCanvasStudio(layout: .constant(.standard), content: empty, actions: actions, thisMac: "Mac Studio")
+            .frame(width: StudioStage.size.width, height: StudioStage.size.height)
+    },
+]
+
+private func studio(
+    selection: StudioSelection? = nil, activeTarget: SurfaceTarget? = nil, palettePlace: StudioBlockPalettePlace? = nil,
+    addMenuPlace: StudioAddMenuPlace? = nil, commandsOpen: Bool = false
+) -> some View {
+    InfiniteCanvasStudio(
+        layout: .constant(arranged), content: withProblem, configuredBudgets: Sample.budgets, actions: actions,
+        selection: selection, activeTarget: activeTarget, palettePlace: palettePlace, addMenuPlace: addMenuPlace, commandsOpen: commandsOpen
+    )
+    .frame(width: StudioStage.size.width, height: StudioStage.size.height)
+}
+
+private let actions = StudioActions(reorderPools: { _ in }, reorderAccounts: { _ in })
+
+/// The sample with one more source, which can't be read.
+private let withProblem: MenuContent = {
+    var content = Sample.live
+    content.sources.append(SourceConfig(id: "anthropic-credits", kind: .cloudCredits, name: "Anthropic", options: ["provider": "anthropic"]))
+    content.sourceHealth["anthropic-credits"] = .failed("Anthropic Cost Reports require an Admin API key (sk-ant-admin...).")
+    return content
+}()
+
+/// Two columns, with every box where Arrange puts it.
+private let arranged: HubbarCore.Layout = {
+    var layout = Sample.live.layout
+    _ = layout.addColumn(to: "main", title: "Providers", width: 320)
+    let world = StudioWorld(sources: withProblem.sources, accounts: withProblem.accounts, inUsePoolID: withProblem.pool(.inUse)?.id)
+    layout.canvas.replacePositions(with: StudioGraph.arrangedPositions(
+        sources: withProblem.sources,
+        pools: StudioCanvas.cardPools(withProblem.pools, budgets: Sample.budgets),
+        items: layout.items,
+        hoverPanels: layout.hoverPanels,
+        links: StudioCanvas.links(in: StudioDocument(budgets: Sample.budgets, layout: layout), world: world)
+    ).positions)
+    return layout
+}()

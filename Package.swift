@@ -18,15 +18,28 @@ let package = Package(
         .target(name: "HubbarUI", dependencies: ["HubbarCore"]),
         // Fixed sample data on a pinned clock, for the look tool and the app's `--look` launch.
         .target(name: "HubbarSample", dependencies: ["HubbarCore", "HubbarUI"]),
+        // A stage to try the views on without disturbing anyone: a quiet window, its elements to read
+        // and press, and the studio over sample state. The tests, the plays and the films share it.
+        .target(name: "HubbarStage", dependencies: ["HubbarCore", "HubbarUI", "HubbarSample"]),
         // The menu bar app.
         .executableTarget(name: "Hubbar", dependencies: ["HubbarCore", "HubbarUI", "HubbarSample"]),
-        // Draws the views from fixed sample data into PNG stills for Fearlezz to compare, and with
-        // `motion` records short videos of them while the data changes.
-        .executableTarget(name: "HubbarLook", dependencies: ["HubbarCore", "HubbarUI", "HubbarSample"]),
+        // Draws the stills, plays real pointer and key events into the studio, and films both.
+        .executableTarget(
+            name: "HubbarLook",
+            dependencies: ["HubbarCore", "HubbarUI", "HubbarSample", "HubbarStage"],
+            swiftSettings: [.defaultIsolation(MainActor.self)]
+        ),
+        // Logic without views: parsing, forecasts, config, history, the layout document.
         .testTarget(
             name: "HubbarCoreTests",
-            dependencies: ["HubbarCore", "HubbarUI"],
+            dependencies: ["HubbarCore"],
             resources: [.copy("Fixtures")]
+        ),
+        // The views: what they work out (Models), what pressing them does (Interaction), and what
+        // they draw (Rendering).
+        .testTarget(
+            name: "HubbarUITests",
+            dependencies: ["HubbarCore", "HubbarUI", "HubbarSample", "HubbarStage"]
         ),
     ]
 )
