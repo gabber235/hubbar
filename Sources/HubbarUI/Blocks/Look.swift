@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The ways a metric can be drawn. Which ones it offers follows from the shapes of its data.
 enum Look: String, CaseIterable {
-    case none, icon, bar, ring, dial, battery, cells, againstTime, forecast, timeline, aheadBehind, speedometer, arrow
+    case none, icon, bar, headed, ring, dial, battery, cells, againstTime, forecast, timeline, aheadBehind, speedometer, arrow
     case compare, daysLeft, line, hours, dots, timer, strip, columns, filling, heat, total, list, table, symbol, light, dot
 
     var title: String {
@@ -11,6 +11,7 @@ enum Look: String, CaseIterable {
         case .none: "None"
         case .icon: "Icon"
         case .bar: "Bar"
+        case .headed: "Bar + forecast"
         case .ring: "Ring"
         case .dial: "Zone dial"
         case .battery: "Battery"
@@ -53,6 +54,8 @@ enum DataShape: CaseIterable {
     case share
     /// A part of a limit, with how much of its time has passed.
     case shareOfTime
+    /// A part of a limit, and where usual days take it before it resets.
+    case shareHeaded
     /// Used now, and where it is headed.
     case zones
     /// The way from now to the end of a window.
@@ -88,6 +91,7 @@ enum DataShape: CaseIterable {
         switch self {
         case .share: [.bar, .ring, .battery, .cells]
         case .shareOfTime: [.againstTime]
+        case .shareHeaded: [.headed]
         case .zones: [.bar, .ring, .cells, .dial]
         case .course: [.forecast, .timeline]
         case .status: [.symbol, .light, .dot]
@@ -138,6 +142,15 @@ struct Graph: Equatable {
         Graph(figures: [.againstTime: .bar(value, tick: passed, color: color)])
     }
 
+    /// A limit used this far (solid) and headed there (soft), in percent. The soft part warns by
+    /// itself, so a limit with room now that runs out later shows both.
+    static func shareHeaded(used: Double, headed: Double, color: Color, warning: Color) -> Graph {
+        Graph(figures: [.headed: .segments([
+            .init(id: "used", value: used, color: color),
+            .init(id: "usual", value: max(0, min(headed, 100) - used), color: Palette.soft(warning)),
+        ])])
+    }
+
     /// `used` and `headed` in percent.
     static func zones(used: Double, headed: Double, tone: Reading.Tone) -> Graph {
         let segments = zoneSegments(used: used, headed: headed, tone: tone)
@@ -148,14 +161,14 @@ struct Graph: Equatable {
     static func zoneSegments(used: Double, headed: Double, tone: Reading.Tone) -> [SegmentBar.Segment] {
         [
             .init(id: "used", value: used, color: tone.fill),
-            .init(id: "usual", value: max(0, min(headed, 100) - used), color: tone.fill.opacity(0.28)),
+            .init(id: "usual", value: max(0, min(headed, 100) - used), color: Palette.soft(tone.fill)),
         ]
     }
 
-    static func course(now: Double, used: Double, headed: Double, out: Double?, labels: TimelineLabels, color: Color) -> Graph {
+    static func course(now: Double, used: Double, headed: Double, out: Double?, labels: TimelineLabels, color: Color, today: Color) -> Graph {
         Graph(figures: [
             .forecast: .forecast(now: now, used: used, headed: headed, out: out, color: color),
-            .timeline: .timeline(now: now, out: out, color: color, labels: labels),
+            .timeline: .timeline(now: now, out: out, color: color, today: today, labels: labels),
         ])
     }
 

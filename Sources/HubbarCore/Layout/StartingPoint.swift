@@ -48,7 +48,6 @@ public enum StartingPoint: String, CaseIterable, Identifiable, Sendable {
                 Block(.pace, about: budget),
                 Block(.perDay, about: budget),
                 Block(each: .budget),
-                Block(each: .account),
             ])
         case .machines:
             ([Block(shows: [Block.Shown(.cpu), Block.Shown(.memory)], subject: .each(.machine), width: .compact)], [

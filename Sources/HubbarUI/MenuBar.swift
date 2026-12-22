@@ -60,15 +60,50 @@ public struct MenuBarStrip: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
-            ForEach(blocks) { block in
-                MenuBarItem(block: block, content: content)
+        HStack(spacing: 0) {
+            ForEach(Array(Self.parts(blocks, content).enumerated()), id: \.element.block.id) { index, part in
+                MenuBarItem(block: part.block, content: content, tags: part.tags)
+                    // What is about someone else stands a little further away.
+                    .padding(.leading, index == 0 ? 0 : part.continues ? 10 : 14)
             }
         }
-        .font(.system(size: 13, weight: .medium))
+        .font(MenuBarItem.font)
         .monospacedDigit()
         .fixedSize()
         .frame(height: 18)
+    }
+
+    /// One block of the strip, with what tells it from the blocks around it.
+    struct Part {
+        let block: Block
+        /// The short names to draw, by entity: where the strip is about several of a kind, and the
+        /// block before it is not about the same one.
+        let tags: [String: String]
+        /// Whether it goes on about whom the block before it was about.
+        let continues: Bool
+    }
+
+    @MainActor
+    static func parts(_ blocks: [Block], _ content: MenuContent) -> [Part] {
+        let shown = blocks.filter { BlockView.shows($0, content, on: .menuBar) }.map { ($0, content.entities($0.subject)) }
+        var known: [Block.Topic: [any BlockEntity]] = [:]
+        for entity in shown.flatMap(\.1) {
+            let topic = type(of: entity).topic
+            if known[topic, default: []].contains(where: { $0.key == entity.key }) == false { known[topic, default: []].append(entity) }
+        }
+        var before: String?
+        return shown.map { block, entities in
+            let ids = entities.map { "\(type(of: $0).topic) \($0.key)" }
+            defer { before = ids.last }
+            var tags: [String: String] = [:]
+            if !block.uses(on: .menuBar).contains(where: { $0.info?.place == .name }) {
+                for (entity, id) in zip(entities, ids) where id != before {
+                    let all = known[type(of: entity).topic] ?? []
+                    if all.count > 1 { tags[entity.key] = all.shortNames[entity.key] }
+                }
+            }
+            return Part(block: block, tags: tags, continues: ids.first == before)
+        }
     }
 
     @MainActor
@@ -89,12 +124,14 @@ public struct MenuBarStrip: View {
 
     @MainActor
     public static func summary(blocks: [Block], content: MenuContent) -> String {
-        blocks.flatMap { block in
-            content.entities(block.subject).flatMap { entity in
-                block.uses(on: .menuBar).flatMap { $0.readings(of: entity, content) }
+        parts(blocks, content).flatMap { part in
+            content.entities(part.block.subject).flatMap { entity in
+                part.block.uses(on: .menuBar).flatMap { $0.readings(of: entity, content) }.map { reading in
+                    let whose = part.tags[entity.key] != nil && !reading.title.contains(entity.name) ? "\(entity.name) " : ""
+                    return "\(whose)\(reading.title) \(reading.value)\(reading.unit.map { " \($0)" } ?? reading.barUnit ?? "")"
+                }
             }
         }
-        .map { "\($0.title) \($0.value)\($0.unit.map { " \($0)" } ?? $0.barUnit ?? "")" }
         .joined(separator: ", ")
     }
 }
@@ -103,17 +140,21 @@ public struct MenuBarStrip: View {
 /// number's word, each when asked. The tone colors the number. A block about each of several
 /// repeats for every one, with its short name before it.
 struct MenuBarItem: View {
+    static let font = Font.system(size: 13, weight: .medium)
+
     let block: Block
     let content: MenuContent
+    /// The short name before each entity that needs one; by itself a block names each of several.
+    var tags: [String: String]?
 
     var body: some View {
         let entities = content.entities(block.subject)
         let uses = block.uses(on: .menuBar)
-        let named = entities.count > 1 && !uses.contains { $0.info?.place == .name }
-        HStack(spacing: 10) {
+        let tags = tags ?? MenuBarStrip.parts([block], content).first?.tags ?? [:]
+        HStack(spacing: entities.count > 1 ? 14 : 10) {
             ForEach(entities, id: \.key) { entity in
                 HStack(spacing: 6) {
-                    if named { tag(entity.short) }
+                    if let name = tags[entity.key] { tag(name) }
                     ForEach(uses) { use in
                         let readings = use.readings(of: entity, content)
                         ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
@@ -140,6 +181,6 @@ struct MenuBarItem: View {
     }
 
     private func tag(_ text: String) -> some View {
-        Text(verbatim: text).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+        Text(verbatim: text).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.caption)
     }
 }

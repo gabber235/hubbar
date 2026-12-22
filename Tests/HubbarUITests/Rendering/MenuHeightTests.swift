@@ -1,5 +1,6 @@
 import AppKit
 @testable import HubbarCore
+import HubbarSample
 @testable import HubbarUI
 import SwiftUI
 import Testing
@@ -70,5 +71,17 @@ struct MenuHeightTests {
         let offered = menu.sizeThatFits(in: CGSize(width: natural.width, height: 2000))
         #expect(natural.height < 600)
         #expect(offered.height == natural.height, "natural \(natural) offered \(offered)")
+    }
+}
+
+@MainActor
+struct MenuWidthTests {
+    /// Both edges of a menu with columns keep the same air: its width is the columns' content, the
+    /// gaps between them, and one edge on each side.
+    @Test(arguments: [[320.0, 320], [200, 400, 280]]) func columnsLeaveTheSameAirOnBothSides(widths: [Double]) {
+        let entry = MenuBarEntry(name: "Main", columns: widths.map { MenuColumn(width: $0, blocks: [Block(.outlook, width: .wide)]) }, presentation: .columns)
+        let content = widths.map { max(240, $0) - 36 }.reduce(0, +)
+        let width = size(of: MenuView(content: Sample.live, entry: entry), offered: CGSize(width: 1400, height: 600)).width
+        #expect(Double(width) == content + 33 * Double(widths.count - 1) + 36)
     }
 }

@@ -75,6 +75,8 @@ public final class HubbarEngine {
     public private(set) var alerts: [StudioAlert] = []
     /// When a source last answered; relative times count from it.
     public private(set) var lastPoll: Date
+    /// Whether a refresh the person asked for still waits for a source.
+    public var refreshing: Bool { !awaited.isEmpty }
     /// Why the last change of a budget or an order was not saved.
     public private(set) var editProblem: String?
     /// Tells the person about an alert that just came on.
@@ -85,6 +87,8 @@ public final class HubbarEngine {
     /// Why this Mac's history could not be opened or written, by source; under "" for all.
     private var historyProblems: [String: String] = [:]
     private var syncs: [String: HistorySync] = [:]
+    /// The sources a refresh still waits for.
+    private var awaited: Set<String> = []
 
     @ObservationIgnored private let dependencies: Dependencies
     @ObservationIgnored private var history: HistoryStore?
@@ -157,6 +161,17 @@ public final class HubbarEngine {
         publish()
     }
 
+    /// Reads every source and its history now instead of at its own pace, and tries again what
+    /// could not be read at all: the config, or a source whose key was locked away.
+    public func refresh() {
+        if configProblem != nil { return start() }
+        let running = pollers
+        apply(config)
+        for poller in running.values { poller.readNow() }
+        awaited = Set(pollers.keys)
+        syncHistoryNow()
+    }
+
     private func openHistory() {
         guard history == nil else { return }
         do {
@@ -197,9 +212,11 @@ public final class HubbarEngine {
         syncs.removeValue(forKey: id)?.stop()
         historyProblems[id] = nil
         aggregator.remove(sourceID: id)
+        awaited.remove(id)
     }
 
     private func take(_ outcome: SourcePoller.Outcome, from id: String) {
+        awaited.remove(id)
         switch outcome {
         case let .answered(snapshot):
             aggregator.observe(snapshot)

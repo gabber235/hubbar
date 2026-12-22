@@ -70,6 +70,8 @@ private let withProblem: MenuContent = {
 /// Two columns, with every box where Arrange puts it.
 private let arranged: HubbarCore.Layout = {
     var layout = Sample.live.layout
+    // A list of accounts beside the budgets, which the standard menu folds into one.
+    layout.menu.append(Block(id: "menu-accounts", each: .account))
     _ = layout.addColumn(to: "main", title: "Providers", width: 320)
     let world = StudioWorld(sources: withProblem.sources, accounts: withProblem.accounts, inUsePoolID: withProblem.pool(.inUse)?.id)
     layout.canvas.replacePositions(with: StudioGraph.arrangedPositions(

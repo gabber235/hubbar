@@ -88,7 +88,7 @@ struct StatBlockTests {
     @Test func resetReadsInTheLocalesClock() {
         // Four days out: the day, with the time and distance below.
         #expect(read(.reset, content())?.value == "Wed")
-        #expect(read(.reset, content())?.caption == "Wed 08:31, in 4 days")
+        #expect(read(.reset, content())?.caption == "08:31, in 4 days")
     }
 
     @Test func smallSharesKeepADecimal() {

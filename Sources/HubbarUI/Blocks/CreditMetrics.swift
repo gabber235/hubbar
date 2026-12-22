@@ -10,7 +10,7 @@ extension MetricInfo {
         MetricInfo(.balance, "Balance", "The prepaid balance that is left, and how long it lasts.", symbol: "creditcard", shapes: [.share, .series], look: .bar, bar: .icon) { (credit: CreditSnapshot, ask) in
             guard let remaining = credit.remainingDollars else { return [spent(credit, title: credit.name, ask)] }
             let caption: String? = if let days = credit.runwayDays, let burn = credit.dailyBurnRate {
-                "~\(Int(days.rounded()))d left at \(money(burn))/d"
+                "\(Int(days.rounded())) days at \(money(burn)) a day"
             } else {
                 credit.spentTodayDollars > 0 ? "\(money(credit.spentTodayDollars)) today" : nil
             }
@@ -20,7 +20,7 @@ extension MetricInfo {
 
         MetricInfo(.runway, "Runway", "How many days the balance lasts at the recent rate.", symbol: "hourglass", bar: .icon) { (credit: CreditSnapshot, _) in
             guard let days = credit.runwayDays else { return [] }
-            return [Reading(title: "\(credit.name) Runway", value: "\(Int(days.rounded()))d", unit: "left", caption: credit.dailyBurnRate.map { "at \(money($0))/d" }, tone: credit.tone, help: "How many days \(credit.name) lasts at its recent rate.")]
+            return [Reading(title: "\(credit.name) Runway", value: "\(Int(days.rounded()))d", unit: "left", caption: credit.dailyBurnRate.map { "at \(money($0)) a day" }, tone: credit.tone, help: "How many days \(credit.name) lasts at its recent rate.", row: Int(days.rounded()) == 1 ? "1 day" : "\(Int(days.rounded())) days")]
         },
 
         MetricInfo(.spend, "Spend", "What the last 30 days cost.", symbol: "dollarsign.circle", shapes: [.amounts], look: .line, bar: .icon) { (credit: CreditSnapshot, ask) in
@@ -31,7 +31,7 @@ extension MetricInfo {
             var series = credit.series(ask.content, last: 14)
             series.average = credit.dailyBurnRate
             return [Reading(
-                title: "\(credit.name) Burn", value: money(credit.dailyBurnRate ?? credit.spentTodayDollars), unit: "/ day", barUnit: "/d", caption: "\(money(credit.spentTodayDollars)) today", tone: credit.tone,
+                title: "\(credit.name) Burn", value: money(credit.dailyBurnRate ?? credit.spentTodayDollars), unit: "a day", barUnit: "/d", caption: "\(money(credit.spentTodayDollars)) today", tone: credit.tone,
                 help: "Recent weighted daily burn on \(credit.name).", graph: series.values.isEmpty ? Graph() : .series(series)
             )]
         },
@@ -47,8 +47,8 @@ extension MetricInfo {
     private static func spent(_ credit: CreditSnapshot, title: String, _ ask: Ask) -> Reading {
         let amount = money(credit.spent30dDollars)
         return Reading(
-            title: title, value: amount, unit: "30d", caption: credit.spentTodayDollars > 0 ? "\(money(credit.spentTodayDollars)) today" : nil,
-            help: "\(credit.name): \(amount) spent over the last 30 days.", row: "\(amount) / 30d", graph: .amounts(credit.series(ask.content))
+            title: title, value: amount, unit: "in 30 days", caption: credit.spentTodayDollars > 0 ? "\(money(credit.spentTodayDollars)) today" : nil,
+            help: "\(credit.name): \(amount) spent over the last 30 days.", row: "\(amount) in 30 days", graph: .amounts(credit.series(ask.content))
         )
     }
 

@@ -182,11 +182,11 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func makePopoverView(entry: MenuBarEntry, content: MenuContent, button: NSStatusBarButton?) -> AnyView {
         AnyView(
-            MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button)) { [weak self] in
+            MenuView(content: content, entry: entry, maxHeight: maxPopoverHeight(for: button), openConnection: { [weak self] in
                 guard let self else { return }
                 self.closeAllPopovers()
                 self.openStudioWindow()
-            }
+            }, refresh: { [weak self] in self?.model.refresh() })
         )
     }
 

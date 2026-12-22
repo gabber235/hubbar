@@ -51,7 +51,7 @@ private extension Block {
     mutating func showEveryLimit() {
         switch subject {
         case .each(.budget) where shows == [Shown(.outlook, ["look": "bar"])]:
-            shows = Topic.budget.rowMetrics
+            shows = [Shown(.outlook, ["look": "bar"]), Shown(.used)]
         case .each(.account):
             shows = shows.flatMap { $0 == Shown(.used, ["look": "ring", "window": "all", "number": "off"]) ? [Shown(.savedResets), Shown(.used)] : [$0] }
         default: break

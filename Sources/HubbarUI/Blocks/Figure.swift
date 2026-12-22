@@ -43,7 +43,7 @@ enum Figure: Equatable {
     case forecast(now: Double, used: Double, headed: Double, out: Double?, color: Color)
     /// The window as a line from its start to the reset: time passed solid, the rest dashed, and
     /// where it runs out marked; in the menu, labels say when now, the end, and running out are.
-    case timeline(now: Double, out: Double?, color: Color, labels: TimelineLabels? = nil)
+    case timeline(now: Double, out: Double?, color: Color, today: Color, labels: TimelineLabels? = nil)
     /// The room filling up: used so far, then each day ahead as its own piece with its day under
     /// it, against the full bar; past the end the pieces turn to the warning color.
     case filling(used: Double, days: [Piece], color: Color)
@@ -63,7 +63,7 @@ enum Figure: Equatable {
 
     /// The same figure without words, for a small preview where they would not fit.
     var withoutLabels: Figure {
-        if case let .timeline(now, out, color, _) = self { return .timeline(now: now, out: out, color: color) }
+        if case let .timeline(now, out, color, today, _) = self { return .timeline(now: now, out: out, color: color, today: today) }
         return self
     }
 
@@ -109,13 +109,6 @@ enum FigureSize: Equatable {
         }
     }
 
-    var bar: CGFloat {
-        switch self {
-        case .menu: 6
-        case .menuBar, .row: 5
-        case .line: 4
-        }
-    }
 }
 
 /// Fine, then tight, then out: the colors of a dial's zones, in order.
@@ -130,7 +123,7 @@ struct FigureView: View {
     var body: some View {
         if figure.stretches, case let .menu(height) = size {
             // The names under columns come on top of the height, not out of it.
-            let height = labelsColumns ? height + 16 : height
+            let height = labelsColumns ? height + 18 : height
             shape.frame(minHeight: height, idealHeight: height, maxHeight: .infinity)
         } else {
             shape
@@ -143,7 +136,7 @@ struct FigureView: View {
         let barWidth = size.width(24)
         switch figure {
         case let .bar(value, tick, color):
-            Meter(value: value, tick: tick, color: color, height: size.bar).frame(width: barWidth)
+            Meter(value: value, tick: tick, color: color, height: Scale.bar).frame(width: barWidth)
         case let .ring(value, color):
             Ring(value: value, color: color, size: small ? 11 : 26, line: small ? 2 : 4)
         case let .battery(value, color):
@@ -154,13 +147,13 @@ struct FigureView: View {
         case let .dial(value, zones):
             Dial(value: value, zones: zones, size: small ? 15 : 36)
         case let .segments(segments):
-            SegmentBar(segments: segments, height: size.bar).frame(width: barWidth)
+            SegmentBar(segments: segments, height: Scale.bar).frame(width: barWidth)
         case let .donut(segments):
             SegmentRing(segments: segments, size: small ? 11 : 26, line: small ? 2.5 : 5)
         case let .list(segments):
             RankedList(segments: segments)
         case let .diverging(gap, color):
-            Diverging(gap: gap, color: color, height: size.bar).frame(width: barWidth)
+            Diverging(gap: gap, color: color, height: Scale.bar).frame(width: barWidth)
         case let .speedometer(gap, color):
             Speedometer(gap: gap, color: color, width: small ? 20 : 52, labels: !small)
         case let .arrow(direction, color):
@@ -169,8 +162,8 @@ struct FigureView: View {
                 .foregroundStyle(color)
         case let .pair(value, other, color):
             VStack(alignment: .leading, spacing: 4) {
-                Meter(value: value, color: color, height: 6)
-                Meter(value: other, color: color.opacity(0.35), height: 6)
+                Meter(value: value, color: color)
+                Meter(value: other, color: Palette.soft(color))
             }
         case let .allowance(days, level, usual, color):
             Allowance(days: days, level: level, usual: usual, color: color)
@@ -190,8 +183,8 @@ struct FigureView: View {
             DayCurve(today: today, usual: usual, now: now).frame(width: size.width(30), height: small ? 12 : nil)
         case let .forecast(now, used, headed, out, color):
             Forecast(now: now, used: used, headed: headed, out: out, color: color)
-        case let .timeline(now, out, color, labels):
-            Timeline(now: now, out: out, color: color, labels: small ? nil : labels).frame(width: barWidth)
+        case let .timeline(now, out, color, today, labels):
+            Timeline(now: now, out: out, color: color, today: today, labels: small ? nil : labels).frame(width: barWidth)
         case let .filling(used, days, color):
             Filling(used: used, days: days, color: color, labels: !small).frame(width: size.width(30))
         case let .dots(chance, color):
@@ -340,18 +333,18 @@ struct RankedList: View {
     let segments: [SegmentBar.Segment]
 
     var body: some View {
-        let long = segments.contains { $0.amount != nil }
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(segments.prefix(5)) { segment in
-                HStack(spacing: 6) {
-                    Text(verbatim: segment.id).foregroundStyle(.secondary).frame(width: long ? 116 : 52, alignment: .leading)
-                    Meter(value: segment.value / 100, color: segment.color, height: 5)
-                    Text(verbatim: segment.text).frame(width: long ? 48 : 30, alignment: .trailing)
+        let shown = segments.prefix(5)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(shown) { segment in
+                HStack(spacing: Scale.gap) {
+                    ColumnText(all: Set(shown.map(\.id)), alignment: .leading) { Text(verbatim: segment.id).foregroundStyle(Palette.caption) }
+                    Meter(value: segment.value / 100, color: segment.color).frame(minWidth: 24)
+                    ColumnText(all: Set(shown.map(\.text))) { Text(verbatim: segment.text) }.layoutPriority(1)
                 }
                 .help("\(segment.id): \(segment.text)")
             }
         }
-        .font(long ? .caption : .caption2)
+        .font(Scale.small)
         .lineLimit(1)
         .monospacedDigit()
     }
@@ -362,27 +355,31 @@ struct TableRows: View {
     let rows: [TableRow]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: rows.contains { $0.share != nil } ? Scale.gap : 5) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 6) {
-                    if let symbol = row.symbol {
-                        Image(systemName: symbol).font(.caption2).foregroundStyle(row.color)
+                VStack(alignment: .leading, spacing: Scale.line) {
+                    HStack(spacing: Scale.gap) {
+                        if let symbol = row.symbol {
+                            Image(systemName: symbol).imageScale(.small).foregroundStyle(Palette.caption)
+                        }
+                        Text(row.name).layoutPriority(1)
+                        if let detail = row.detail {
+                            Text(detail).foregroundStyle(Palette.caption)
+                        }
+                        Spacer(minLength: 0)
+                        ForEach(Array(row.values.enumerated()), id: \.offset) { index, value in
+                            ColumnText(all: Set(rows.compactMap { $0.values[safe: index] })) {
+                                Text(verbatim: value).foregroundStyle(index > 0 ? Palette.caption : row.isTight ? Palette.tightText : .primary)
+                            }
+                            .layoutPriority(2)
+                        }
                     }
-                    Text(row.name)
-                    if let detail = row.detail {
-                        Text(detail).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    ForEach(Array(row.values.enumerated()), id: \.offset) { index, value in
-                        Text(verbatim: value)
-                            .foregroundStyle(row.isTight && index == 0 ? Palette.tight : .secondary)
-                            .frame(minWidth: index > 0 ? 44 : nil, alignment: .trailing)
-                    }
+                    if let share = row.share { Meter(value: share, color: row.color) }
                 }
-                if let share = row.share { Meter(value: share, color: row.color) }
+                .accessibilityElement(children: .combine)
             }
         }
-        .font(.caption)
+        .font(Scale.small)
         .lineLimit(1)
         .monospacedDigit()
     }
@@ -392,24 +389,20 @@ struct TableRows: View {
 struct Diverging: View {
     let gap: Double
     let color: Color
-    var height: CGFloat = 6
+    var height: CGFloat = Scale.bar
 
     var body: some View {
-        GeometryReader { geometry in
-            let half = geometry.size.width / 2
-            let length = half * min(abs(gap), 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.track)
-                Rectangle().fill(color)
-                    .frame(width: length)
-                    .offset(x: gap >= 0 ? half : half - length)
-                Capsule().fill(Color.primary.opacity(0.75))
-                    .frame(width: 2, height: height + 6)
-                    .offset(x: half - 1)
+        Capsule().fill(Palette.track)
+            .overlay {
+                GeometryReader { geometry in
+                    let half = geometry.size.width / 2
+                    let length = half * min(abs(gap), 1)
+                    Rectangle().fill(color).frame(width: length).offset(x: gap >= 0 ? half : half - length)
+                }
+                .clipShape(Capsule())
             }
-        }
-        .frame(height: height)
-        .padding(.vertical, 3)
+            .overlay { Tick(at: 0.5) }
+            .frame(height: height)
         .smoothly(value: gap)
     }
 }
@@ -443,9 +436,9 @@ struct Speedometer: View {
                     Spacer()
                     Text("fast")
                 }
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .frame(width: width + 8)
+                .font(.system(size: 10))
+                .foregroundStyle(Palette.caption)
+                .frame(width: width + 12)
             }
         }
         .smoothly(value: gap)
@@ -502,7 +495,7 @@ struct Columns: View {
                         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                             let full = index == picked?.wrappedValue || series.done == nil && index == values.count - 1
                             VStack(spacing: 0) {
-                                Rectangle().fill(full ? series.color : series.color.opacity(0.35)).frame(height: max(1, height(value)))
+                                Rectangle().fill(full ? series.color : Palette.soft(series.color)).frame(height: max(1, height(value)))
                                 if index == 0, done > 0 { Rectangle().fill(series.color).frame(height: height(done)) }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: min(2, spacing)))
@@ -534,8 +527,8 @@ struct Columns: View {
                         Text(verbatim: values.count > 7 ? String(label.prefix(1)) : label).frame(maxWidth: .infinity)
                     }
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(Scale.small)
+                .foregroundStyle(Palette.caption)
                 .lineLimit(1)
             }
         }
@@ -558,7 +551,7 @@ struct DayCurve: View {
                     .foregroundStyle(LinearGradient(colors: [Palette.used.opacity(0.30), Palette.used.opacity(0.06)], startPoint: .top, endPoint: .bottom))
                     .interpolationMethod(.monotone)
             }
-            ForEach(Self.running(today), id: \.hour) { point in
+            ForEach(Self.running(today, until: now), id: \.hour) { point in
                 LineMark(x: .value("Hour", point.hour), y: .value("Today", point.total))
                     .foregroundStyle(Palette.used)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
@@ -575,12 +568,13 @@ struct DayCurve: View {
         .accessibilityHidden(true)
     }
 
-    /// The hours added up, starting from zero at midnight.
-    static func running(_ hours: [Double]) -> [(hour: Double, total: Double)] {
+    /// The hours added up, starting from zero at midnight. The hour under way ends at `now`, so
+    /// today never runs ahead of the clock.
+    static func running(_ hours: [Double], until now: Double = 24) -> [(hour: Double, total: Double)] {
         var total = 0.0
         return [(0, 0)] + hours.enumerated().map { index, value in
             total += value
-            return (Double(index + 1), total)
+            return (min(Double(index + 1), max(now, Double(index))), total)
         }
     }
 }
@@ -620,7 +614,7 @@ struct Hours: View {
                     ZStack(alignment: .bottom) {
                         // Every hour keeps a sliver, so quiet night hours still mark the axis.
                         RoundedRectangle(cornerRadius: 1).fill(Palette.track).frame(height: 2)
-                        RoundedRectangle(cornerRadius: 1).fill(color.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 1).fill(Palette.soft(color))
                             .frame(height: geometry.size.height * (usual[safe: hour] ?? 0) / top)
                         RoundedRectangle(cornerRadius: 1).fill(color)
                             .frame(height: geometry.size.height * (today[safe: hour] ?? 0) / top)
@@ -700,7 +694,10 @@ struct Piece: Equatable {
 struct Timeline: View {
     let now: Double
     let out: Double?
+    /// How the whole window goes.
     let color: Color
+    /// How it stands this moment: a short limit can hold back a budget that lasts.
+    let today: Color
     var labels: TimelineLabels?
 
     var body: some View {
@@ -710,7 +707,7 @@ struct Timeline: View {
             if let label = labels?.out, let out {
                 GeometryReader { geometry in
                     Text(verbatim: label)
-                        .font(.caption2)
+                        .font(Scale.small)
                         .foregroundStyle(Palette.out)
                         .lineLimit(1)
                         .fixedSize()
@@ -718,7 +715,7 @@ struct Timeline: View {
                         .alignmentGuide(.leading) { text in text[.leading] }
                         .offset(x: Self.labelOffset(at: out, width: geometry.size.width))
                 }
-                .frame(height: 12)
+                .frame(height: 14)
             }
             GeometryReader { geometry in
                 let width = geometry.size.width
@@ -735,7 +732,7 @@ struct Timeline: View {
                         Capsule().fill(Palette.out).frame(width: max(3, x(1) - x(out)), height: 3).offset(x: x(out), y: middle - 1.5)
                         Capsule().fill(Palette.out).frame(width: 2, height: geometry.size.height).offset(x: x(out) - 1)
                     }
-                    Circle().fill(color).frame(width: mark, height: mark).offset(x: x(now) - mark / 2, y: middle - mark / 2)
+                    Circle().fill(today).frame(width: mark, height: mark).offset(x: x(now) - mark / 2, y: middle - mark / 2)
                     // The reset: a filled end when the pool lasts, an empty one when it runs dry.
                     Circle().strokeBorder(out == nil ? color : Palette.out, lineWidth: 2)
                         .background(Circle().fill(out == nil ? color.opacity(0.35) : .clear))
@@ -753,8 +750,8 @@ struct Timeline: View {
                         Text(verbatim: outcome).foregroundStyle(color)
                     }
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(Scale.small)
+                .foregroundStyle(Palette.caption)
                 .lineLimit(1)
             }
         }
@@ -763,9 +760,9 @@ struct Timeline: View {
     }
 
     /// Where the running out label starts: centered on its mark, kept inside the line, assuming
-    /// a label of about 90 points.
+    /// a label of about 100 points.
     static func labelOffset(at share: Double, width: CGFloat) -> CGFloat {
-        let label: CGFloat = 90
+        let label: CGFloat = 100
         return min(max(0, width * Meter.clamp(share) - label / 2), max(0, width - label))
     }
 }
@@ -791,7 +788,7 @@ struct Filling: View {
                 HStack(spacing: gap) {
                     ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(index == 0 ? tint : tint.opacity(0.45))
+                            .fill(index == 0 ? tint : Palette.soft(tint))
                             .frame(width: max(0, width * piece.value / 100))
                     }
                     Spacer(minLength: 0)
@@ -811,9 +808,9 @@ struct Filling: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .frame(height: 11)
+                .font(.system(size: 10))
+                .foregroundStyle(Palette.caption)
+                .frame(height: 12)
             }
         }
         .smoothly(value: pieces.map(\.value))

@@ -7,6 +7,7 @@ import Testing
 struct BlockDragTests {
     @Test func studioBlockDragMovesAcrossColumnsIntoEmptyColumnAndReordersWithinColumn() throws {
         var layout = Layout.standard
+        layout.menu.append(Block(id: "menu-accounts", each: .account))
         let col1ID = try #require(layout.items.first?.columns.first?.id)
         let col2Optional = layout.addColumn(to: "main", title: "Providers", width: 320)
         let col2ID = try #require(col2Optional)

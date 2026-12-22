@@ -10,21 +10,19 @@ extension MetricInfo {
             let (snapshot, cpu) = (machine.snapshot, machine.snapshot.cpuPercent)
             let tone = Reading.Tone.of(cpu, tight: 65, out: 85)
             return [Reading(
-                title: "\(machine.name) CPU", value: cpu.percent, caption: String(format: "load %.2f · %d cores", snapshot.load1m, snapshot.cpuCores), tone: tone,
+                title: "\(machine.name) CPU", value: cpu.percent, caption: String(format: "load %.2f, %d cores", snapshot.load1m, snapshot.cpuCores), tone: tone,
                 help: String(format: "CPU usage on \(machine.name): %d%%, 1m load average %.2f.", Int(cpu.rounded()), snapshot.load1m),
                 graph: .share(cpu / 100, color: tone.fill) + machine.graph(\.cpuPercent, tone.fill)
             )]
         },
 
-        MetricInfo(.memory, "Memory", "How much of the machine's memory is in use.", symbol: "memorychip", shapes: [.share, .series], look: .bar, bar: .icon, rowTitle: "RAM") { (machine: MachineState, ask) in
+        MetricInfo(.memory, "Memory", "How much of the machine's memory is in use.", symbol: "memorychip", shapes: [.share, .series], look: .bar, bar: .icon, rowTitle: "Memory") { (machine: MachineState, _) in
             let (snapshot, percent) = (machine.snapshot, machine.snapshot.memoryPercent)
             let tone = Reading.Tone.of(percent, tight: 75, out: 90)
-            // Beside the CPU in a row, memory keeps a color of its own.
-            let color = ask.inRow && tone == .plain ? Palette.series(1) : tone.fill
             return [Reading(
-                title: "\(machine.name) Memory", value: percent.percent, caption: "\(gigabytes(snapshot.memoryUsedBytes)) / \(gigabytes(snapshot.memoryTotalBytes))", tone: tone,
+                title: "\(machine.name) Memory", value: percent.percent, caption: "\(gigabytes(snapshot.memoryUsedBytes)) of \(gigabytes(snapshot.memoryTotalBytes))", tone: tone,
                 help: "Memory used on \(machine.name): \(gigabytes(snapshot.memoryUsedBytes)) of \(gigabytes(snapshot.memoryTotalBytes)).",
-                graph: .share(percent / 100, color: color) + machine.graph(\.memoryPercent, color)
+                graph: .share(percent / 100, color: tone.fill) + machine.graph(\.memoryPercent, tone.fill)
             )]
         },
 
@@ -52,7 +50,7 @@ extension MetricInfo {
             let threads = machine.snapshot.t3Threads
             guard !threads.isEmpty else { return [] }
             return [Reading(
-                title: "T3 Code Threads · \(machine.name)", value: "\(threads.count)", unit: "T3", barUnit: " T3", help: "\(threads.count) T3 Code threads at work on \(machine.name).",
+                title: "\(machine.name) T3 threads", value: "\(threads.count)", unit: "T3", barUnit: " T3", help: "\(threads.count) T3 Code threads at work on \(machine.name).", row: threads.count == 1 ? "1 thread" : "\(threads.count) threads",
                 graph: .table(threads.prefix(4).map { TableRow(symbol: "terminal", name: $0.project, detail: String($0.threadID.prefix(11)), values: [$0.cpuPercent.percent, gigabytes($0.memoryBytes)]) })
             )]
         },
@@ -60,7 +58,7 @@ extension MetricInfo {
         MetricInfo(.processes, "Processes", "The processes that take the most.", symbol: "list.bullet.rectangle", shapes: [.table], look: .table, bar: .icon, showsNumber: false) { (machine: MachineState, _) in
             guard let top = machine.snapshot.topCPUProcesses.first else { return [] }
             return [Reading(
-                title: "Top Processes · \(machine.name)", value: top.name, unit: top.cpuPercent.percent, help: "What takes the most CPU on \(machine.name).",
+                title: "\(machine.name) Processes", value: top.name, unit: top.cpuPercent.percent, help: "What takes the most CPU on \(machine.name).",
                 graph: .table(machine.snapshot.topCPUProcesses.prefix(5).map { TableRow(name: $0.name, values: [$0.cpuPercent.percent, gigabytes($0.memoryBytes)], isTight: $0.cpuPercent >= 50) })
             )]
         },

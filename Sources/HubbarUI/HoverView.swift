@@ -22,7 +22,7 @@ public struct HoverView: View {
 
     public var body: some View {
         BlockStack(blocks: (panel?.blocks ?? []).compactMap { $0.hovering(subject) }, content: content)
-            .padding(18)
+            .padding(Scale.block)
             .frame(width: CGFloat(panel?.width ?? 300))
     }
 }

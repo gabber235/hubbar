@@ -78,8 +78,10 @@ public struct Block: Codable, Equatable, Sendable, Identifiable {
         /// What a row of a list says unless the block picks something else.
         public var rowMetrics: [Shown] {
             switch self {
-            case .budget: [Shown(.outlook, ["look": "bar"]), Shown(.used)]
-            case .machine: [Shown(.threads), Shown(.cpu, ["look": "bar"]), Shown(.memory, ["look": "bar"]), Shown(.disk, ["look": "none"])]
+            // One row says it all: a budget of one account is that account, and a budget of more
+            // names each with its own limits. So nothing needs a second list.
+            case .budget: [Shown(.provider), Shown(.plan), Shown(.savedResets), Shown(.outlook, ["look": "none"]), Shown(.used, ["look": "headed", "accounts": "on"])]
+            case .machine: [Shown(.threads), Shown(.cpu, ["look": "bar"]), Shown(.memory, ["look": "bar"]), Shown(.disk, ["look": "bar"])]
             case .credit: [Shown(.balance, ["look": "none"]), Shown(.runway, ["look": "none"])]
             case .account: [Shown(.provider), Shown(.plan), Shown(.savedResets), Shown(.used)]
             }
@@ -209,7 +211,7 @@ public struct Metric: RawRepresentable, Codable, Hashable, Sendable {
     public static let burn = Metric(rawValue: "burn")
     public static let breakdown = Metric(rawValue: "breakdown")
 
-    // Accounts
+    // Accounts, and budgets whose accounts agree
     public static let provider = Metric(rawValue: "provider")
     public static let plan = Metric(rawValue: "plan")
 }
