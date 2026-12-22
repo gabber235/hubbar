@@ -3,7 +3,7 @@
 //
 // It plays 120 scroll steps and 120 zoom steps through the app's own event path into a window
 // behind every other window, and times all the main thread does from each until the next, and once
-// more for what is left to do when the canvas comes to rest. Build it with `-c release` for numbers
+// more for what is left to do when the canvas comes to rest, in all and in one go. Build it with `-c release` for numbers
 // that mean something. Reads of the layout count how often any part of the canvas was built again:
 // moving the camera changes no layout, so a step should read it zero times.
 
@@ -101,7 +101,7 @@ func measureCameraWork(to folder: URL?) async throws {
         turn()
         stage.layoutReads = 0
         var times: [Double] = []
-        var rests: [Double] = []
+        var rests: [Double] = [], holds: [Double] = []
         for step in 0 ..< 120 {
             let (x, y) = delta(step)
             guard let event = scrollEvent(in: window, at: CGPoint(x: 700, y: 430), x: x, y: y, flags: flags) else { throw CocoaError(.featureUnsupported) }
@@ -113,16 +113,24 @@ func measureCameraWork(to folder: URL?) async throws {
             times.append((threadSeconds() - start) * 1000)
             // It rests at the far end and again back at the start.
             guard step % 60 == 59 else { continue }
-            let resting = threadSeconds()
-            try await Task.sleep(for: .milliseconds(700))
-            rests.append((threadSeconds() - resting) * 1000)
+            let resting = threadSeconds(), end = ContinuousClock.now + .milliseconds(700)
+            // Woken between two pieces of work, this sees how long the longest one held up a click.
+            var last = resting, longest = 0.0
+            while ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(1))
+                let now = threadSeconds()
+                longest = max(longest, now - last)
+                last = now
+            }
+            rests.append((last - resting) * 1000)
+            holds.append(longest * 1000)
             if step == 59 { try save("\(name)-far") }
         }
         let reads = stage.layoutReads
         times.sort()
         let mean = times.reduce(0, +) / Double(times.count)
-        print(String(format: "%@  mean %.2f ms  median %.2f ms  95th %.2f ms  worst %.2f ms  layout reads per step %.1f  coming to rest %.1f ms",
-                     name.padding(toLength: 5, withPad: " ", startingAt: 0), mean, times[60], times[113], times[119], Double(reads) / 120, rests.reduce(0, +) / 2))
+        print(String(format: "%@  mean %.2f ms  median %.2f ms  95th %.2f ms  worst %.2f ms  layout reads per step %.1f  coming to rest %.1f ms, at most %.1f ms at once",
+                     name.padding(toLength: 5, withPad: " ", startingAt: 0), mean, times[60], times[113], times[119], Double(reads) / 120, rests.reduce(0, +) / 2, holds.reduce(0, +) / 2))
         try save(name)
     }
     try save("start")

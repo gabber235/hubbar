@@ -74,17 +74,16 @@ extension InfiniteCanvasStudio {
         guard !drags.dropped else { return }
         if drags.block == nil {
             let started: StudioBlockDrag? = switch source {
-            case let .existing(id, _): StudioBlockDrag(existingBlockID: id, in: layout, start: value.startLocation, frame: frame)
+            case let .existing(id, _): StudioBlockDrag(existingBlockID: id, in: layout, start: drags.inWorld(value.startLocation), frame: frame)
             case let .palette(template): StudioBlockDrag(palette: template, start: value.startLocation, frame: frame)
             }
             guard let started else { return }
             drags.block = started
             selection = nil
         }
-        /// A block on the canvas is dragged in the world, one from the panel over it in the studio.
         func onCanvas(_ point: CGPoint) -> CGPoint {
             switch source {
-            case .existing: drags.onScreen(point)
+            case .existing: point
             case .palette: CGPoint(x: point.x, y: point.y - Self.liveBarHeight)
             }
         }

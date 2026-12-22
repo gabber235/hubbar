@@ -75,6 +75,9 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
 enum StudioSpace {
     /// The whole studio, from its top left.
     static let root = "studio-root"
+    /// The canvas's view, from its top left: the world as it shows on screen. Drags are measured
+    /// here, so how far one has to go does not depend on the zoom.
+    static let canvas = "studio-canvas"
     /// The world, in which positions on the canvas are saved.
     static let world = "studio-world"
 }
@@ -102,7 +105,8 @@ private struct CanvasWorld<Content: View>: View {
                     .coordinateSpace(name: StudioSpace.world)
                     .modifier(Rested(camera: surface.camera))
             }
-        .environment(\.self, feed.environment)
+            .coordinateSpace(name: StudioSpace.canvas)
+            .environment(\.self, feed.environment)
     }
 }
 
@@ -167,6 +171,9 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     private var cursor: NSCursor?
     /// The scale text was last drawn at, relative to the display's.
     private var sharpness: CGFloat = 1
+    private var sharpening: Task<Void, Never>?
+    /// SwiftUI is laying the world out where the canvas came to rest.
+    private var takingOver = false
 
     init(camera: StudioCamera, host: NSView) {
         self.camera = camera
@@ -211,29 +218,61 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
         guard viewport != settled else { return }
         settled = viewport
         // In one go with the transform, or the world would jump for a frame.
+        takingOver = true
         if window != nil { host.layoutSubtreeIfNeeded() }
+        takingOver = false
         show(viewport)
         sharpen()
     }
 
     /// Draws text at the zoom it shows at. SwiftUI draws for the display's own scale, which is soft
-    /// once magnified. Only layers that draw themselves are touched: the others hold pictures and
-    /// charts made elsewhere, and asking those to draw again empties them.
+    /// once magnified. Soft text in view is drawn again at once; text out of view, or sharper than
+    /// it has to be, a little at a time while nothing else happens. Only layers that draw themselves
+    /// are touched: the others hold pictures and charts made elsewhere, and asking those to draw
+    /// again empties them.
     func sharpen() {
-        guard let backing = window?.backingScaleFactor, let root = host.layer else { return }
+        guard !takingOver, let backing = window?.backingScaleFactor, let root = host.layer, let view = layer else { return }
         let wanted = max(1, settled.zoom)
         guard wanted != 1 || sharpness != 1 else { return }
         sharpness = wanted
+        let scale = wanted * backing
         let plain = class_getMethodImplementation(CALayer.self, #selector(CALayer.draw(in:)))
+        var later: [CALayer] = []
         func visit(_ layer: CALayer) {
-            if layer.contents != nil, layer.contentsScale != wanted * backing,
+            if layer.contents != nil, layer.contentsScale != scale,
                class_getMethodImplementation(type(of: layer), #selector(CALayer.draw(in:))) != plain {
-                layer.contentsScale = wanted * backing
-                layer.setNeedsDisplay()
+                if layer.contentsScale < scale, view.convert(layer.bounds, from: layer).intersects(view.bounds) {
+                    layer.contentsScale = scale
+                    layer.setNeedsDisplay()
+                } else {
+                    later.append(layer)
+                }
             }
             layer.sublayers?.forEach(visit)
         }
         visit(root)
+        sharpenLater(later, scale: scale)
+    }
+
+    private func sharpenLater(_ layers: [CALayer], scale: CGFloat) {
+        sharpening?.cancel()
+        sharpening = layers.isEmpty ? nil : Task { [weak self] in
+            var rest = layers[...]
+            while !rest.isEmpty {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard let self, !Task.isCancelled else { return }
+                // A hand on the canvas comes first; it comes to rest, and asks for this, again.
+                if isMoving { return }
+                let start = CACurrentMediaTime()
+                while CACurrentMediaTime() - start < 0.004, let layer = rest.popFirst() {
+                    // SwiftUI may have taken it away since.
+                    guard layer.superlayer != nil, layer.contents != nil else { continue }
+                    layer.contentsScale = scale
+                    layer.setNeedsDisplay()
+                    layer.displayIfNeeded()
+                }
+            }
+        }
     }
 
     func runClock(_ on: Bool) {
@@ -272,6 +311,7 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     func teardown() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        sharpening?.cancel()
         runClock(false)
         NotificationCenter.default.removeObserver(self)
         letGo()
