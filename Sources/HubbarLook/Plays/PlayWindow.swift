@@ -13,7 +13,7 @@ final class PlayWindow: QuietWindow {
 /// which a play's window never is, so a key would otherwise end with nobody and a beep. The studio
 /// takes its own shortcuts in a key monitor of its own, and the order AppKit runs monitors in
 /// changes as the studio's view is rebuilt. So this one leaves exactly those keys alone, by the
-/// studio's own rule, and hands every other key to the window as a person's would arrive.
+/// studio's own rule and the space bar it pans with, and hands every other key to the window as a person's would arrive.
 enum PlayKeys {
     static weak var window: QuietWindow?
     /// The last marker that came out of the app's queue, and so everything sent before it.
@@ -36,7 +36,7 @@ enum PlayKeys {
                 return nil
             }
             guard let window, event.windowNumber == window.windowNumber else { return event }
-            let studioTakesIt = StudioUndoKey(event) != nil && !(window.firstResponder is NSText)
+            let studioTakesIt = (StudioUndoKey(event) != nil || event.keyCode == Player.Key.space.code) && !(window.firstResponder is NSText)
             guard !studioTakesIt else { return event }
             window.sendEvent(event)
             return nil

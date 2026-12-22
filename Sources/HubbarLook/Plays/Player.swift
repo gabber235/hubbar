@@ -98,7 +98,9 @@ final class Player {
         try await film?.beat()
     }
 
-    func drag(from start: CGPoint, to end: CGPoint) async throws {
+    /// `holding` keeps the button down for that long at the end, for a drag that keeps the canvas
+    /// moving; any other waits there until everything came to rest.
+    func drag(from start: CGPoint, to end: CGPoint, holding: Duration? = nil) async throws {
         mouse(.leftMouseDown, start)
         for step in 1 ... 30 {
             let t = Double(step) / 30
@@ -106,7 +108,7 @@ final class Player {
             try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(20))
         }
         try await delivered()
-        try await screen.settle()
+        if let holding { try await Task.sleep(for: holding) } else { try await screen.settle() }
         try await film?.beat()
         mouse(.leftMouseUp, end)
         try await delivered()
@@ -148,13 +150,14 @@ final class Player {
     // MARK: Keys
 
     enum Key {
-        case letter(Character), enter, escape
+        case letter(Character), enter, escape, space
 
         var characters: String {
             switch self {
             case let .letter(letter): String(letter)
             case .enter: "\r"
             case .escape: "\u{1b}"
+            case .space: " "
             }
         }
 
@@ -166,6 +169,7 @@ final class Player {
             case .letter: 0
             case .enter: 36
             case .escape: 53
+            case .space: 49
             }
         }
     }
@@ -188,10 +192,19 @@ final class Player {
         try await film?.beat()
     }
 
-    private func send(_ key: Key, _ flags: NSEvent.ModifierFlags) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
+    /// Keeps the space bar down, with the pointer at `point`, while `body` plays.
+    func holdingSpace(at point: CGPoint, _ body: () async throws -> Void) async throws {
+        send(.space, [], at: point, [.keyDown])
+        try await delivered()
+        try await body()
+        send(.space, [], at: point, [.keyUp])
+        try await delivered()
+    }
+
+    private func send(_ key: Key, _ flags: NSEvent.ModifierFlags, at point: CGPoint = .zero, _ types: [NSEvent.EventType] = [.keyDown, .keyUp]) {
+        for type in types {
             let event = NSEvent.keyEvent(
-                with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                with: type, location: point, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: key.characters,
                 charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code
             )!
