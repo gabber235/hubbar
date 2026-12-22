@@ -41,8 +41,8 @@ public enum StudioSelection: Hashable, Sendable {
 public struct StudioActions: Sendable {
     public var upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)?
     /// Replaces every source at once: removing one and undo use it. A source that comes back gets its
-    /// secrets back. Returns why it could not, or nil.
-    public var replaceSources: (@MainActor @Sendable ([SourceConfig]) -> String?)?
+    /// secrets from those given. Returns the secrets of the sources that went, or why it could not.
+    public var replaceSources: (@MainActor @Sendable ([SourceConfig], RemovedSecrets) -> Result<RemovedSecrets, StudioRefusal>)?
     /// Reads every source now.
     public var refresh: (@MainActor @Sendable () -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
@@ -58,7 +58,7 @@ public struct StudioActions: Sendable {
 
     public init(
         upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)? = nil,
-        replaceSources: (@MainActor @Sendable ([SourceConfig]) -> String?)? = nil,
+        replaceSources: (@MainActor @Sendable ([SourceConfig], RemovedSecrets) -> Result<RemovedSecrets, StudioRefusal>)? = nil,
         refresh: (@MainActor @Sendable () -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
         replaceBudgets: (@MainActor @Sendable ([Config.Budget]) -> String?)? = nil,

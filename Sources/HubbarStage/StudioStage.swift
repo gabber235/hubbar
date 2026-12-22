@@ -83,9 +83,9 @@ private struct StudioStageView: View {
                     }
                     return nil
                 },
-                replaceSources: { sources in
+                replaceSources: { sources, _ in
                     stage.sources = sources
-                    return nil
+                    return .success(RemovedSecrets())
                 },
                 refresh: { stage.refreshes += 1 },
                 replaceBudgets: { budgets in

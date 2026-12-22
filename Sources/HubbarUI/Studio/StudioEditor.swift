@@ -8,8 +8,9 @@ struct StudioWrite {
     /// Saves the budgets; returns why it could not, or nil when it did.
     var budgets: ([Config.Budget]) -> String?
     var layout: (HubbarCore.Layout) -> Void
-    /// Saves the sources; returns why it could not, or nil when it did.
-    var sources: ([SourceConfig]) -> String? = { _ in "Sources can't be changed here." }
+    /// Saves the sources, with the secrets of those that come back; returns the secrets of those that
+    /// went, or why it could not.
+    var sources: ([SourceConfig], RemovedSecrets) -> Result<RemovedSecrets, StudioRefusal> = { _, _ in .failure(StudioRefusal("Sources can't be changed here.")) }
 }
 
 /// One short line over the canvas about what was just done, and what takes it back.
@@ -46,6 +47,8 @@ final class StudioEditor {
     /// Whether the next change is a step of its own (`separateNextChange`).
     private var nextIsSeparate = false
     private var nextWords: String?
+    /// Secrets of the sources the next change took away, until its step holds them.
+    @ObservationIgnored private var removed = RemovedSecrets()
 
     init(history: StudioHistory = StudioHistory()) {
         self.history = history
@@ -74,13 +77,14 @@ final class StudioEditor {
     /// Records a change the view saw, unless undo or redo made it.
     func changed(from old: StudioDocument, to new: StudioDocument, at now: Date = Date()) {
         latest = new
-        let separate = nextIsSeparate, words = nextWords
+        let separate = nextIsSeparate, words = nextWords, removed = removed
         changeTogether()
+        self.removed = RemovedSecrets()
         if new == putting {
             putting = nil
             return
         }
-        history.record(old, at: now, separate: separate)
+        history.record(old, at: now, separate: separate, removed: removed)
         // Someone who removed something by mistake may not have seen what.
         let change = StudioChange(from: old, to: new)
         if words != nil || change.kind == .removed { say(words ?? change.words, offer: .undo) } else { word = nil }
@@ -115,7 +119,9 @@ final class StudioEditor {
         switch result {
         case let .success(next):
             notice = nil
-            return put(next, over: current, write: write) ? next : nil
+            guard let went = put(next, over: current, write: write) else { return nil }
+            removed.add(went)
+            return next
         case let .failure(refusal):
             notice = refusal.message
             return nil
@@ -135,7 +141,7 @@ final class StudioEditor {
     /// Steps back one change. History only moves once the step has been put back.
     func undo(from current: StudioDocument, write: StudioWrite) -> Bool {
         var trial = history
-        guard let previous = trial.undo(from: current), put(previous, over: current, write: write, restoring: true) else { return false }
+        guard let previous = trial.undo(from: current, put: { put($0, over: current, write: write, restoring: $1) }) else { return false }
         history = trial
         tell("Undone", previous, current, offer: .redo)
         return true
@@ -144,27 +150,34 @@ final class StudioEditor {
     /// Steps forward one undone change. History only moves once the step has been put back.
     func redo(from current: StudioDocument, write: StudioWrite) -> Bool {
         var trial = history
-        guard let next = trial.redo(from: current), put(next, over: current, write: write, restoring: true) else { return false }
+        guard let next = trial.redo(from: current, put: { put($0, over: current, write: write, restoring: $1) }) else { return false }
         history = trial
         tell("Redone", current, next, offer: .undo)
         return true
     }
 
     /// Writes `next`: the budgets and sources first, since the app may refuse them, then the layout.
-    private func put(_ next: StudioDocument, over current: StudioDocument, write: StudioWrite, restoring: Bool = false) -> Bool {
+    /// Undo and redo are `restoring` the secrets of what comes back. Returns the secrets of the
+    /// sources that went, or nil when it was refused.
+    private func put(_ next: StudioDocument, over current: StudioDocument, write: StudioWrite, restoring: RemovedSecrets? = nil) -> RemovedSecrets? {
+        var went = RemovedSecrets()
         if next.budgets != current.budgets, let problem = write.budgets(next.budgets) {
             notice = problem
-            return false
+            return nil
         }
-        if next.sources != current.sources, let problem = write.sources(next.sources) {
-            if next.budgets != current.budgets { _ = write.budgets(current.budgets) }
-            notice = problem
-            return false
+        if next.sources != current.sources {
+            switch write.sources(next.sources, restoring ?? RemovedSecrets()) {
+            case let .success(secrets): went = secrets
+            case let .failure(refusal):
+                if next.budgets != current.budgets { _ = write.budgets(current.budgets) }
+                notice = refusal.message
+                return nil
+            }
         }
-        if restoring { putting = next }
+        if restoring != nil { putting = next }
         // Now, not once the view has drawn it: a second edit in the same moment builds on this one.
         latest = next
         if next.layout != current.layout { write.layout(next.layout) }
-        return true
+        return went
     }
 }

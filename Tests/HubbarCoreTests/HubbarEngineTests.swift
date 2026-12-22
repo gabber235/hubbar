@@ -137,7 +137,7 @@ struct HubbarEngineTests {
         #expect(rig.engine.upsertSource(.machine("a", host: "a.test"), secrets: ["token": "t"]) == nil)
         try await rig.until("both answer, and wait") { rig.engine.readings.machines.count == 2 && rig.clock.waiting == 2 }
 
-        #expect(rig.engine.deleteSource("a") == nil)
+        #expect(rig.engine.replaceSources([.machine("b", host: "b.test")]).problem == nil)
         #expect(rig.engine.readings.machines.map(\.id) == ["b"])
         #expect(rig.engine.readings.health["a"] == nil)
         #expect(rig.secrets.all["source:a:token"] == nil)
@@ -154,23 +154,6 @@ struct HubbarEngineTests {
         rig.clock.advance(3600)
         try await Task.sleep(for: .milliseconds(50))
         #expect(rig.web.requests("a.test").count + rig.web.requests("b.test").count == asked)
-    }
-
-    /// Undo in the studio puts the sources back as they were; the key has to come along, since
-    /// nobody can type it again from memory.
-    @Test func aRemovedSourceComesBackWithItsSecrets() async throws {
-        let rig = try rig(.machine("a", host: "a.test"), .machine("b", host: "b.test"))
-        rig.web.answer("a.test", json: EngineRig.machineJSON("a"))
-        rig.web.answer("b.test", json: EngineRig.machineJSON("b"))
-        #expect(rig.engine.upsertSource(.machine("a", host: "a.test"), secrets: ["token": "t"]) == nil)
-        let before = try rig.saved().sources
-
-        #expect(rig.engine.replaceSources([before[1]]) == nil)
-        #expect(rig.secrets.all["source:a:token"] == nil)
-        #expect(rig.engine.replaceSources(before) == nil)
-        #expect(rig.secrets.all["source:a:token"] == "t")
-        #expect(try rig.saved().sources == before)
-        try await rig.until("both are read again") { Set(rig.engine.readings.machines.map(\.id)) == ["a", "b"] }
     }
 
     @Test func aSourceIsReadAtItsOwnPace() async throws {
@@ -218,7 +201,7 @@ struct HubbarEngineTests {
         rig.engine.start()
         #expect(rig.engine.health.errorMessage?.contains("unreadable") == true)
         #expect(rig.engine.upsertSource(hub, secrets: [:]) != nil)
-        #expect(rig.engine.deleteSource("hub")?.hasPrefix("Could not save the sources") == true)
+        #expect(rig.engine.replaceSources([]).problem?.hasPrefix("Could not save the sources") == true)
         #expect(try String(contentsOf: rig.file, encoding: .utf8) == "{ not json")
     }
 
@@ -402,9 +385,9 @@ struct HubbarEngineTests {
         #expect(rig.engine.addCreditTopUp(sourceID: "oc", dollars: 5, note: nil)?.hasPrefix("Could not save credit top-up") == true)
 
         // Each source tells its own, so one that goes takes its problem along.
-        #expect(rig.engine.deleteSource("build") == nil)
+        #expect(try rig.engine.replaceSources(rig.saved().sources.filter { $0.id != "build" }).problem == nil)
         #expect(rig.engine.problem?.hasPrefix("Could not store a quota reading") == true)
-        #expect(rig.engine.deleteSource("hub") == nil)
+        #expect(try rig.engine.replaceSources(rig.saved().sources.filter { $0.id != "hub" }).problem == nil)
         #expect(rig.engine.problem?.contains("credit") == true)
     }
 

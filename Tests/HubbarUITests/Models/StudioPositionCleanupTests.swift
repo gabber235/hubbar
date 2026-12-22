@@ -84,10 +84,10 @@ struct StudioPositionCleanupTests {
             InfiniteCanvasStudio(
                 layout: Binding(get: { self.layout }, set: { self.layout = $0 }),
                 content: content,
-                actions: StudioActions(replaceSources: { [self] next in
-                    if let refusal { return refusal }
+                actions: StudioActions(replaceSources: { [self] next, _ in
+                    if let refusal { return .failure(StudioRefusal(refusal)) }
                     sources = next
-                    return nil
+                    return .success(RemovedSecrets())
                 }),
                 picked: picked
             )

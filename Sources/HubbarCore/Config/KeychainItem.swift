@@ -1,8 +1,12 @@
 import Foundation
 import Security
 
-public struct KeychainError: Error, Equatable {
+public struct KeychainError: Error, Equatable, LocalizedError {
     public let status: OSStatus
+
+    public var errorDescription: String? {
+        "The Keychain said: \(SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)")"
+    }
 }
 
 /// One generic password in the login Keychain.

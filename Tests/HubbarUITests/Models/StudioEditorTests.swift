@@ -12,6 +12,8 @@ struct StudioEditorTests {
         var document: StudioDocument
         /// When set, the app refuses to save budgets with this reason.
         var refusal: String?
+        /// The secrets of each source, as the engine keeps them.
+        var secrets: [String: [String: String]] = [:]
 
         init(_ document: StudioDocument) {
             self.document = document
@@ -25,10 +27,13 @@ struct StudioEditorTests {
                     return nil
                 },
                 layout: { [self] layout in document.layout = layout },
-                sources: { [self] sources in
-                    if let refusal { return refusal }
+                sources: { [self] sources, removed in
+                    if let refusal { return .failure(StudioRefusal(refusal)) }
+                    let (before, after) = (Set(document.sources.map(\.id)), Set(sources.map(\.id)))
+                    let went = secrets.filter { !after.contains($0.key) }
+                    secrets = secrets.filter { after.contains($0.key) }.merging(removed.bySource.filter { !before.contains($0.key) }) { $1 }
                     document.sources = sources
-                    return nil
+                    return .success(RemovedSecrets(went))
                 }
             )
         }
@@ -120,6 +125,36 @@ struct StudioEditorTests {
         // Putting a step back is not itself a new step.
         #expect(editor.history.undoStack == [start])
         #expect(!editor.history.canRedo)
+    }
+
+    /// Two sources with one id, one after the other: each undo and redo brings back the key of the
+    /// one it brings back, also after a refusal.
+    @Test func everyStepBringsBackItsOwnKeys() {
+        let source = SourceConfig(id: "hub", kind: .cliProxy)
+        var full = start
+        full.sources = [source]
+        let target = Target(full), editor = StudioEditor()
+        // As the view tells it: only when something changed.
+        func see(_ before: StudioDocument) { if target.document != before { editor.changed(from: before, to: target.document) } }
+        func undo() -> Bool { let before = target.document; defer { see(before) }; return editor.undo(from: before, write: target.write) }
+        func redo() -> Bool { let before = target.document; defer { see(before) }; return editor.redo(from: before, write: target.write) }
+        target.secrets = ["hub": ["management-key": "old"]]
+        editor.applyAlone(.success(start), over: full, write: target.write)
+        see(full)
+        #expect(target.secrets.isEmpty)
+        // The new one comes in through the app, not the editor.
+        target.document = full
+        target.secrets = ["hub": ["management-key": "new"]]
+        see(start)
+
+        #expect(undo() && target.secrets.isEmpty)
+        target.refusal = "The Keychain is locked."
+        #expect(!undo() && target.secrets.isEmpty)
+        target.refusal = nil
+        #expect(undo() && target.secrets == ["hub": ["management-key": "old"]])
+        #expect(redo() && target.secrets.isEmpty)
+        #expect(redo() && target.secrets == ["hub": ["management-key": "new"]])
+        #expect(undo() && undo() && target.secrets == ["hub": ["management-key": "old"]])
     }
 
     /// When the app refuses the budgets an undo needs, the step stays, so a later undo can retry it.

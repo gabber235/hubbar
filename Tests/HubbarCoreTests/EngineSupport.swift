@@ -94,7 +94,13 @@ final class FakeWeb: Sendable {
 /// Secrets in memory, which can be made to fail as a Keychain does.
 final class MemorySecrets: SecretStore {
     struct Refused: Error {}
-    enum Trouble { case refusesWrites, garblesWrites, refusesReads }
+    enum Trouble: Equatable {
+        case refusesWrites, garblesWrites, refusesReads
+        /// Fails to delete the one item, by its account name.
+        case refusesDelete(String)
+        /// The same, and takes no write from then on.
+        case breaksAtDelete(String)
+    }
 
     private let items = Mutex<[String: String]>([:])
     let trouble = Mutex<Trouble?>(nil)
@@ -116,6 +122,11 @@ final class MemorySecrets: SecretStore {
     }
 
     func delete(_ item: KeychainItem) throws {
+        try trouble.withLock { trouble in
+            guard trouble == .refusesDelete(item.account) || trouble == .breaksAtDelete(item.account) else { return }
+            if case .breaksAtDelete = trouble { trouble = .refusesWrites }
+            throw Refused()
+        }
         items.withLock { $0[item.account] = nil }
     }
 }

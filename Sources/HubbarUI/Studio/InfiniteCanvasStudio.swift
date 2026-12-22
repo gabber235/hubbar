@@ -325,9 +325,9 @@ public struct InfiniteCanvasStudio: View {
     }
 
     var write: StudioWrite {
-        StudioWrite(budgets: { actions.replaceBudgets?($0) }, layout: { layout = $0 }, sources: { sources in
-            guard let replaceSources = actions.replaceSources else { return "Sources can't be changed here." }
-            return replaceSources(sources)
+        StudioWrite(budgets: { actions.replaceBudgets?($0) }, layout: { layout = $0 }, sources: { sources, removed in
+            guard let replaceSources = actions.replaceSources else { return .failure(StudioRefusal("Sources can't be changed here.")) }
+            return replaceSources(sources, removed)
         })
     }
 

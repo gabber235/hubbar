@@ -87,3 +87,68 @@ public struct SourceSecrets: Sendable {
         if let old = Self.oldItem(key, of: sourceID) { try store.delete(old) }
     }
 }
+
+/// The secrets of sources that were removed, by source. Only the step that removed them holds these:
+/// they are gone once it can no longer be undone, and a new source that takes an old one's id never
+/// gets them. A source without any is in it too, so what comes back has just what it had.
+public struct RemovedSecrets: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
+    var bySource: [String: [String: String]] = [:]
+
+    public init() {}
+    init(_ bySource: [String: [String: String]]) { self.bySource = bySource }
+
+    /// Never the secrets themselves, wherever this is printed.
+    public var description: String { "secrets of \(bySource.keys.sorted())" }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+
+    /// Adds a later removal of the same step. What went first is what the step goes back to.
+    public mutating func add(_ later: RemovedSecrets) { bySource.merge(later.bySource) { first, _ in first } }
+}
+
+/// A change to the secrets of some sources that can be taken back. All they have is read first, so a
+/// Keychain that can't be read stops the change before anything is lost.
+struct SecretChange {
+    /// Every key any kind of source uses.
+    private static let keys = Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }).sorted()
+
+    let before: [String: [String: String]]
+    private let secrets: SourceSecrets
+
+    init(_ secrets: SourceSecrets, of sourceIDs: some Sequence<String>) throws {
+        self.secrets = secrets
+        var before: [String: [String: String]] = [:]
+        for id in sourceIDs {
+            before[id] = [:]
+            for key in Self.keys { before[id]?[key] = try secrets.read(key, of: id) }
+        }
+        self.before = before
+    }
+
+    /// Gives a source these secrets and no others.
+    func set(_ wanted: [String: String], of id: String) throws {
+        for key in Self.keys {
+            if let secret = wanted[key] { try secrets.write(secret, key, of: id) } else { try secrets.delete(key, of: id) }
+        }
+    }
+
+    /// Puts everything back as it was. Returns the sources of which a secret could not be.
+    func takeBack() -> [String] {
+        before.keys.sorted().filter { id in
+            var lost = false
+            for key in Self.keys {
+                let old = before[id]?[key]
+                do {
+                    if try secrets.read(key, of: id) == old { continue }
+                } catch {
+                    // Not known to be right, so it is written again.
+                }
+                do {
+                    if let old { try secrets.write(old, key, of: id) } else { try secrets.delete(key, of: id) }
+                } catch {
+                    lost = true
+                }
+            }
+            return lost
+        }
+    }
+}
