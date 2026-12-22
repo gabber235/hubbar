@@ -256,15 +256,15 @@ struct BudgetCanvasCard: View {
                     .focused($focus, equals: .note)
                     .accessibilityIdentifier("budget-note")
             }
-            .overlay(alignment: .topLeading) {
+            // Behind the editor, which is clear: over it, it could take the click that starts typing.
+            .background(alignment: .topLeading) {
                 if note.isEmpty {
                     Text("What it is for, who shares it, when it renews")
                         .foregroundStyle(Palette.caption)
                         .padding(.horizontal, 5)
-                        .allowsHitTesting(false)
                 }
             }
-            .fieldFace()
+            .fieldFace(focused: focus == .note)
     }
 
     private var footer: some View {

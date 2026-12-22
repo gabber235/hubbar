@@ -76,6 +76,15 @@ struct StudioDrawingTests {
         #expect(editor.contains(save) && save.minY > dock.maxY, "\(save) in \(editor), over \(dock)")
     }
 
+    /// Where the dock is too wide for the window, the places to go fold into one menu.
+    @Test(arguments: [(CGFloat(1100), false), (640, true)])
+    func theDockFoldsWhereItDoesNotFit(_ width: CGFloat, folds: Bool) async throws {
+        let screen = try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: content, configuredBudgets: budgets), width, 520, says: ["Add", "Find"])
+        try await eventually("the dock folds: \(folds)") { screen.shows(.words("Everything")) != folds }
+        let dock = try await screen.element("dock").frame
+        #expect(dock.minX >= 0 && dock.maxX <= width, "\(dock)")
+    }
+
     /// The studio opens with the tall menu card whole, clear of the dock.
     @Test func theOpeningViewKeepsTheMenuClearOfTheDock() async throws {
         let menu = CGRect(x: 60, y: 60, width: 400, height: 1000)

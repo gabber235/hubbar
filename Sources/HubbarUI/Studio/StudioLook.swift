@@ -65,10 +65,11 @@ extension View {
     /// A panel over the canvas: solid, so what is under it never shows through its words.
     func studioPanel(corner: CGFloat = Corner.card) -> some View {
         let shape = Corner.shape(corner)
+        // The line lies under the content too: nothing decorative is ever between a click and a control.
         return background {
             shape.fill(Ground.raised.shadow(.drop(color: .black.opacity(0.16), radius: 14, y: 5)))
+                .overlay(shape.strokeBorder(Ground.edge))
         }
-        .overlay(shape.strokeBorder(Ground.edge))
     }
 
     /// Something sunk into a card that takes blocks: a column, a menu bar, a hover panel.
@@ -351,21 +352,27 @@ struct Note: View {
 extension View {
     /// The box a text field, or a menu that picks one of many, sits in.
     func fieldFace() -> some View { modifier(FieldFace()) }
+
+    /// The same box for a view that knows itself whether it has the keyboard. All of it lies behind
+    /// the field, so a click meets nothing but the field.
+    func fieldFace(focused: Bool) -> some View {
+        let shape = Corner.shape(Corner.control)
+        return textFieldStyle(.plain)
+            .font(Scale.body)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background {
+                shape.fill(Ground.well)
+                    .overlay(shape.strokeBorder(focused ? Color.accentColor : Ground.control, lineWidth: focused ? 2 : 1))
+            }
+    }
 }
 
 private struct FieldFace: ViewModifier {
     @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
-        let shape = Corner.shape(Corner.control)
-        content
-            .textFieldStyle(.plain)
-            .font(Scale.body)
-            .focused($focused)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(Ground.well, in: shape)
-            .overlay(shape.strokeBorder(focused ? Color.accentColor : Ground.control, lineWidth: focused ? 2 : 1))
+        content.focused($focused).fieldFace(focused: focused)
     }
 }
 

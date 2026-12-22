@@ -7,6 +7,8 @@ import SwiftUI
 final class StudioMeasures {
     /// Each box's size. Wires and editors sit by these, so a change draws them again.
     var sizes: [StudioNode: CGSize] = [:]
+    /// How wide the whole dock is with these saved views in it, which tells when it has to fold.
+    var dock: (names: [String], width: CGFloat)?
     /// Where blocks, the surfaces they sit in and each menu's ghost column are. Only a drop reads
     /// them, so they draw nothing again.
     @ObservationIgnored var blocks: [String: CGRect] = [:]
