@@ -1,11 +1,11 @@
 // How much work the studio does per step while its canvas pans and zooms, on a large canvas.
 // Usage: HubbarLook camera-work [output folder]
 //
-// It plays 120 scroll steps and 120 zoom steps through the app's own event path into a window
+// It plays 120 scroll steps, 120 zoom steps and 120 arrow keys, which pick the next box, through the app's own event path into a window
 // behind every other window, and times all the main thread does from each until the next, and once
 // more for what is left to do when the canvas comes to rest, in all and in one go. Build it with `-c release` for numbers
 // that mean something. Reads of the layout count how often any part of the canvas was built again:
-// moving the camera changes no layout, so a step should read it zero times.
+// moving the camera changes no layout, so a step of it should read it zero times.
 
 import AppKit
 import HubbarCore
@@ -96,15 +96,14 @@ func measureCameraWork(to folder: URL?) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png"))
     }
-    func play(_ name: String, flags: NSEvent.ModifierFlags, delta: (Int) -> (x: Int64, y: Int64)) async throws {
+    func play(_ name: String, event make: (Int) -> NSEvent?) async throws {
         try await Task.sleep(for: .milliseconds(500))
         turn()
         stage.layoutReads = 0
         var times: [Double] = []
         var rests: [Double] = [], holds: [Double] = []
         for step in 0 ..< 120 {
-            let (x, y) = delta(step)
-            guard let event = scrollEvent(in: window, at: CGPoint(x: 700, y: 430), x: x, y: y, flags: flags) else { throw CocoaError(.featureUnsupported) }
+            guard let event = make(step) else { throw CocoaError(.featureUnsupported) }
             NSApp.postEvent(event, atStart: false)
             let start = threadSeconds()
             turn()
@@ -135,8 +134,17 @@ func measureCameraWork(to folder: URL?) async throws {
     }
     try save("start")
     // Out and back, so the canvas ends where it began.
-    try await play("pan", flags: []) { $0 < 60 ? (-9, -6) : (9, 6) }
-    try await play("zoom", flags: .command) { $0 < 60 ? (0, 4) : (0, -4) }
+    let middle = CGPoint(x: 700, y: 430)
+    try await play("pan") { scrollEvent(in: window, at: middle, x: $0 < 60 ? -9 : 9, y: $0 < 60 ? -6 : 6, flags: []) }
+    try await play("zoom") { scrollEvent(in: window, at: middle, x: 0, y: $0 < 60 ? 4 : -4, flags: .command) }
+    try await play("pick") { step in
+        // Down and up a column, so nearly every key picks another box.
+        let down = step / 6 % 2 == 0
+        return NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: down ? "\u{F701}" : "\u{F700}", charactersIgnoringModifiers: down ? "\u{F701}" : "\u{F700}", isARepeat: false, keyCode: down ? 125 : 126
+        )
+    }
     window.orderOut(nil)
 }
 

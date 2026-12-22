@@ -50,4 +50,26 @@ struct StudioPickTests {
         #expect(start(0) == 0)
         #expect(start(1) == 300 - 60 - Timeline.UnderMark.gap - 20)
     }
+
+    /// A card is drawn again only for what it shows. Picking or moving another one, which happens at
+    /// every arrow key, must leave it alone.
+    @Test @MainActor func onlyWhatACardShowsDrawsItAgain() throws {
+        func look(_ node: StudioNode, _ pick: StudioPick = .nothing, layout: HubbarCore.Layout = Sample.studioLayout, content: MenuContent = Sample.live, at target: SurfaceTarget? = nil) -> CardLook {
+            CardLook(node, in: StudioScene(layout: layout, content: content, budgets: Sample.budgets), pick: pick, activeTarget: target)
+        }
+        let menu = StudioNode.item("main"), block = try #require(Sample.studioLayout.items.first?.columns.first?.blocks.first?.id)
+        #expect(look(menu) == look(menu, .one(.source("hub"))))
+        #expect(look(menu) == look(menu, .open(.pool("claude")), at: .hover(panelID: "pool-default")))
+        #expect(look(menu) != look(menu, .one(.menuItem("main"))))
+        #expect(look(menu) != look(menu, .one(.block(block))))
+        #expect(look(menu, .one(.menuItem("main"))) != look(menu, .open(.menuItem("main"))))
+        #expect(look(menu) != look(menu, at: .menuBar(itemID: "main")))
+
+        var moved = Sample.studioLayout
+        moved.canvas[.source("hub")] = CanvasPoint(x: 900, y: 900)
+        #expect(look(menu) == look(menu, layout: moved))
+        var later = Sample.live
+        later.now += 60
+        #expect(look(menu) != look(menu, content: later))
+    }
 }

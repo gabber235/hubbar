@@ -27,11 +27,11 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
     @MainActor @Observable
     final class Feed {
         var surface: CanvasSurface
-        var environment: EnvironmentValues
+        fileprivate var surroundings: Surroundings
 
         init(_ surface: CanvasSurface, _ environment: EnvironmentValues) {
             self.surface = surface
-            self.environment = environment
+            surroundings = Surroundings(environment)
         }
     }
 
@@ -58,7 +58,8 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         update(view, in: context.environment)
         withTransaction(context.transaction) {
             context.coordinator.feed?.surface = self
-            context.coordinator.feed?.environment = context.environment
+            let surroundings = Surroundings(context.environment)
+            if context.coordinator.feed?.surroundings != surroundings { context.coordinator.feed?.surroundings = surroundings }
         }
     }
 
@@ -70,6 +71,38 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         view.grid.color = CanvasGrid.color(in: environment)
         view.smartZoom = smartZoom
         view.contextMenu = contextMenu
+    }
+}
+
+/// What the world takes from around the studio. The rest, such as the appearance and whether
+/// VoiceOver reads it, its view has from the window. Handing over the whole environment instead
+/// would make SwiftUI set every text on the canvas again each time something is picked, since it
+/// can't tell that nothing in it changed.
+private struct Surroundings: ViewModifier, Equatable {
+    let locale: Locale
+    let calendar: Calendar
+    let timeZone: TimeZone
+    let direction: LayoutDirection
+    let typeSize: DynamicTypeSize
+    let enabled: Bool
+
+    init(_ environment: EnvironmentValues) {
+        locale = environment.locale
+        calendar = environment.calendar
+        timeZone = environment.timeZone
+        direction = environment.layoutDirection
+        typeSize = environment.dynamicTypeSize
+        enabled = environment.isEnabled
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.locale, locale)
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, timeZone)
+            .environment(\.layoutDirection, direction)
+            .environment(\.dynamicTypeSize, typeSize)
+            .disabled(!enabled)
     }
 }
 
@@ -109,7 +142,7 @@ private struct CanvasWorld<Content: View>: View {
                     .modifier(Rested(camera: surface.camera))
             }
             .coordinateSpace(name: StudioSpace.canvas)
-            .environment(\.self, feed.environment)
+            .modifier(feed.surroundings)
     }
 }
 

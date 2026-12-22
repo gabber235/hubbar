@@ -22,6 +22,23 @@ hubbar learns your usual days from your own history (request logs or self-bookke
 - **Cross-Platform Machine Monitor (`agent/`, `hubbar-node`)**: Install the lightweight Rust binary on your Mac and Linux machines to expose live CPU, memory, load, rolling 7-day history, top processes, and **T3 Code worktree/thread resource correlation** over HTTP + Bearer token (Tailscale/LAN).
 - **Cloud Credits Metering**: Track remaining prepaid credits, daily burn, runway forecasts, and API key / model / task breakdowns across **OpenRouter**, **Anthropic Admin API**, **OpenAI Organization Costs API**, **OpenCode**, **Google**, and **Claude**, backed by a local SQLite top-up ledger.
 
+## Keyboard
+
+Everything in the studio and the menus works without a mouse. Press `?` in the studio for every shortcut. The ones to start with:
+
+| Keys | What they do |
+| --- | --- |
+| Arrows, `Tab` | Go to the next box, step into its blocks |
+| `Return`, `Shift Return`, `Esc` | Open, rename, close |
+| `⌘K` | Find a box or do anything |
+| `⌘N`, `⌘B`, `⌘L` | Add anything, add a block, link |
+| `Option` with an arrow | Move what is picked |
+| `⌘Z` | Undo, one step at a time |
+
+- **Pick several** with `Shift` and a click, `Shift` and a drag, or `Shift` and an arrow. A right click lists what you can do.
+- **In a menu** the arrows go through the rows and show their details; `Return` shows a row in the studio.
+- **From any app** you can open the menu, open the studio or refresh. These are off until you pick keys for them, under "From anywhere" in the list of shortcuts.
+
 ## Build
 
 hubbar needs macOS 26 and Xcode. With [devenv](https://devenv.sh):
@@ -61,6 +78,8 @@ swift run HubbarLook list                         # the names of all stills and 
 
 - **Shared data**: `Sample` is the one sample everything draws. `Sample.small` is a second, smaller setup with a failing machine and low credits. `StudioStage` holds a studio's editable state; check that, not pixels.
 - **Finding things**: `Screen` finds elements by identifier, words or tooltip, waits for them with a time limit, and presses them. It needs no window on screen. Name something with `.findable("name")` in the app when its words are not enough.
+- **Keys** go in a suite inside `KeyTests`, which runs one test at a time because only one window has the keyboard. `screen.press(.undo)` sends the real keys of a shortcut to the test's own window. All shortcuts live in one table, `Shortcuts.swift`.
+- **Right click menus** never open for real in a play or a test: `player.choose("Rename")` picks a line instead.
 - **Adding a still** is one line in `Stills/MenuStills.swift` or `Stills/StudioStills.swift`.
 - **Plays never disturb**: their window stays behind every other one, never takes focus, ignores your pointer and makes no sound. A key nothing handles fails the play. Plays run without filming unless you ask with `film`; CI films them.
 

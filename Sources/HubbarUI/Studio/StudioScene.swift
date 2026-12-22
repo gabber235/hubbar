@@ -21,6 +21,8 @@ final class StudioMeasures {
 struct StudioScene {
     private(set) var layout: HubbarCore.Layout
     let content: MenuContent
+    /// The content without where the boxes lie, which no card shows.
+    let shown: MenuContent
     let budgets: [Config.Budget]
     /// The pools that get a card: each budget's first step, and each lone account's pool.
     let pools: [Pool]
@@ -31,6 +33,9 @@ struct StudioScene {
     init(layout: HubbarCore.Layout, content: MenuContent, budgets: [Config.Budget], sizes: [StudioNode: CGSize] = [:]) {
         self.layout = layout
         self.content = content.with(layout)
+        var bare = layout
+        bare.canvas = CanvasLayout()
+        shown = content.with(bare)
         self.budgets = budgets
         self.sizes = sizes
         pools = StudioCanvas.cardPools(content.pools, budgets: budgets)

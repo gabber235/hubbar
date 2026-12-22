@@ -89,8 +89,12 @@ extension InfiniteCanvasStudio {
     }
 
     /// A card in its place, measured and draggable.
-    private func box(_ node: StudioNode, in scene: StudioScene, @ViewBuilder card: () -> some View) -> some View {
-        card()
+    ///
+    /// Picking something changes what the whole canvas is given. A card is drawn again only when what
+    /// it shows changed, or the picked part of it.
+    private func box(_ node: StudioNode, in scene: StudioScene, @ViewBuilder card: @escaping () -> some View) -> some View {
+        KeptCard(shows: CardLook(node, in: scene, pick: pick, activeTarget: activeTarget), card: card)
+            .equatable()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { [measures] size in measures.sizes[node] = size }
             .findable(node.id)
             .picked(pick.contains(StudioSelection(node)))
@@ -180,6 +184,40 @@ extension InfiniteCanvasStudio {
 
     func revealEditor() {
         EditorFrame(scene: scene, wires: links(in: layout), selection: selection, camera: camera, measures: measures) { EmptyView() }.reveal(measures.editor)
+    }
+}
+
+/// A card that is drawn again only when `shows` changed. What its buttons do is made once per
+/// drawing, so it must read what the studio holds now rather than what it held then.
+private struct KeptCard<Card: View>: View, Equatable {
+    let shows: CardLook
+    @ViewBuilder let card: () -> Card
+
+    var body: some View { card() }
+
+    nonisolated static func == (one: KeptCard, other: KeptCard) -> Bool { one.shows == other.shows }
+}
+
+/// Everything a card on the canvas is drawn from, apart from the drag, which each card follows on
+/// its own.
+struct CardLook: Equatable {
+    let content: MenuContent
+    let budgets: [Config.Budget]
+    /// The part of the pick that is in this card.
+    let pick: StudioPick
+    let activeTarget: SurfaceTarget?
+
+    init(_ node: StudioNode, in scene: StudioScene, pick: StudioPick, activeTarget: SurfaceTarget?) {
+        content = scene.shown
+        budgets = scene.budgets
+        let own = Set([StudioSelection(node)] + scene.blocks(of: StudioSelection(node)).map { .block($0) })
+        self.pick = pick.keeping(own.contains)
+        self.activeTarget = switch (activeTarget, node) {
+        case let (.menuBar(id)?, .item(own)) where id == own: activeTarget
+        case let (.column(id, _)?, .item(own)) where id == own: activeTarget
+        case let (.hover(id)?, .hover(own)) where id == own: activeTarget
+        default: nil
+        }
     }
 }
 
