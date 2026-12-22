@@ -347,6 +347,33 @@ struct StudioKeyTests {
         }
     }
 
+    /// What a block can show too is in a menu, which opens with Return like any button is pressed.
+    @Test func aBlockShowsMoreWithKeysAlone() async throws {
+        let keys = Keys(), window = keys.screen.window
+        let item = try await pickItem(keys)
+        let real = StudioMenu.show
+        defer { StudioMenu.show = real }
+        var open: NSMenu?
+        StudioMenu.show = { menu, _, _ in open = menu }
+        for _ in 0 ... item.menuBar.count { try await keys.press(.stepIn) }
+        try await keys.press(.open)
+        let button = try await keys.screen.element(.words("Show more")).frame
+        func isThere() -> Bool {
+            guard let view = window.firstResponder as? NSView else { return false }
+            let frame = view.convert(view.bounds, to: nil)
+            return abs(frame.midX - button.midX) < 4 && abs(frame.midY - button.midY) < 4
+        }
+        for _ in 0 ..< 40 where !isThere() { try await keys.press(.stepIn) }
+        try #require(isThere(), "Tab never gets to Show more")
+        func shown() -> Int { keys.stage.layout.items.first { $0.id == item.id }!.columns[0].blocks[0].shows.count }
+        let before = shown()
+        try await keys.press(.open)
+        let menu = try #require(open)
+        menu.performActionForItem(at: 0)
+        try await keys.screen.settle()
+        #expect(shown() == before + 1)
+    }
+
     @Test func linkingAndUnlinkingNeedNoMouse() async throws {
         let keys = Keys()
         keys.stage.budgets.append(Config.Budget(id: "work", name: "Work", steps: [.accounts([])]))

@@ -28,7 +28,8 @@ struct CanvasViewsStrip: View {
                 Button("Save view", action: save)
             } label: { Label("Views", systemImage: "eye") }
                 .menuStyle(.button)
-                .buttonStyle(.studio(.quiet))
+                // A menu ignores `.studio()`, which is a style that presses by itself.
+                .buttonStyle(StudioButtonStyle(kind: .quiet))
                 .fixedSize()
         } else {
             HStack(spacing: 0) {

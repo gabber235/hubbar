@@ -1,5 +1,6 @@
 import AppKit
 import HubbarCore
+import SwiftUI
 
 /// Something the studio can do to what is picked. The right click menus and Find both list these,
 /// so what the mouse can do the keyboard can too.
@@ -16,13 +17,15 @@ struct StudioAction {
     var run: () -> Void = {}
 }
 
-/// The right click menu for a list of actions, in groups.
+/// The menu for a list of actions, in groups.
 @MainActor
 public enum StudioMenu {
-    /// Opens a menu at the pointer. The plays put their own in its place, since a real menu opens
-    /// over the person's other windows and waits for their mouse.
-    public static var show: (_ menu: NSMenu, _ event: NSEvent, _ view: NSView) -> Void = { menu, event, view in
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    /// Opens a menu at the pointer of `event`, or right under `view` when a key asked for it. The
+    /// plays put their own in its place, since a real menu opens over the person's other windows and
+    /// waits for their mouse.
+    public static var show: (_ menu: NSMenu, _ event: NSEvent?, _ view: NSView) -> Void = { menu, event, view in
+        if let event { return NSMenu.popUpContextMenu(menu, with: event, for: view) }
+        menu.popUp(positioning: menu.items.first, at: CGPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
     }
 
     static func make(_ groups: [[StudioAction]]) -> NSMenu {
@@ -58,6 +61,48 @@ public enum StudioMenu {
         @available(*, unavailable) required init(coder: NSCoder) { fatalError("Menus are made in code.") }
 
         @objc private func pressed() { run() }
+    }
+}
+
+/// A button that opens a list of actions, with the pointer or the keyboard.
+struct ActionsMenu: View {
+    let title: String
+    let actions: [StudioAction]
+    @State private var place = Place()
+
+    init(_ title: String, _ actions: [StudioAction]) {
+        self.title = title
+        self.actions = actions
+    }
+
+    var body: some View {
+        Menu(title) {
+            ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                Button(action.title, systemImage: action.symbol, action: action.run)
+            }
+        }
+        .menuStyle(.button)
+        // The plain look: a menu ignores `.studio()`, which is a style that presses by itself.
+        .buttonStyle(StudioButtonStyle())
+        .fixedSize()
+        .background(PlaceView(place: place))
+        // SwiftUI opens its menus only under a pointer.
+        .reachable(press: { if let view = place.view { StudioMenu.show(StudioMenu.make([actions]), nil, view) } })
+    }
+
+    /// Where the button is, for the menu to open under.
+    private final class Place { weak var view: NSView? }
+
+    private struct PlaceView: NSViewRepresentable {
+        let place: Place
+
+        func makeNSView(context: Context) -> NSView {
+            let view = NSView()
+            place.view = view
+            return view
+        }
+
+        func updateNSView(_ view: NSView, context: Context) { place.view = view }
     }
 }
 

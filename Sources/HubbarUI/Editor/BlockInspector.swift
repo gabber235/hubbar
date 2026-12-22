@@ -130,17 +130,12 @@ struct BlockInspector: View {
                 }
             }
             if !rest.isEmpty {
-                Menu("Show more") {
-                    ForEach(rest, id: \.metric) { info in
-                        Button(info.title, systemImage: info.symbol) {
-                            update { $0.shows.append(Block.Shown(info.metric)) }
-                            editing = current.shows.count - 1
-                        }
+                ActionsMenu("Show more", rest.map { info in
+                    StudioAction(title: info.title, symbol: info.symbol) {
+                        update { $0.shows.append(Block.Shown(info.metric)) }
+                        editing = current.shows.count - 1
                     }
-                }
-                .menuStyle(.button)
-                .buttonStyle(.studio())
-                .fixedSize()
+                })
             }
         }
     }
