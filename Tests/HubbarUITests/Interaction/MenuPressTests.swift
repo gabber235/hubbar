@@ -44,14 +44,40 @@ struct MenuKeyTests {
         var opened: [StudioSelection?] = []
         var refreshed = 0
         var closed = 0
+        var quit = 0
     }
 
     private let told = Told()
 
+    /// The footer under a real pointer, with its shortcuts beside the words and, where those do not
+    /// fit, without. A press through accessibility reaches a button that no click does.
+    @Test(arguments: [(CGFloat(320), true), (240, false)]) func aClickAnywhereOnAFooterButtonPressesIt(_ width: CGFloat, hints: Bool) async throws {
+        let entry = MenuBarEntry(id: "main", name: "Main", columns: [MenuColumn(id: "one", width: width, blocks: [Block(id: "m", each: .machine)])])
+        let screen = screen(entry: entry)
+        try await screen.settle()
+        for (words, spots) in [("Studio", 1), ("Refresh", 2), ("Quit", 3)] {
+            let frame = try await screen.element(.words(words)).frame
+            let alone = NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: 13)]).size().width + 16
+            #expect((frame.width > alone + 8) == hints, "\(words) is \(frame.width) wide, its word alone \(alone)")
+            for x in [frame.minX + 3, frame.midX, frame.maxX - 3] {
+                try screen.click(CGPoint(x: x, y: frame.midY))
+                try await screen.settle()
+            }
+            let pressed = (told.opened.count, told.refreshed, told.quit)
+            #expect(pressed == (3, spots > 1 ? 3 : 0, spots > 2 ? 3 : 0), "after three clicks on \(words)")
+        }
+        // Between the buttons there is nothing to press.
+        let (left, right) = (try await screen.element(.words("Refresh")).frame, try await screen.element(.words("Quit")).frame)
+        try screen.click(CGPoint(x: (left.maxX + right.minX) / 2, y: left.midY))
+        try await screen.settle()
+        #expect((told.opened.count, told.refreshed, told.quit) == (3, 3, 3))
+    }
+
     private func screen(_ content: MenuContent = Sample.live, entry: MenuBarEntry) -> Screen {
         let menu = MenuView(
             content: content, entry: entry, maxHeight: 700,
-            openStudio: { [told] in told.opened.append($0) }, close: { [told] in told.closed += 1 }, refresh: { [told] in told.refreshed += 1 }
+            openStudio: { [told] in told.opened.append($0) }, close: { [told] in told.closed += 1 }, refresh: { [told] in told.refreshed += 1 },
+            quit: { [told] in told.quit += 1 }
         )
         let screen = Screen(menu, size: CGSize(width: 700, height: 740), window: KeyedWindow.init(content:))
         screen.window.showFarAway()
@@ -116,7 +142,8 @@ struct MenuKeyTests {
         try await screen.settle()
         try await screen.press(.menuStudio)
         try await screen.press(.menuRefresh)
-        #expect(told.opened == [nil] && told.refreshed == 1)
+        try await screen.press(.menuQuit)
+        #expect(told.opened == [nil] && told.refreshed == 1 && told.quit == 1)
 
         func press(_ typed: String, _ code: UInt16) throws {
             try screen.send(try #require(NSEvent.keyEvent(

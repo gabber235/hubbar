@@ -51,6 +51,17 @@ extension Screen {
         if let left = view.handle(event) { window.sendEvent(left) }
     }
 
+    /// Clicks a spot in the window, as a pointer would: whatever lies on top there takes it.
+    func click(_ point: CGPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ) else { throw StageError("no click at \(point)") }
+            window.sendEvent(event)
+        }
+    }
+
     func send(_ chord: KeyChord) throws { try send(chord.event(in: window)) }
 
     /// Sends the keys of a shortcut and waits for what they change to be drawn.

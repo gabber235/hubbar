@@ -16,6 +16,7 @@ public struct MenuView: View {
     let close: (() -> Void)?
     /// Reads every source now. Without it the menu offers no Refresh.
     let refresh: (() -> Void)?
+    private let quit: () -> Void
     @State private var activePage = 0
     @State private var rows = MenuRows()
     @Environment(\.openWindow) private var openWindow
@@ -25,13 +26,15 @@ public struct MenuView: View {
     /// The id of the window that holds the unified studio canvas.
     public static let settingsWindow = "settings"
 
-    public init(content: MenuContent, entry: MenuBarEntry? = nil, maxHeight: CGFloat? = nil, openStudio: ((StudioSelection?) -> Void)? = nil, close: (() -> Void)? = nil, refresh: (() -> Void)? = nil) {
+    public init(content: MenuContent, entry: MenuBarEntry? = nil, maxHeight: CGFloat? = nil, openStudio: ((StudioSelection?) -> Void)? = nil, close: (() -> Void)? = nil, refresh: (() -> Void)? = nil,
+                quit: @escaping () -> Void = { NSApplication.shared.terminate(nil) }) {
         self.content = content
         self.entry = entry ?? content.layout.items.first ?? MenuBarEntry(id: "main", name: "Main")
         self.maxHeight = maxHeight
         self.openStudio = openStudio
         self.close = close
         self.refresh = refresh
+        self.quit = quit
     }
 
     private var effectiveColumns: [MenuColumn] {
@@ -83,7 +86,7 @@ public struct MenuView: View {
             }
             .hoverPopUpHost(content: content, defaultPanelID: entry.defaultHoverID)
 
-            MenuFooter(content: content, openStudio: { openSettings() }, refresh: refresh)
+            MenuFooter(content: content, openStudio: { openSettings() }, refresh: refresh, quit: quit)
                 .frame(height: Self.footerHeight)
         }
         .frame(width: paneWidth)
@@ -121,7 +124,7 @@ public struct MenuView: View {
         case .menuClose: if !rows.letGo() { close?() }
         case .menuStudio: openSettings()
         case .menuRefresh: if !content.refreshing { refresh?() }
-        case .menuQuit: Self.quit()
+        case .menuQuit: quit()
         default: break
         }
     }
@@ -134,8 +137,6 @@ public struct MenuView: View {
         rows.letGo()
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { activePage = page }
     }
-
-    static func quit() { NSApplication.shared.terminate(nil) }
 
     @ViewBuilder
     private func blocks(_ cols: [MenuColumn]) -> some View {
@@ -315,6 +316,7 @@ private struct MenuFooter: View {
     let content: MenuContent
     let openStudio: () -> Void
     let refresh: (() -> Void)?
+    let quit: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -341,7 +343,7 @@ private struct MenuFooter: View {
                     .help("Read every source now. Last read \(content.clock(content.now)).", .menuRefresh)
             }
             Spacer(minLength: Scale.gap)
-            Button { MenuView.quit() } label: { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
+            Button(action: quit) { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
                 .help("Quit hubbar", .menuQuit)
         }
     }
