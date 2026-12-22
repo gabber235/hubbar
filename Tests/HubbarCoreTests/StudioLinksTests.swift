@@ -223,6 +223,22 @@ struct StudioLinksTests {
         #expect(wire.locked?.contains("first credit provider") == true)
     }
 
+    /// A block with none picked shows the first machine or account that has a reading, so its wire
+    /// starts there and not at the first one in the settings.
+    @Test func blocksWithNonePickedLinkTheOneTheyShow() {
+        var twins = world
+        twins.sources += [
+            SourceConfig(id: "linux", kind: .machine, name: "Linux", options: ["url": "http://linux:9410"]),
+            SourceConfig(id: "ant", kind: .cloudCredits, name: "Anthropic", options: ["provider": "anthropic"]),
+        ]
+        twins.firstMachineID = "linux"
+        twins.firstCreditID = "ant"
+        var doc = document
+        doc.layout.items[0].columns[0].blocks = [Block(.memory, about: .follow(.machine)), Block(.burn, about: .follow(.credit))]
+        let wires = StudioLinks.links(in: doc, world: twins).filter { $0.kind == .shows }
+        #expect(Set(wires.map(\.from)) == [.source("linux"), .source("ant")])
+    }
+
     @Test func unlinkingACreditSourceRemovesItsBlocks() throws {
         let doc = try connect(.source("or"), .item("bar"))
         let wire = try #require(link(.source("or"), .item("bar"), in: doc))
