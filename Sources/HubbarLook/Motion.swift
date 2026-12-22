@@ -1,12 +1,9 @@
-// Records short videos of the views while their data changes, so the motion (numbers rolling,
-// meters and bars sliding, colors turning) can be watched, not only the still result.
-// Usage: HubbarLook motion <output folder>
-//
-// Each scene opens the view in a small borderless window and records only that window with
-// ScreenCaptureKit, so other windows on the screen never end up in the video. It needs the
-// Screen Recording permission for the process that runs it.
+// Films the views while their data changes, so the motion (numbers rolling, meters and bars
+// sliding, colors turning) can be watched, not only the still result.
 
 import AppKit
+import HubbarSample
+import HubbarStage
 import HubbarUI
 import SwiftUI
 
@@ -18,7 +15,7 @@ struct Scene {
 }
 
 /// Holds the content a scene shows, so stepping it animates the view the way a live refresh does.
-@MainActor @Observable
+@Observable
 final class Stage {
     var content: MenuContent
     init(_ content: MenuContent) { self.content = content }
@@ -30,12 +27,28 @@ private struct StageView: View {
     var body: some View { view(stage.content) }
 }
 
-@MainActor
-func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) -> AnyView, beat: Duration = .seconds(2)) async throws {
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
+/// The menu and the pop-up from on track, busier and busier until the budget runs out, then back
+/// as after a quiet spell.
+private let scenes: [Scene] = {
+    let steps = [
+        Sample.live,
+        Sample.later(used: 9, spare: 30, chance: 0.14, hours: [5]),
+        Sample.later(used: 16, spare: 17, chance: 0.32, hours: [5, 9]),
+        Sample.later(used: 27, spare: 0, chance: 0.7, runsOut: Sample.now.addingTimeInterval(2 * 86_400 + 49_200), hours: [5, 9, 14]),
+        Sample.live,
+    ]
+    return [
+        Scene(name: "menu", steps: steps) { AnyView(MenuView(content: $0)) },
+        Scene(name: "hover", steps: steps) { AnyView(HoverView(content: $0, pool: Sample.pools[0])) },
+    ]
+}()
 
+/// Films every scene in light and dark into `folder`.
+func filmMotion(to folder: URL, beat: Duration = .seconds(2)) async throws {
+    func environment(_ view: AnyView) -> AnyView {
+        AnyView(view.pinnedToSample().background(Color(nsColor: .windowBackgroundColor)))
+    }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for scene in scenes {
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             // The largest size any step takes, so the window never has to change size mid video.
@@ -49,7 +62,8 @@ func record(_ scenes: [Scene], to folder: URL, environment: @escaping (AnyView) 
             host.appearance = NSAppearance(named: appearance)
             host.frame = CGRect(origin: .zero, size: size)
 
-            let window = FilmWindow(content: host)
+            let window = QuietWindow(content: host)
+            window.showBehindEverything()
             try await Task.sleep(for: .milliseconds(400))
 
             let recording = try await FilmRecording(window, to: folder.appending(path: name).appending(path: "\(scene.name).mp4"))
