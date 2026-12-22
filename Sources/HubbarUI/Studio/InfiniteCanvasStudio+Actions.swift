@@ -37,8 +37,11 @@ extension InfiniteCanvasStudio {
         if let node = scene.nodes.last(where: { scene.frame($0).contains(point) }) {
             let box = StudioSelection(node), own = Set(scene.blocks(of: box))
             if let block = measures.blocks.first(where: { own.contains($0.key) && $0.value.contains(point) })?.key { return .item(.block(block)) }
-            for (target, frame) in measures.targets where frame.contains(point) {
-                if case let .column(itemID, columnID) = target, box == .menuItem(itemID) { return .column(itemID, columnID) }
+            for (target, frame) in measures.targets {
+                guard case let .column(itemID, columnID) = target, box == .menuItem(itemID) else { continue }
+                // The title of a column is the column too.
+                let title = MenuItemCanvasCard.columnTitle
+                if CGRect(x: frame.minX, y: frame.minY - title, width: frame.width, height: frame.height + title).contains(point) { return .column(itemID, columnID) }
             }
             return .item(box)
         }

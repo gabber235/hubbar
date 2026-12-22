@@ -297,6 +297,56 @@ struct StudioKeyTests {
         }
     }
 
+    /// The menu over a column's title is about the column, not the whole card.
+    @Test func aRightClickOnAColumnActsOnTheColumn() async throws {
+        var layout = Sample.studioLayout
+        let added = layout.addColumn(to: "main")
+        let made = try #require(added)
+        let keys = Keys(StudioStage(layout: layout, sources: Sample.live.sources))
+        func columns() -> [String] { keys.stage.layout.items.first { $0.id == "main" }!.columns.map(\.id) }
+        let start = columns()
+        let real = StudioMenu.show
+        defer { StudioMenu.show = real }
+        var open: NSMenu?
+        StudioMenu.show = { menu, _, _ in open = menu }
+        for (line, after) in [
+            ("Move left", start.dropLast(2) + [made, start[start.count - 2]]),
+            ("Remove column", start.dropLast()),
+        ] {
+            try await keys.rightClick("column:\(start.count - 1)")
+            let menu = try #require(open)
+            open = nil
+            #expect(menu.item(withTitle: "Move right")?.isEnabled == false, "the last column has nothing to its right")
+            let index = menu.indexOfItem(withTitle: line)
+            try #require(index >= 0, "the column has \(menu.items.map(\.title))")
+            menu.performActionForItem(at: index)
+            try await keys.screen.settle()
+            #expect(columns() == Array(after), "after \(line)")
+            try await keys.press(.undo)
+            #expect(columns() == start, "one undo does not take back \(line)")
+        }
+    }
+
+    /// Option and the arrows take a block to the column beside it and back, and stop at the edge.
+    @Test func aBlockMovesToTheColumnBesideIt() async throws {
+        var layout = Sample.studioLayout
+        let block = Block(each: .machine)
+        layout.items[0].columns = [MenuColumn(id: "one", blocks: [block]), MenuColumn(id: "two")]
+        layout.items[0].presentation = .columns
+        let keys = Keys(StudioStage(layout: layout, sources: Sample.live.sources))
+        func places() -> [[String]] { keys.stage.layout.items[0].columns.map { $0.blocks.map(\.id) } }
+        try await keys.press(.find)
+        try await keys.type(layout.items[0].name)
+        try await keys.press(.close)
+        for _ in 0 ..< 20 where keys.picked != ["block:\(block.id)"] { try await keys.press(.stepIn) }
+        try #require(keys.picked == ["block:\(block.id)"])
+        for (shortcut, expected) in [(Shortcut.moveLeft, [[block.id], []]), (.moveRight, [[], [block.id]]), (.moveRight, [[], [block.id]]), (.moveLeft, [[block.id], []])] {
+            try await keys.press(shortcut)
+            #expect(places() == expected, "after \(shortcut)")
+            #expect(keys.picked == ["block:\(block.id)"], "the block is still picked")
+        }
+    }
+
     @Test func linkingAndUnlinkingNeedNoMouse() async throws {
         let keys = Keys()
         keys.stage.budgets.append(Config.Budget(id: "work", name: "Work", steps: [.accounts([])]))

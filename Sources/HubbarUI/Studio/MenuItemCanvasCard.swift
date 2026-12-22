@@ -160,6 +160,11 @@ struct MenuItemCanvasCard: View {
 
     // MARK: Columns
 
+    /// How far a column's title stands above the ground its blocks lie on.
+    static let columnTitle: CGFloat = columnButton + columnGap
+    private static let columnButton: CGFloat = 20
+    private static let columnGap: CGFloat = 6
+
     private func columnView(_ index: Int, _ column: MenuColumn) -> some View {
         let target = SurfaceTarget.column(itemID: entry.id, columnID: column.id)
         let dropHover = highlightedTarget == target
@@ -167,7 +172,7 @@ struct MenuItemCanvasCard: View {
         let rows = BlockStack.rows(column.blocks)
         let rowStarts = rows.indices.map { rows[..<$0].reduce(0) { $0 + $1.count } }
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: Self.columnGap) {
             columnHeader(index, column)
                 // Above the column's blocks, so its open menu covers them.
                 .zIndex(1)
@@ -220,7 +225,7 @@ struct MenuItemCanvasCard: View {
                 Text(topic).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(1)
             }
             Spacer(minLength: 4)
-            IconButton("ellipsis", "Move or remove this column", size: 20) {
+            IconButton("ellipsis", "Move or remove this column", size: Self.columnButton) {
                 columnMenu = columnMenu == column.id ? nil : column.id
             }
         }

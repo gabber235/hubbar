@@ -26,6 +26,29 @@ struct StudioPickTests {
         #expect(StudioPick.open(.pool("a")).keeping { _ in false } == .nothing)
     }
 
+    /// A panel is copied with blocks of its own, or an edit to one would change both. An area keeps
+    /// its size and its color.
+    @Test func panelsAndAreasAreCopiedWhole() throws {
+        var document = StudioDocument(budgets: Sample.budgets, layout: Sample.studioLayout)
+        let area = document.layout.canvas.addArea(around: 40, 680, width: 240, height: 100)
+        document.layout.canvas.setTint(.green, ofArea: area)
+        let old = document.layout.hoverPanels[0], first = try #require(document.layout.canvas.areas.last)
+        let copies = StudioCopies(parts: [
+            .init(piece: .panel(old), spot: CanvasPoint(x: 300, y: 100)),
+            .init(piece: .area(first), spot: CanvasPoint(x: first.x, y: first.y)),
+        ])
+        let (next, made) = copies.put(into: document, movedBy: CanvasPoint(x: 24, y: 24), blocksAt: nil)
+        let panel = try #require(next.layout.hoverPanels.last), second = try #require(next.layout.canvas.areas.last)
+        #expect(made == [.hoverPanel(panel.id), .area(second.id)])
+        #expect(panel.name == "\(old.name) copy" && next.layout.canvas[.hover(panel.id)] == CanvasPoint(x: 324, y: 124))
+        #expect(!old.blocks.isEmpty && panel.blocks.map(\.shows) == old.blocks.map(\.shows))
+        #expect(Set(panel.blocks.map(\.id)).isDisjoint(with: old.blocks.map(\.id)))
+        #expect(second.id != first.id && second.tint == .green)
+        #expect(CGRect(x: second.x, y: second.y, width: second.width, height: second.height)
+            == CGRect(x: first.x + 24, y: first.y + 24, width: first.width, height: first.height))
+        #expect(next.layout.hoverPanels.dropLast() == document.layout.hoverPanels[...] && next.layout.canvas.areas.dropLast() == document.layout.canvas.areas[...])
+    }
+
     /// Several copies keep their places among each other.
     @Test func copiesKeepTheirPlacesAndGetTheirOwnNames() throws {
         var document = StudioDocument(budgets: Sample.budgets, layout: Sample.studioLayout)
