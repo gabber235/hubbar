@@ -16,7 +16,7 @@ let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera]
 /// Runs the named plays, or all of them. Films them only when given a folder, and then at a pace
 /// a person can follow.
 func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
-    let unknown = names.filter { name in !plays.contains { $0.name == name } }
+    let unknown = names.filter { name in name != "probe" && !plays.contains { $0.name == name } }
     guard unknown.isEmpty else { throw UnknownName(unknown, of: "play", known: plays.map(\.name)) }
     PlayWatchdog.start()
     PlayKeys.install()
@@ -44,5 +44,6 @@ func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
         print("\(player.failures.isEmpty ? "passed" : "FAILED") \(play.name)\(round)  \(seconds) s")
         failed += player.failures.map { "\(play.name)\(round): \($0)" }
     }
+    if names.isEmpty || names == ["probe"] { await probeHits() }
     guard failed.isEmpty else { throw StageError("\(failed.count) checks failed\n" + failed.joined(separator: "\n")) }
 }
