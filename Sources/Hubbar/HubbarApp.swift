@@ -10,7 +10,8 @@ struct HubbarApp: App {
     @State private var model: AppModel
 
     /// Launched with `--look`, the app opens its window at once with fixed sample data on a pinned
-    /// clock and locale, so the look check can record the real window without anyone's accounts.
+    /// clock and locale, so the look check can record the real window without anyone's accounts. It
+    /// opens behind every other window and never takes focus, so it can run while someone works.
     private static let look = CommandLine.arguments.contains("--look")
 
     init() {
@@ -25,15 +26,11 @@ struct HubbarApp: App {
     var body: some Scene {
         Window("hubbar Studio", id: MenuView.settingsWindow) {
             SettingsView(model: model)
-                .environment(\.locale, Self.look ? Sample.locale : .autoupdatingCurrent)
-                .environment(\.timeZone, Self.look ? Sample.utc : .autoupdatingCurrent)
-                .environment(\.calendar, Self.look ? Sample.calendar : .autoupdatingCurrent)
-                // One size on every machine, whatever size the window last had there.
-                .frame(width: Self.look ? 1200 : nil, height: Self.look ? 800 : nil)
         }
-        .defaultLaunchBehavior(Self.look ? .presented : .automatic)
+        // The look window is the delegate's own: SwiftUI would bring this one to the front.
+        .defaultLaunchBehavior(Self.look ? .suppressed : .automatic)
         .windowToolbarStyle(.unified)
-        .windowResizability(Self.look ? .contentSize : .contentMinSize)
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -50,11 +47,12 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let model else { return }
         if isLookMode {
-            NSApp.activate()
+            NSApp.setActivationPolicy(.accessory)
+            studioWindow = LookWindow.open(model: model)
             return
         }
-        guard let model else { return }
         model.tell = { AlertNotifier.tell($0) }
         let controller = StatusBarController(model: model) { [weak self] in
             self?.presentStudioWindow()
@@ -93,4 +91,32 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         studioWindow = window
     }
+}
+
+/// The studio window of a `--look` launch. It draws as the key window does, yet never is one: it
+/// stays behind every other window and leaves the person's keyboard, pointer and focus alone.
+private final class LookWindow: NSWindow {
+    static func open(model: AppModel) -> LookWindow {
+        let window = LookWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)
+            .environment(\.locale, Sample.locale)
+            .environment(\.timeZone, Sample.utc)
+            .environment(\.calendar, Sample.calendar)
+            // One size on every machine.
+            .frame(width: 1200, height: 800)))
+        window.title = "hubbar Studio"
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.center()
+        window.orderBack(nil)
+        return window
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    /// Far outside, so nothing under the person's pointer lights up in the picture.
+    override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -10_000, y: -10_000) }
+    override func noResponder(for eventSelector: Selector) {}
 }
