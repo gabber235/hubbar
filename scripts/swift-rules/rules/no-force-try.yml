@@ -1,0 +1,9 @@
+id: no-force-try
+language: swift
+severity: error
+message: Force-trying crashes the app on runtime errors.
+note: Handle the error with do/catch, try?, or propagate it.
+files:
+  - Sources/**
+rule:
+  pattern: 'try! $EXPR'

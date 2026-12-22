@@ -1,0 +1,5 @@
+id: no-debug-print
+valid:
+  - 'logger.debug("state updated")'
+invalid:
+  - 'print("debug", value)'

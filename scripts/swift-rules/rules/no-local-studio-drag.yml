@@ -1,0 +1,11 @@
+id: no-local-studio-drag
+language: swift
+severity: error
+message: DragGesture without coordinateSpace inside Studio scales deltas by canvas zoom and causes runaway drag speed.
+note: Pass an explicit unscaled coordinateSpace (such as .named(Self.viewportSpace) or .named(space)).
+files:
+  - Sources/HubbarUI/Studio/**
+rule:
+  any:
+    - pattern: 'DragGesture()'
+    - pattern: 'DragGesture(minimumDistance: $D)'

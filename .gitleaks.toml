@@ -1,0 +1,9 @@
+# Fearlezz's secret scan (`safety` in fearlezz.toml) reads this. Every default rule stays on. Build
+# output is left out: git ignores it, so nothing in it can land here, and in CI the scan spent
+# most of its time there.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output git ignores"
+paths = ['''(^|/)(\.build|build|dist|agent/target|\.devenv[^/]*)/''']

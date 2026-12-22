@@ -1,0 +1,12 @@
+id: no-debug-print
+language: swift
+severity: warning
+message: Debug print call left in library or UI code.
+note: Remove the print call or surface structured status/errors through the model.
+files:
+  - Sources/HubbarCore/**
+  - Sources/HubbarUI/**
+rule:
+  any:
+    - pattern: 'print($$$ARGS)'
+    - pattern: 'debugPrint($$$ARGS)'
