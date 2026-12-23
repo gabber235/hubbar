@@ -51,15 +51,19 @@ extension Screen {
         if let left = view.handle(event) { window.sendEvent(left) }
     }
 
-    /// Clicks a spot in the window, as a pointer would: whatever lies on top there takes it.
+    /// Clicks a spot in the window, as a pointer would: whatever lies on top there takes it. Some
+    /// controls (a text view on macOS 26) ask the app for the release inside the press and wait
+    /// until it comes; they get it there. The others are sent it after.
     func click(_ point: CGPoint) throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
             guard let event = NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
             ) else { throw StageError("no click at \(point)") }
-            window.sendEvent(event)
+            return event
         }
+        let (press, release) = (try event(.leftMouseDown), try event(.leftMouseUp))
+        if let left = ClickedApp.offering(release, during: { window.sendEvent(press) }) { window.sendEvent(left) }
     }
 
     func send(_ chord: KeyChord) throws { try send(chord.event(in: window)) }
@@ -68,6 +72,38 @@ extension Screen {
     func press(_ shortcut: Shortcut) async throws {
         try send(shortcut.chords[0])
         try await settle()
+    }
+}
+
+/// The app while a test clicks: whoever asks it for the release gets the click's own, and every
+/// other question goes to the real app.
+///
+/// The release never goes through the app's real queue. The first time that is waited on, AppKit
+/// starts to listen to the window server, and each event from there stops the main run loop. An app
+/// runs it again, but a test process ends there, as if every test had passed.
+private final class ClickedApp: NSApplication {
+    private static var release: NSEvent?
+
+    /// Does `work`, and gives the release back when nobody asked for it.
+    static func offering(_ event: NSEvent, during work: () -> Void) -> NSEvent? {
+        let app = NSApplication.shared, real: AnyClass? = object_getClass(app)
+        release = event
+        // It adds no storage, so the one app there is can be this for a while.
+        object_setClass(app, ClickedApp.self)
+        defer {
+            if let real { object_setClass(app, real) }
+            release = nil
+        }
+        work()
+        return release
+    }
+
+    override func nextEvent(matching mask: NSEvent.EventTypeMask, until end: Date?, inMode mode: RunLoop.Mode, dequeue: Bool) -> NSEvent? {
+        guard mask.contains(.leftMouseUp), let event = Self.release else {
+            return super.nextEvent(matching: mask, until: end, inMode: mode, dequeue: dequeue)
+        }
+        if dequeue { Self.release = nil }
+        return event
     }
 }
 
