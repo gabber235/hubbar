@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/gabber235/hubbar/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* evaluate starting more work against subscription limits ([#65](https://github.com/gabber235/hubbar/issues/65)) ([b094dad](https://github.com/gabber235/hubbar/commit/b094dad4e21043adcdd89f68e91b498ab1cec443))
+
 ## [0.5.0](https://github.com/gabber235/hubbar/compare/v0.4.1...v0.5.0) (2026-12-23)
 
 
