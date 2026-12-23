@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/gabber235/hubbar/compare/v0.4.1...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* compose every block from what it shows, about whom, and how it looks ([#56](https://github.com/gabber235/hubbar/issues/56)) ([e60b3a7](https://github.com/gabber235/hubbar/commit/e60b3a74341c4261a2722d7abfcc0c7025125a90))
+* draw the menu bar, menus and hover panels as one calm design ([#62](https://github.com/gabber235/hubbar/issues/62)) ([2f60750](https://github.com/gabber235/hubbar/commit/2f607506084e6aedd161deb1fe41749553b93fe4))
+* draw the studio as one design with the menus ([#63](https://github.com/gabber235/hubbar/issues/63)) ([e212e06](https://github.com/gabber235/hubbar/commit/e212e069749abf4402f45d975768a5f061760501))
+* show every usage limit and saved reset an account has ([#60](https://github.com/gabber235/hubbar/issues/60)) ([a8f3009](https://github.com/gabber235/hubbar/commit/a8f3009bbed1a5f5db9f6dfabab429e53d81e835))
+* use all of hubbar from the keyboard ([#64](https://github.com/gabber235/hubbar/issues/64)) ([8d5a19e](https://github.com/gabber235/hubbar/commit/8d5a19e672f1e4d978ab6fde4de3258115bb1745))
+
+
+### Performance
+
+* move the studio canvas without drawing it again ([#61](https://github.com/gabber235/hubbar/issues/61)) ([3c7dc95](https://github.com/gabber235/hubbar/commit/3c7dc9516b75294227cbc7a10c91328bcf1ef975))
+
 ## [0.4.1](https://github.com/gabber235/hubbar/compare/v0.4.0...v0.4.1) (2026-12-20)
 
 
