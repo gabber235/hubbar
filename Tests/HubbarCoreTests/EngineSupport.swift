@@ -77,8 +77,11 @@ final class FakeWeb: Sendable {
                 state.requests.append(request)
                 return state.answers[host]
             }
-            // Deaf to cancellation, like an answer that is already on its way.
+            // Deaf to cancellation, like an answer that is already on its way. A test that fails
+            // before it lets go must still end.
+            let end = ContinuousClock.now + .seconds(60)
             while self.state.withLock({ $0.held.contains(host) }) {
+                guard ContinuousClock.now < end else { throw URLError(.timedOut) }
                 await Task.detached { try? await Task.sleep(for: .milliseconds(1)) }.value
             }
             defer { self.state.withLock { $0.answered[host, default: 0] += 1 } }

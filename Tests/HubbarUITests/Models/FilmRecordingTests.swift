@@ -73,21 +73,38 @@ struct FilmRecordingTests {
         }
     }
 
-    private func makeFilm(_ file: URL, seconds: Int) async throws {
+    /// Writes a film of plain frames. AVFoundation may fail or go silent at any step, so each one
+    /// is checked, and all of them together end within a minute.
+    @MainActor private func makeFilm(_ file: URL, seconds: Int) async throws {
+        let end = ContinuousClock.now + .seconds(60)
         let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
         let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        func failure(_ what: String) -> StageError {
+            StageError("\(what); the writer's status is \(writer.status.rawValue), its error \(String(describing: writer.error))")
+        }
+        func wait(_ what: String, until isDone: () -> Bool) async throws {
+            while !isDone() {
+                guard writer.status != .failed, writer.status != .cancelled else { throw failure("the writer stopped before \(what)") }
+                guard ContinuousClock.now < end else { throw failure("a minute passed before \(what)") }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
         writer.add(input)
-        try #require(writer.startWriting())
+        guard writer.startWriting() else { throw failure("the writer did not start") }
         writer.startSession(atSourceTime: .zero)
-        for frame in 0 ... seconds * 10 {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+        let last = seconds * 10
+        for frame in 0 ... last {
+            try await wait("frame \(frame) of \(last) could be written") { input.isReadyForMoreMediaData }
             var buffer: CVPixelBuffer?
             CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
-            #expect(frames.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10)))
+            guard frames.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10)) else {
+                throw failure("frame \(frame) of \(last) was not written")
+            }
         }
         input.markAsFinished()
-        await writer.finishWriting()
-        try #require(writer.status == .completed, "\(String(describing: writer.error))")
+        // Not awaited: that would wait forever for a writer that never says it is done.
+        writer.finishWriting {}
+        try await wait("the film was finished") { writer.status == .completed }
     }
 }

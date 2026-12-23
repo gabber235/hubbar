@@ -100,7 +100,8 @@ struct StudioKeyTests {
         try await keys.press(.open)
         #expect(keys.screen.shows("editor"))
         #expect(KeyboardReach.holdsControl(in: keys.screen.window) || Shortcut.isTyping(in: keys.screen.window))
-        while Shortcut.isTyping(in: keys.screen.window) { try await keys.press(.stepIn) }
+        for _ in 0 ..< 20 where Shortcut.isTyping(in: keys.screen.window) { try await keys.press(.stepIn) }
+        try #require(!Shortcut.isTyping(in: keys.screen.window), "after 20 Tabs the keyboard is still in \(String(describing: keys.screen.window.firstResponder))")
         try await keys.press(.close)
         #expect(!keys.screen.shows("editor"))
         #expect(keys.picked == ["source:hub"])

@@ -137,7 +137,7 @@ struct CanvasMotionTests {
         motion.fly(to: target)
         #expect(motion.destination == target && motion.viewport == CanvasViewport())
         var last = motion.viewport.zoom
-        while motion.isMoving {
+        for _ in 0 ..< 2000 where motion.isMoving {
             motion.step(frame)
             #expect(motion.viewport.zoom >= last && motion.viewport.zoom <= target.zoom)
             last = motion.viewport.zoom
