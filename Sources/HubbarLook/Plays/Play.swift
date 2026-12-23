@@ -11,7 +11,7 @@ struct Play {
     let script: @MainActor (Player) async throws -> Void
 }
 
-let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera]
+let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera, picking, keys, typing]
 
 /// Runs the named plays, or all of them. Films them only when given a folder, and then at a pace
 /// a person can follow.
@@ -30,7 +30,8 @@ func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
         } catch {
             player.fail("\(error)")
         }
-        try await player.finish()
+        // A film that fails fails its play; the plays after it still run.
+        do { try await player.finish() } catch { player.fail("\(error)") }
         let seconds = String(format: "%.1f", (ContinuousClock.now - began) / .seconds(1))
         print("\(player.failures.isEmpty ? "passed" : "FAILED") \(play.name)  \(seconds) s")
         failed += player.failures.map { "\(play.name): \($0)" }

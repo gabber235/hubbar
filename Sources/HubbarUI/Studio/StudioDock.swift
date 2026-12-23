@@ -15,28 +15,28 @@ extension InfiniteCanvasStudio {
     private func dockBar(_ scene: StudioScene, folded: Bool) -> some View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
-                IconButton("arrow.uturn.backward", "Undo (Command Z)", size: 28) { undoStep() }.disabled(!editor.history.canUndo)
-                IconButton("arrow.uturn.forward", "Redo (Shift Command Z)", size: 28) { redoStep() }.disabled(!editor.history.canRedo)
+                IconButton("arrow.uturn.backward", "Undo", .undo, size: 28) { undoStep() }.disabled(!editor.history.canUndo)
+                IconButton("arrow.uturn.forward", "Redo", .redo, size: 28) { redoStep() }.disabled(!editor.history.canRedo)
             }
             separator
             Button { toggleAddMenu() } label: { Label("Add", systemImage: "plus") }
                 .buttonStyle(.studio(.primary))
-                .help("Add anything (Command N)")
+                .help("Add anything", .add)
             Button { toggleCommands() } label: { Label("Find", systemImage: "magnifyingglass") }
                 .buttonStyle(.studio(.quiet))
-                .help("Find a box or do anything (Command K)")
+                .help("Find a box or do anything", .find)
             Button { arrange() } label: { Label("Arrange", systemImage: "rectangle.3.group") }
                 .buttonStyle(.studio(.quiet))
-                .help("Tidy every box, left to right by what feeds what")
+                .help("Tidy every box, left to right by what feeds what", .arrange)
             separator
             viewsStrip(scene, folded: folded)
             separator
             HStack(spacing: 0) {
-                IconButton("minus", "Zoom out (Command minus)", size: 28) { camera.zoom(by: 1 / Self.zoomStep) }
+                IconButton("minus", "Zoom out", .zoomOut, size: 28) { camera.zoom(by: 1 / Self.zoomStep) }
                 Button { showEverything() } label: { ZoomLabel(camera: camera) }
-                    .buttonStyle(.plain)
-                    .help("Show everything (Command 1)")
-                IconButton("plus", "Zoom in (Command plus)", size: 28) { camera.zoom(by: Self.zoomStep) }
+                    .buttonStyle(.bare)
+                    .help("Show everything", .everything)
+                IconButton("plus", "Zoom in", .zoomIn, size: 28) { camera.zoom(by: Self.zoomStep) }
             }
         }
         .padding(6)
@@ -76,7 +76,8 @@ extension InfiniteCanvasStudio {
             open: { camera.fly(to: CanvasViewport(camera: $0)) },
             save: saveView,
             rename: { id, name in editCanvas { $0.renameView(id, to: name) } },
-            remove: { id in editCanvas { $0.removeView(id) } }
+            remove: { id in editCanvas { $0.removeView(id) } },
+            renaming: $renamingView
         )
     }
 }

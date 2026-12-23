@@ -40,6 +40,7 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
     private var isLookMode = false
     private var statusBar: StatusBarController?
     private var studioWindow: NSWindow?
+    private var hotKeys: HotKeys?
 
     func configure(model: AppModel, isLookMode: Bool) {
         self.model = model
@@ -54,11 +55,21 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.tell = { AlertNotifier.tell($0) }
-        let controller = StatusBarController(model: model) { [weak self] in
+        let controller = StatusBarController(model: model) { [weak self] box in
+            model.studioBox = box
             self?.presentStudioWindow()
         }
         controller.start()
         statusBar = controller
+        let hotKeys = HotKeys { [weak self] action in
+            switch action {
+            case .menu: self?.statusBar?.toggleFirstMenu()
+            case .studio: self?.presentStudioWindow()
+            case .refresh: model.refresh()
+            }
+        }
+        self.hotKeys = hotKeys
+        model.shortcutsFromAnywhere = AnywhereShortcuts(hotKeys)
     }
 
     /// The app lives in the menu bar, so closing the studio must not quit it. SwiftUI otherwise

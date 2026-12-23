@@ -284,40 +284,75 @@ public final class HubbarEngine {
     /// Returns why it could not, or nil.
     public func upsertSource(_ source: SourceConfig, secrets: [String: String]) -> String? {
         do {
-            var config = try dependencies.config.load()
+            let old = try dependencies.config.load()
+            var config = old
             if let index = config.sources.firstIndex(where: { $0.id == source.id }) {
                 config.sources[index] = source
             } else {
                 config.sources.append(source)
             }
-            for (key, value) in secrets where !value.isEmpty {
-                try dependencies.secrets.write(value, key, of: source.id)
+            let typed = secrets.filter { !$0.value.isEmpty }
+            // Without a new key the Keychain is not needed, so a locked one stops no other edit.
+            try save(config, over: old, secretsOf: typed.isEmpty ? [] : [source.id]) { _ in
+                for (key, value) in typed { try dependencies.secrets.write(value, key, of: source.id) }
             }
-            try dependencies.config.save(config)
             configProblem = nil
             apply(config, changed: [source.id])
             refreshForecast()
             return nil
         } catch {
-            return String(describing: error)
+            return "Could not save the source: \(error.localizedDescription)"
         }
     }
 
-    /// Removes a source and its secrets. Returns why it could not, or nil.
-    public func deleteSource(_ id: String) -> String? {
+    /// Replaces every source at once, in the order given. The secrets of a source that goes leave the
+    /// Keychain with it and are given back here, for whoever can undo this: a source that comes back
+    /// gets its own from `removed`, and only from there. When any of it fails, nothing changes.
+    public func replaceSources(_ sources: [SourceConfig], restoring removed: RemovedSecrets = RemovedSecrets()) -> Result<RemovedSecrets, StudioRefusal> {
         do {
-            var config = try dependencies.config.load()
-            config.sources.removeAll { $0.id == id }
-            try dependencies.config.save(config)
-            for key in Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }) {
-                try? dependencies.secrets.delete(key, of: id)
+            let old = try dependencies.config.load()
+            var config = old
+            config.sources = sources
+            let before = Set(old.sources.map(\.id)), after = Set(sources.map(\.id))
+            let gone = before.subtracting(after), new = after.subtracting(before)
+            let returning = removed.bySource.filter { new.contains($0.key) }
+            let had = try save(config, over: old, secretsOf: gone.union(returning.keys)) { change in
+                for (id, secrets) in returning { try change.set(secrets, of: id) }
+            } after: { change in
+                for id in gone { try change.set([:], of: id) }
             }
             configProblem = nil
-            apply(config)
+            apply(config, changed: new)
             refreshForecast()
-            return nil
+            return .success(RemovedSecrets(had.filter { gone.contains($0.key) }))
         } catch {
-            return "Could not remove source: \(error.localizedDescription)"
+            return .failure(StudioRefusal("Could not save the sources: \(error.localizedDescription)"))
+        }
+    }
+
+    /// Saves `config` and changes the secrets of some sources with it, or changes nothing. A source
+    /// has its secrets before the file names it and until it no longer does. Returns what they were.
+    @discardableResult
+    private func save(
+        _ config: Config, over old: Config, secretsOf ids: Set<String>,
+        before: (SecretChange) throws -> Void, after: (SecretChange) throws -> Void = { _ in }
+    ) throws -> [String: [String: String]] {
+        let change = try SecretChange(dependencies.secrets, of: ids)
+        var saved = false
+        do {
+            try before(change)
+            try dependencies.config.save(config)
+            saved = true
+            try after(change)
+            return change.before
+        } catch {
+            let lost = change.takeBack().map { id in (old.sources + config.sources).first { $0.id == id }?.displayName ?? id }
+            var words = [error.localizedDescription]
+            if !lost.isEmpty { words.append("The key of \(lost.joined(separator: " and ")) could not be put back. Paste it again in the editor.") }
+            if saved {
+                do { try dependencies.config.save(old) } catch { words.append("The old sources could not be put back: \(error.localizedDescription)") }
+            }
+            throw StudioRefusal(words.joined(separator: " "))
         }
     }
 

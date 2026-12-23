@@ -16,10 +16,13 @@ public struct Element {
 
     public var identifier: String? { string("accessibilityIdentifier") }
     public var label: String? { string("accessibilityLabel") }
-    /// What it says: its value for a text, a field or a switch, else its label.
-    public var words: String { string("accessibilityValue") ?? label ?? "" }
+    /// What it says: its value for a text, a field or a switch, else its label, or the title of a menu.
+    public var words: String { string("accessibilityValue") ?? label ?? string("accessibilityTitle") ?? "" }
     /// Its tooltip, which names the buttons that show only an icon.
     public var help: String? { string("accessibilityHelp") }
+
+    /// Whether it is the chosen one, or one of those picked.
+    public var isSelected: Bool { node.isAccessibilitySelected?() ?? false }
 
     /// Where it is in its window, counted from the bottom left as AppKit's events are.
     public var frame: CGRect {

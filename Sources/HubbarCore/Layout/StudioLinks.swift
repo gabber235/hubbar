@@ -36,10 +36,13 @@ public enum StudioNode: Hashable, Sendable {
 public struct StudioDocument: Equatable, Sendable {
     public var budgets: [Config.Budget]
     public var layout: Layout
+    /// The sources as the config holds them, without their secrets.
+    public var sources: [SourceConfig]
 
-    public init(budgets: [Config.Budget], layout: Layout) {
+    public init(budgets: [Config.Budget], layout: Layout, sources: [SourceConfig] = []) {
         self.budgets = budgets
         self.layout = layout
+        self.sources = sources
     }
 }
 
@@ -109,8 +112,9 @@ public struct StudioLink: Hashable, Sendable, Identifiable {
 }
 
 /// Why a wire cannot be drawn or removed, in words for the person dragging it.
-public struct StudioRefusal: Error, Equatable, Sendable {
+public struct StudioRefusal: LocalizedError, Equatable, Sendable {
     public let message: String
+    public var errorDescription: String? { message }
 
     public init(_ message: String) {
         self.message = message
@@ -483,8 +487,16 @@ public enum StudioLinks {
 /// name) collapse into one step, unless a change is marked separate: a finished edit or a single
 /// action such as saving a view always stands alone, so Command Z never takes back two at once.
 public struct StudioHistory: Sendable {
-    public private(set) var undoStack: [StudioDocument] = []
-    public private(set) var redoStack: [StudioDocument] = []
+    /// A document to go to, and the secrets of sources it has that the one after or before it lacks.
+    private struct Step {
+        var document: StudioDocument
+        var secrets: RemovedSecrets
+    }
+
+    private var undoSteps: [Step] = []
+    private var redoSteps: [Step] = []
+    public var undoStack: [StudioDocument] { undoSteps.map(\.document) }
+    public var redoStack: [StudioDocument] { redoSteps.map(\.document) }
     private var lastRecord: Date?
     private let coalesce: TimeInterval
     private let limit: Int
@@ -494,35 +506,54 @@ public struct StudioHistory: Sendable {
         self.limit = limit
     }
 
-    public var canUndo: Bool { !undoStack.isEmpty }
-    public var canRedo: Bool { !redoStack.isEmpty }
+    public var canUndo: Bool { !undoSteps.isEmpty }
+    public var canRedo: Bool { !redoSteps.isEmpty }
 
     /// Notes that the document changed away from `before` at `now`. A `separate` change neither
-    /// joins the step before it nor lets the next change join it.
-    public mutating func record(_ before: StudioDocument, at now: Date, separate: Bool = false) {
+    /// joins the step before it nor lets the next change join it. `removed` is what the sources it
+    /// took away had, held for as long as the step can be undone.
+    public mutating func record(_ before: StudioDocument, at now: Date, separate: Bool = false, removed: RemovedSecrets = RemovedSecrets()) {
         defer { lastRecord = separate ? nil : now }
-        redoStack.removeAll()
-        if !separate, let lastRecord, now.timeIntervalSince(lastRecord) < coalesce, !undoStack.isEmpty { return }
-        undoStack.append(before)
-        if undoStack.count > limit { undoStack.removeFirst() }
+        redoSteps.removeAll()
+        if !separate, let lastRecord, now.timeIntervalSince(lastRecord) < coalesce, !undoSteps.isEmpty {
+            return undoSteps[undoSteps.count - 1].secrets.add(removed)
+        }
+        undoSteps.append(Step(document: before, secrets: removed))
+        if undoSteps.count > limit { undoSteps.removeFirst() }
     }
 
     /// The document to go back to from `current`, if any. Steps that match `current` (edits that
     /// returned to where they started) are skipped, so every undo changes something.
     public mutating func undo(from current: StudioDocument) -> StudioDocument? {
-        while undoStack.last == current { undoStack.removeLast() }
-        guard let previous = undoStack.popLast() else { return nil }
-        redoStack.append(current)
-        lastRecord = nil
-        return previous
+        undo(from: current) { _, _ in RemovedSecrets() }
     }
 
     /// The document to go forward to from `current`, if any.
     public mutating func redo(from current: StudioDocument) -> StudioDocument? {
-        while redoStack.last == current { redoStack.removeLast() }
-        guard let next = redoStack.popLast() else { return nil }
-        undoStack.append(current)
+        redo(from: current) { _, _ in RemovedSecrets() }
+    }
+
+    /// Goes back once `put` has put the document there, with the secrets of the sources that return.
+    /// It gives those of the sources that go, for the way back, or nil when it could not: then
+    /// nothing moves, and the step can be tried again.
+    public mutating func undo(from current: StudioDocument, put: (StudioDocument, RemovedSecrets) -> RemovedSecrets?) -> StudioDocument? {
+        Self.go(&undoSteps, &redoSteps, from: current, &lastRecord, put)
+    }
+
+    /// Goes forward, as `undo` goes back.
+    public mutating func redo(from current: StudioDocument, put: (StudioDocument, RemovedSecrets) -> RemovedSecrets?) -> StudioDocument? {
+        Self.go(&redoSteps, &undoSteps, from: current, &lastRecord, put)
+    }
+
+    private static func go(
+        _ steps: inout [Step], _ other: inout [Step], from current: StudioDocument, _ lastRecord: inout Date?,
+        _ put: (StudioDocument, RemovedSecrets) -> RemovedSecrets?
+    ) -> StudioDocument? {
+        while steps.last?.document == current { steps.removeLast() }
+        guard let step = steps.last, let removed = put(step.document, step.secrets) else { return nil }
+        steps.removeLast()
+        other.append(Step(document: current, secrets: removed))
         lastRecord = nil
-        return next
+        return step.document
     }
 }

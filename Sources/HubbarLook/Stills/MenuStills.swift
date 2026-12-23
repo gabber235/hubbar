@@ -52,12 +52,12 @@ let menuBarStills: [Still] = [Still("menu-bar") { label(Sample.live) }]
 
 let menuStills: [Still] = [
     Still("menu") { MenuView(content: Sample.live, refresh: {}) },
-    Still("menu-not-configured") { MenuView(content: Sample.unconfigured, openConnection: {}) },
+    Still("menu-not-configured") { MenuView(content: Sample.unconfigured, openStudio: { _ in }) },
     // A history problem, which opens the connection settings when clicked.
     Still("menu-history-problem") {
         var stale = Sample.live
         stale.historyProblem = "Usage Keeper: The request timed out."
-        return MenuView(content: stale, openConnection: {}, refresh: {})
+        return MenuView(content: stale, openStudio: { _ in }, refresh: {})
     },
     Still("menu-looks") { MenuView(content: menu([
         looked("used-battery", .used, ["look": "battery", "count": "down"]),

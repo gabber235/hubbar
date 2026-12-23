@@ -16,8 +16,8 @@ struct StudioInspector: View {
     let actions: StudioActions
     let links: [StudioLink]
     let unlink: (StudioLink) -> Void
-    /// Removes a source; false when it stayed.
-    let removeSource: (String) -> Bool
+    /// Removes what is open here.
+    let remove: () -> Void
 
     var body: some View {
         switch selection {
@@ -43,11 +43,11 @@ struct StudioInspector: View {
                             }
                             if count > 1 {
                                 HStack(spacing: 0) {
-                                    IconButton("arrow.up", "Move block earlier", size: 26) {
+                                    IconButton("arrow.up", "Move block earlier", .moveUp, size: 26) {
                                         layout.move(id, to: located.target, at: max(0, located.index - 1))
                                     }
                                     .disabled(located.index == 0)
-                                    IconButton("arrow.down", "Move block later", size: 26) {
+                                    IconButton("arrow.down", "Move block later", .moveDown, size: 26) {
                                         layout.move(id, to: located.target, at: min(count, located.index + 2))
                                     }
                                     .disabled(located.index >= count - 1)
@@ -78,9 +78,7 @@ struct StudioInspector: View {
 
         case let .source(id):
             if let source = content.sources.first(where: { $0.id == id }) {
-                SourceInspectorView(source: source, health: content.sourceHealth[id] ?? .idle, actions: actions) {
-                    if removeSource(id) { selection = nil }
-                }
+                SourceInspectorView(source: source, health: content.sourceHealth[id] ?? .idle, actions: actions, remove: remove)
                 .id(id)
             } else {
                 EmptyView()
@@ -102,10 +100,7 @@ struct StudioInspector: View {
                     entry: $layout.items[index],
                     hoverPanels: layout.hoverPanels,
                     canDelete: layout.items.count > 1,
-                    onDelete: {
-                        layout.removeMenuBarItem(id)
-                        selection = nil
-                    }
+                    onDelete: remove
                 )
             } else {
                 EmptyView()
@@ -115,10 +110,7 @@ struct StudioInspector: View {
             if let index = layout.hoverPanels.firstIndex(where: { $0.id == id }) {
                 HoverPanelInspectorView(
                     panel: $layout.hoverPanels[index],
-                    onDelete: {
-                        layout.removeHoverPanel(id)
-                        selection = nil
-                    }
+                    onDelete: remove
                 )
             } else {
                 EmptyView()
@@ -185,7 +177,7 @@ private struct LinkInspectorView: View {
             } else {
                 Button(action: unlink) { Label("Unlink", systemImage: "scissors") }
                     .buttonStyle(.studio(.danger, fills: true))
-                    .help("Take this wire away (Delete)")
+                    .help("Take this wire away", .delete)
             }
         }
         .padding(16)
@@ -244,7 +236,7 @@ private struct SourceInspectorView: View {
             Field("Name", $name, prompt: source.displayName)
             settings
         } trailing: {
-            Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).help(enabled ? "On" : "Off")
+            Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).controlSize(.small).help(enabled ? "On" : "Off").reachable(corner: 9, press: { enabled.toggle() })
         } footer: {
             if let error { problem(error) }
 

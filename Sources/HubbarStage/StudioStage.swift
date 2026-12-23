@@ -21,6 +21,10 @@ public final class StudioStage {
     /// What the editor's Test connection answers, and how many times it was asked.
     public var testAnswer = SourceCheck(ok: true, words: "Connected.")
     public private(set) var tests = 0
+    /// The box a menu asked the studio to go to. The studio takes it once it has gone there.
+    public var goingTo: StudioSelection?
+    /// How many times every source was read again.
+    public fileprivate(set) var refreshes = 0
 
     /// By default the sample's own setup, with every box at a fixed spot.
     public init(
@@ -44,9 +48,9 @@ public final class StudioStage {
         return content
     }
 
-    /// The studio over this state, at the size every test, play and still of it uses.
-    public func screen(animated: Bool = false, window: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) -> Screen {
-        Screen(StudioStageView(stage: self), size: Self.size, dark: true, animated: animated, window: window)
+    /// The studio over this state, at the size tests, plays and stills of it use unless they say otherwise.
+    public func screen(animated: Bool = false, size: CGSize = StudioStage.size, window: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) -> Screen {
+        Screen(StudioStageView(stage: self), size: size, dark: true, animated: animated, window: window)
     }
 
     public static let size = CGSize(width: 1200, height: 800)
@@ -72,15 +76,25 @@ private struct StudioStageView: View {
             configuredBudgets: stage.budgets,
             actions: StudioActions(
                 upsertSource: { source, _ in
-                    stage.sources?.append(source)
+                    if let index = stage.sources?.firstIndex(where: { $0.id == source.id }) {
+                        stage.sources?[index] = source
+                    } else {
+                        stage.sources?.append(source)
+                    }
                     return nil
                 },
+                replaceSources: { sources, _ in
+                    stage.sources = sources
+                    return .success(RemovedSecrets())
+                },
+                refresh: { stage.refreshes += 1 },
                 replaceBudgets: { budgets in
                     stage.save(budgets)
                     return nil
                 },
                 testSource: { _, _ in stage.test() }
             ),
+            goingTo: $stage.goingTo,
             thisMac: "Mac Studio"
         )
     }

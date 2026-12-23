@@ -137,7 +137,7 @@ struct HubbarEngineTests {
         #expect(rig.engine.upsertSource(.machine("a", host: "a.test"), secrets: ["token": "t"]) == nil)
         try await rig.until("both answer, and wait") { rig.engine.readings.machines.count == 2 && rig.clock.waiting == 2 }
 
-        #expect(rig.engine.deleteSource("a") == nil)
+        #expect(rig.engine.replaceSources([.machine("b", host: "b.test")]).problem == nil)
         #expect(rig.engine.readings.machines.map(\.id) == ["b"])
         #expect(rig.engine.readings.health["a"] == nil)
         #expect(rig.secrets.all["source:a:token"] == nil)
@@ -201,7 +201,7 @@ struct HubbarEngineTests {
         rig.engine.start()
         #expect(rig.engine.health.errorMessage?.contains("unreadable") == true)
         #expect(rig.engine.upsertSource(hub, secrets: [:]) != nil)
-        #expect(rig.engine.deleteSource("hub")?.hasPrefix("Could not remove source") == true)
+        #expect(rig.engine.replaceSources([]).problem?.hasPrefix("Could not save the sources") == true)
         #expect(try String(contentsOf: rig.file, encoding: .utf8) == "{ not json")
     }
 
@@ -385,9 +385,9 @@ struct HubbarEngineTests {
         #expect(rig.engine.addCreditTopUp(sourceID: "oc", dollars: 5, note: nil)?.hasPrefix("Could not save credit top-up") == true)
 
         // Each source tells its own, so one that goes takes its problem along.
-        #expect(rig.engine.deleteSource("build") == nil)
+        #expect(try rig.engine.replaceSources(rig.saved().sources.filter { $0.id != "build" }).problem == nil)
         #expect(rig.engine.problem?.hasPrefix("Could not store a quota reading") == true)
-        #expect(rig.engine.deleteSource("hub") == nil)
+        #expect(try rig.engine.replaceSources(rig.saved().sources.filter { $0.id != "hub" }).problem == nil)
         #expect(rig.engine.problem?.contains("credit") == true)
     }
 

@@ -123,24 +123,19 @@ struct BlockInspector: View {
                         .fontWeight(uses.count > 1 && shown.index == use?.index ? .semibold : .regular)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bare)
                     if uses.count > 1 {
                         IconButton("xmark", "Stop showing \(shown.info?.title ?? "")", size: 20) { update { $0.shows.remove(at: shown.index) } }
                     }
                 }
             }
             if !rest.isEmpty {
-                Menu("Show more") {
-                    ForEach(rest, id: \.metric) { info in
-                        Button(info.title, systemImage: info.symbol) {
-                            update { $0.shows.append(Block.Shown(info.metric)) }
-                            editing = current.shows.count - 1
-                        }
+                ActionsMenu("Show more", rest.map { info in
+                    StudioAction(title: info.title, symbol: info.symbol) {
+                        update { $0.shows.append(Block.Shown(info.metric)) }
+                        editing = current.shows.count - 1
                     }
-                }
-                .menuStyle(.button)
-                .buttonStyle(.studio())
-                .fixedSize()
+                })
             }
         }
     }
@@ -331,7 +326,7 @@ struct BlockInspector: View {
             Label("Remove block", systemImage: "trash")
         }
         .buttonStyle(.studio(.danger, fills: true))
-        .help("Remove this block (Delete)")
+        .help("Remove this block", .delete)
     }
 
     private func set(_ use: MetricUse, _ options: [BlockSetting.Key: String]) {

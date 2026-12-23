@@ -26,13 +26,13 @@ public enum StudioSelection: Hashable, Sendable {
         }
     }
 
-    /// The wires to draw at full strength while `selection` is selected; the rest fade so the
-    /// selection's own wires stand out. Nil means every wire, as when nothing (or nothing with
-    /// wires, such as an area) is selected.
-    public static func emphasizedLinks(for selection: StudioSelection?, in links: [StudioLink]) -> Set<String>? {
-        if case let .link(id) = selection { return [id] }
-        guard let node = selection?.node else { return nil }
-        return Set(links.filter { $0.from == node || $0.to == node }.map(\.id))
+    /// The wires to draw at full strength while `picked` are; the rest fade so their own wires stand
+    /// out. Nil means every wire, as when nothing (or nothing with wires, such as an area) is.
+    public static func emphasizedLinks(for picked: [StudioSelection], in links: [StudioLink]) -> Set<String>? {
+        let own = Set(picked.compactMap { if case let .link(id) = $0 { id } else { nil } })
+        let nodes = Set(picked.compactMap(\.node))
+        guard !own.isEmpty || !nodes.isEmpty else { return nil }
+        return own.union(links.filter { nodes.contains($0.from) || nodes.contains($0.to) }.map(\.id))
     }
 }
 
@@ -40,8 +40,11 @@ public enum StudioSelection: Hashable, Sendable {
 /// Nil closures degrade gracefully in offscreen previews (`HubbarLook`).
 public struct StudioActions: Sendable {
     public var upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)?
-    /// Removes a source from the config. Returns why it could not, or nil.
-    public var deleteSource: (@MainActor @Sendable (String) -> String?)?
+    /// Replaces every source at once: removing one and undo use it. A source that comes back gets its
+    /// secrets from those given. Returns the secrets of the sources that went, or why it could not.
+    public var replaceSources: (@MainActor @Sendable ([SourceConfig], RemovedSecrets) -> Result<RemovedSecrets, StudioRefusal>)?
+    /// Reads every source now.
+    public var refresh: (@MainActor @Sendable () -> Void)?
     public var renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)?
     /// Replaces every configured budget at once; wires, panels and undo use it. Returns why it
     /// could not, or nil.
@@ -55,7 +58,8 @@ public struct StudioActions: Sendable {
 
     public init(
         upsertSource: (@MainActor @Sendable (SourceConfig, [String: String]) -> String?)? = nil,
-        deleteSource: (@MainActor @Sendable (String) -> String?)? = nil,
+        replaceSources: (@MainActor @Sendable ([SourceConfig], RemovedSecrets) -> Result<RemovedSecrets, StudioRefusal>)? = nil,
+        refresh: (@MainActor @Sendable () -> Void)? = nil,
         renamePool: (@MainActor @Sendable (Pool, String, String) -> Void)? = nil,
         replaceBudgets: (@MainActor @Sendable ([Config.Budget]) -> String?)? = nil,
         reorderPools: (@MainActor @Sendable ([String]) -> Void)? = nil,
@@ -65,7 +69,8 @@ public struct StudioActions: Sendable {
         testSource: (@MainActor @Sendable (SourceConfig, [String: String]) async -> SourceCheck)? = nil
     ) {
         self.upsertSource = upsertSource
-        self.deleteSource = deleteSource
+        self.replaceSources = replaceSources
+        self.refresh = refresh
         self.renamePool = renamePool
         self.replaceBudgets = replaceBudgets
         self.reorderPools = reorderPools
@@ -121,7 +126,7 @@ public enum StudioGraph {
     private static let menuX = 344 + Double(BudgetCanvasCard.closedWidth) + wireGap
 
     /// About how tall a budget's card is before it is measured.
-    private static func cardHeight(of pool: Pool, budgets: [Config.Budget]) -> Double {
+    static func cardHeight(of pool: Pool, budgets: [Config.Budget]) -> Double {
         let steps = budgets.budget(pool.id)?.steps.count ?? 1
         return steps > 1 ? 56 + Double(steps) * 44 : 100
     }

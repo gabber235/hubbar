@@ -61,9 +61,9 @@ struct KeyboardFieldTests {
         for letter in ["a", "b", "c"] { window.sendEvent(try key(letter, in: window)) }
 
         #expect(form.old == "Claude")
-        #expect(StudioUndoKey.isTyping(in: window))
+        #expect(Shortcut.isTyping(in: window))
         #expect(keeper.handOver().map(\.characters) == ["a", "b", "c"])
         keeper.letGo()
-        #expect(!StudioUndoKey.isTyping(in: window))
+        #expect(!Shortcut.isTyping(in: window))
     }
 }

@@ -13,6 +13,10 @@ final class AppModel {
     var layout = Layout.standard {
         didSet { saveLayoutIfChanged() }
     }
+    /// The shortcuts that work in any app; none in a `--look` launch.
+    var shortcutsFromAnywhere: AnywhereShortcuts?
+    /// A box the studio should go to, set by a menu row; the studio clears it once it is there.
+    var studioBox: StudioSelection?
     private(set) var layoutProblem: String?
     /// Why the layout could not be read when hubbar started; nothing runs then.
     private var startProblem: String?
@@ -114,10 +118,11 @@ final class AppModel {
     var actions: StudioActions {
         StudioActions(
             upsertSource: { [engine] source, secrets in engine?.upsertSource(source, secrets: secrets) },
-            deleteSource: { [engine] id in
-                guard let engine else { return "The sample keeps its sources." }
-                return engine.deleteSource(id)
+            replaceSources: { [engine] sources, removed in
+                guard let engine else { return .failure(StudioRefusal("The sample keeps its sources.")) }
+                return engine.replaceSources(sources, restoring: removed)
             },
+            refresh: { [engine] in engine?.refresh() },
             renamePool: { [engine] pool, name, short in engine?.rename(pool, name: name, short: short) },
             replaceBudgets: { [self] budgets in replaceBudgets(budgets) },
             reorderPools: { [engine] ids in engine?.reorderPools(ids) },

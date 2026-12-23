@@ -26,6 +26,8 @@ final class StudioDrags {
     private(set) var canvas: CanvasLayout?
     private(set) var wire: Wire?
     private(set) var wireTarget: WireTarget?
+    /// The box being drawn around things to pick them, in the world.
+    var box: CGRect?
     /// The wire under the pointer, by id, which stands out while it is.
     var hoveredWire: String?
     /// The block being dragged. It changes only when the spot it would drop on does.
@@ -62,10 +64,16 @@ final class StudioDrags {
         camera.move { $0.edgeVelocity = CanvasMotion.edgeVelocity(at: point, from: began.start, in: camera.size) }
     }
 
-    /// The point on the canvas view of a world point a gesture reported. Gestures see the canvas as
-    /// it last came to rest.
+    /// The point on the canvas view of a world point a view reported. Views see the canvas as it
+    /// last came to rest.
     func onScreen(_ world: CGPoint) -> CGPoint {
         camera.resting.screenPoint(for: CanvasPoint(x: world.x, y: world.y))
+    }
+
+    /// The world point views see at a point of the canvas view.
+    func inWorld(_ point: CGPoint) -> CGPoint {
+        let world = camera.resting.worldPoint(for: point)
+        return CGPoint(x: world.x, y: world.y)
     }
 
     func move(_ drag: CanvasOrganizerDrag, on canvas: CanvasLayout) {
@@ -90,6 +98,7 @@ final class StudioDrags {
         if wire != nil { wire = nil }
         if wireTarget != nil { wireTarget = nil }
         if block != nil { block = nil }
+        if box != nil { box = nil }
         hover(ghost: nil, removeZone: false)
     }
 
@@ -97,6 +106,8 @@ final class StudioDrags {
     func settled() {
         if held == nil, canvas != nil { canvas = nil }
     }
+
+    var isDragging: Bool { held != nil }
 
     /// Escape: puts back what was being dragged.
     func drop() {
@@ -150,11 +161,10 @@ private struct CanvasDragModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .gesture(
-                DragGesture(minimumDistance: minimum / (drags?.camera.restingZoom ?? 1), coordinateSpace: .named(StudioSpace.world))
+                DragGesture(minimumDistance: minimum, coordinateSpace: .named(StudioSpace.canvas))
                     .updating($held) { _, held, _ in held = true }
                     .onChanged { value in
-                        guard let drags else { return }
-                        drags.drag(from: drags.onScreen(value.startLocation), to: drags.onScreen(value.location), update: handler.changed)
+                        drags?.drag(from: value.startLocation, to: value.location, update: handler.changed)
                     }
                     .onEnded { _ in handler.ended() },
                 including: mask

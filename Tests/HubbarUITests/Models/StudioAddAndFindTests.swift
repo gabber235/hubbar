@@ -127,7 +127,7 @@ struct StudioAddAndFindTests {
         for source in content.sources { #expect(ids.contains("go:source:\(source.id)")) }
         for item in layout.items { #expect(ids.contains("go:item:\(item.id)")) }
         for panel in layout.hoverPanels { #expect(ids.contains("go:hover:\(panel.id)")) }
-        #expect(ids.isSuperset(of: ["go:area:coding", "go:note:plan", "go:note:blank", "view:v1", "add:hoverPanel", "do:arrange", "do:save-view"]))
+        #expect(ids.isSuperset(of: ["go:area:coding", "go:note:plan", "go:note:blank", "view:v1", "add:hoverPanel", "do:Arrange", "do:Save view"]))
         #expect(commands.first { $0.id == "go:note:plan" }?.title == "Plan")
         #expect(commands.first { $0.id == "go:note:blank" }?.title == "Empty note")
 
@@ -137,12 +137,12 @@ struct StudioAddAndFindTests {
         addPanel.run()
         #expect(stage.layout.hoverPanels.count == panels + 1)
 
-        try #require(commands.first { $0.id == "do:save-view" }).run()
+        try #require(commands.first { $0.id == "do:Save view" }).run()
         #expect(stage.layout.canvas.views.count == 2)
 
         // Going somewhere and the camera actions change no layout.
         let before = stage.layout
-        for command in commands where command.group == .goTo || ["do:zoom-in", "do:zoom-out", "do:full-size", "do:selection", "do:everything", "do:undo", "do:redo"].contains(command.id) {
+        for command in commands where command.group == .goTo || ["do:Zoom in", "do:Zoom out", "do:Zoom to 100%", "do:Zoom to selection", "do:Show everything", "do:Undo", "do:Redo"].contains(command.id) {
             command.run()
         }
         #expect(stage.layout == before)
@@ -192,7 +192,7 @@ struct StudioAddAndFindTests {
         for (add, find, words) in [(true, false, ["Menu bar item", "Hover panel", "Note"]), (false, true, ["Go to", "Claude, Account", "Add an area"])] {
             try await draw(InfiniteCanvasStudio(layout: .constant(layout), content: preview, selection: .menuItem(layout.items[0].id), addMenuPlace: add ? .toolbar : nil, commandsOpen: find), 1100, 760, says: words)
         }
-        try await draw(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, choosingSource: true), 1100, 760, says: ["CLIProxy", "OpenRouter"])
+        try await draw(StudioAddMenu(add: { _ in }, addSource: { _ in }, close: {}, page: .sources), 1100, 760, says: ["CLIProxy", "OpenRouter"])
         let nothing = StudioCommand(id: "x", title: "Arrange", detail: "Tidy", symbol: "circle", group: .act) {}
         try await draw(StudioCommandPalette(commands: [nothing], close: {}, query: "zzz"), 1100, 760, says: ["Nothing fits \"zzz\""])
         try await draw(StudioLiveMenuBar(items: layout.items, content: preview, selectedItemID: layout.items[0].id, open: { _ in }), 1100, 48, says: ["Empty bar"])

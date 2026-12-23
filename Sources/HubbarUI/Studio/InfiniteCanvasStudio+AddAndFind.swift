@@ -8,13 +8,30 @@ extension InfiniteCanvasStudio {
         withAnimation(.snappy(duration: 0.2)) {
             commandsOpen = false
             addMenuPlace = addMenuPlace == nil ? .toolbar : nil
+            addMenuPage = .everything
         }
+        if addMenuPlace != nil { KeyboardReach.enter(addMenuPage.firstRow, in: keeper.window) }
+    }
+
+    /// Opens the Add menu on the kinds of one thing, for what says that thing is missing.
+    func openAddMenu(on page: StudioAddMenu.Page) {
+        editor.notice = nil
+        closePalette()
+        // Closed first, so it opens on that page even when it stood open on another.
+        closeAddMenu()
+        withAnimation(.snappy(duration: 0.2)) {
+            commandsOpen = false
+            addMenuPage = page
+            addMenuPlace = .toolbar
+        }
+        KeyboardReach.enter(page.firstRow, in: keeper.window)
     }
 
     /// A right click on empty canvas: the Add menu opens at the pointer, for that spot.
     func openAddMenu(at click: CGPoint) {
         withAnimation(.snappy(duration: 0.2)) {
             commandsOpen = false
+            addMenuPage = .everything
             addMenuPlace = .spot(StudioAddSpot(click: click, viewport: camera.viewport))
         }
     }
@@ -35,8 +52,16 @@ extension InfiniteCanvasStudio {
                 closeAddMenu()
                 addItem(choice, at: spot?.world ?? visibleCenter)
             },
-            close: closeAddMenu
+            onCanvas: spot == nil ? [] : [
+                StudioAction(title: "Paste", symbol: "doc.on.clipboard", shortcut: .paste, enabled: copies != nil, run: paste),
+                StudioAction(title: "Pick everything", symbol: "checkmark.rectangle.stack", shortcut: .pickAll) { pick = .several(scene.stops.map(\.id)) },
+                StudioAction(title: "Arrange", symbol: "rectangle.3.group", shortcut: .arrange, run: arrange),
+                StudioAction(title: "Show everything", symbol: "arrow.up.left.and.arrow.down.right", shortcut: .everything, run: showEverything),
+            ],
+            close: closeAddMenu,
+            page: addMenuPage
         )
+        .environment(\.keyboardReach, true)
         .transition(.opacity)
     }
 
@@ -77,14 +102,15 @@ extension InfiniteCanvasStudio {
         case .block:
             closePalette()
             withAnimation(.snappy(duration: 0.2)) { palettePlace = .toolbar }
+            KeyboardReach.enter(.name, in: keeper.window)
         case .area:
             var id = ""
             editCanvas { id = $0.addArea(centeredOn: spot) }
-            selection = .area(id)
+            write(in: .area(id))
         case .note:
             var id = ""
             editCanvas { id = $0.addNote(centeredOn: spot) }
-            selection = .note(id)
+            write(in: .note(id))
         }
     }
 
@@ -114,8 +140,13 @@ extension InfiniteCanvasStudio {
             links: links(in: layout),
             nodeSizes: scene.sizes
         )
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-            layout.canvas.replacePositions(with: arranged.positions)
+        var canvas = layout.canvas
+        canvas.replacePositions(with: arranged.positions)
+        if canvas != layout.canvas {
+            editor.separateNextChange(saying: "Arranged \(arranged.positions.count) boxes")
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { layout.canvas = canvas }
+        } else {
+            editor.say("Already arranged")
         }
         camera.fit(arranged.bounds)
     }
@@ -131,14 +162,8 @@ extension InfiniteCanvasStudio {
 
     /// Brings the selected box (or the box that holds the selected block) close.
     func showSelection() {
-        let holder: StudioSelection? = if case let .block(id) = selection {
-            switch layout.locateAnywhere(id)?.target {
-            case let .menuBar(itemID)?, let .column(itemID, _)?: .menuItem(itemID)
-            case let .hover(panelID)?: .hoverPanel(panelID)
-            case nil: nil
-            }
-        } else { selection }
-        if let frame = holder.flatMap(scene.frame(of:)) { camera.fit(frame, closest: 1) }
+        let scene = scene
+        if let frame = scene.bounds(of: pick.items.compactMap(scene.box(of:))) { camera.fit(frame, closest: 1) }
     }
 
     /// A two finger double tap: the box under it comes close, and a second one shows everything
@@ -153,15 +178,7 @@ extension InfiniteCanvasStudio {
 
     /// The menu bar item being edited, itself or through one of its blocks.
     var selectedItemID: String? {
-        switch selection {
-        case let .menuItem(id): id
-        case let .block(id):
-            switch layout.locateAnywhere(id)?.target {
-            case let .menuBar(itemID)?, let .column(itemID, _)?: itemID
-            default: nil
-            }
-        default: nil
-        }
+        if case let .menuItem(id)? = pick.lead.flatMap(scene.box(of:)) { id } else { nil }
     }
 
     /// Selects a box and slides the camera so the box sits in the middle of the canvas.
@@ -174,7 +191,7 @@ extension InfiniteCanvasStudio {
     /// and the studio's own actions.
     var commands: [StudioCommand] {
         let scene = scene
-        var found: [StudioCommand] = []
+        var found = pickedCommands
         func goTo(_ id: String, _ title: String, _ detail: String, _ symbol: String, _ target: StudioSelection) {
             found.append(StudioCommand(id: "go:\(id)", title: title, detail: detail, symbol: symbol, group: .goTo) {
                 self.goTo(target)
@@ -221,23 +238,37 @@ extension InfiniteCanvasStudio {
             })
         }
 
-        found += [
-            StudioCommand(id: "do:arrange", title: "Arrange", detail: "Tidy every box", symbol: "rectangle.3.group", group: .act) {
-                arrange()
-            },
-            StudioCommand(id: "do:everything", title: "Show everything", detail: "Command 1", symbol: "arrow.up.left.and.arrow.down.right", group: .act) {
-                showEverything()
-            },
-            StudioCommand(id: "do:selection", title: "Zoom to selection", detail: "Command 2", symbol: "viewfinder", group: .act) { showSelection() },
-            StudioCommand(id: "do:full-size", title: "Zoom to 100%", detail: "Command 0", symbol: "1.magnifyingglass", group: .act) { camera.zoom(to: 1) },
-            StudioCommand(id: "do:save-view", title: "Save view", detail: "Keep where the canvas looks now", symbol: "plus.rectangle.on.rectangle", group: .act) {
-                saveView()
-            },
-            StudioCommand(id: "do:undo", title: "Undo", detail: "Command Z", symbol: "arrow.uturn.backward", group: .act) { undoStep() },
-            StudioCommand(id: "do:redo", title: "Redo", detail: "Shift Command Z", symbol: "arrow.uturn.forward", group: .act) { redoStep() },
-            StudioCommand(id: "do:zoom-in", title: "Zoom in", detail: "Command plus", symbol: "plus.magnifyingglass", group: .act) { camera.zoom(by: Self.zoomStep) },
-            StudioCommand(id: "do:zoom-out", title: "Zoom out", detail: "Command minus", symbol: "minus.magnifyingglass", group: .act) { camera.zoom(by: 1 / Self.zoomStep) },
-        ]
+        func act(_ title: String, _ detail: String, _ symbol: String, _ shortcut: Shortcut?, quiet: Bool = false, _ run: @escaping () -> Void) {
+            found.append(StudioCommand(id: "do:\(title)", title: title, detail: detail, symbol: symbol, group: .act, shortcut: shortcut, quiet: quiet, run: run))
+        }
+        act("Shortcuts", "Every key and what it does", "keyboard", .shortcuts) { shortcutsOpen = true }
+        act("Refresh", "Read every source now", "arrow.clockwise", .refresh, refresh)
+        act("Arrange", "Tidy every box", "rectangle.3.group", .arrange, arrange)
+        act("Show everything", "Fit it all in view", "arrow.up.left.and.arrow.down.right", .everything, showEverything)
+        act("Zoom to selection", "Bring what is picked close", "viewfinder", .selection, showSelection)
+        act("Zoom to 100%", "Full size", "1.magnifyingglass", .fullSize) { camera.zoom(to: 1) }
+        act("Zoom in", "Closer", "plus.magnifyingglass", .zoomIn) { camera.zoom(by: Self.zoomStep) }
+        act("Zoom out", "Further away", "minus.magnifyingglass", .zoomOut) { camera.zoom(by: 1 / Self.zoomStep) }
+        act("Save view", "Keep where the canvas looks now", "plus.rectangle.on.rectangle", nil, saveView)
+        act("Pick everything", "Every box, area and note", "checkmark.rectangle.stack", .pickAll) { pick = .several(scene.stops.map(\.id)) }
+        act("Undo", "Take the last step back", "arrow.uturn.backward", .undo, undoStep)
+        act("Redo", "Do it again", "arrow.uturn.forward", .redo, redoStep)
+        for view in layout.canvas.views {
+            act("Rename view \(view.name)", "Saved view", "pencil", nil, quiet: true) { renamingView = view.id }
+            act("Remove view \(view.name)", "Saved view", "trash", nil, quiet: true) { editCanvas { $0.removeView(view.id) } }
+        }
         return found
+    }
+
+    /// What can be done to what is picked, first in Find. Colors and the like are lines of their own.
+    private var pickedCommands: [StudioCommand] {
+        let name = pick.isSeveral ? "\(pick.items.count) picked" : pick.lead.map(scene.name(of:)) ?? ""
+        return actions(for: pick.items).flatMap(\.self).filter(\.enabled).flatMap { action in
+            action.choices.isEmpty ? [action] : action.choices.map { choice in
+                StudioAction(title: "\(action.title): \(choice.title)", symbol: action.symbol, run: choice.run)
+            }
+        }.map { action in
+            StudioCommand(id: "picked:\(action.title)", title: action.title, detail: name, symbol: action.symbol, group: .picked, shortcut: action.shortcut, run: action.run)
+        }
     }
 }

@@ -21,6 +21,14 @@ public struct StudioBlockDrag: Equatable, Sendable {
     public enum Source: Equatable, Sendable {
         case existing(id: String, origin: SurfaceTarget)
         case palette(Block)
+
+        /// Where a drag of it is measured: the panel lies over the canvas, not on it.
+        var dragSpace: String {
+            switch self {
+            case .existing: StudioSpace.canvas
+            case .palette: StudioSpace.root
+            }
+        }
     }
 
     public let block: Block
@@ -180,6 +188,8 @@ struct StudioTargetFramesKey: PreferenceKey {
     }
 }
 
+/// `changed` and `ended` get the drag in the studio for a block from the panel, on the canvas view
+/// for one on the canvas, and the block's frame in the space it reports it in.
 struct StudioDragCallbacks {
     let changed: (StudioBlockDrag.Source, DragGesture.Value, CGRect) -> Void
     let ended: (StudioBlockDrag.Source, DragGesture.Value, CGRect) -> Void
@@ -203,7 +213,7 @@ private struct StudioBlockDragModifier: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame = $0 }
             .highPriorityGesture(
-                DragGesture(minimumDistance: 5 / (drags?.camera.restingZoom ?? 1), coordinateSpace: .named(space))
+                DragGesture(minimumDistance: 5, coordinateSpace: .named(source.dragSpace))
                     .updating($held) { _, held, _ in held = true }
                     .onChanged { callbacks.changed(source, $0, frame) }
                     .onEnded { callbacks.ended(source, $0, frame) }

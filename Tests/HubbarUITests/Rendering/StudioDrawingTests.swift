@@ -262,7 +262,8 @@ struct StudioDrawingTests {
                 let card = MenuItemCanvasCard(
                     entry: entry,
                     content: content,
-                    selection: .constant(nil),
+                    pick: .nothing,
+                    click: { _ in },
                     activeTarget: .constant(.column(itemID: "main", columnID: active)),
                     drag: nil,
                     highlightedTarget: nil,

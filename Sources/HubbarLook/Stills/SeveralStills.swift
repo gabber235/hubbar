@@ -66,10 +66,10 @@ let severalStills: [Still] = [
 
 /// What a menu says while its numbers are missing, late or wanted now, and in more contrast.
 let stateStills: [Still] = [
-    Still("menu-connecting") { MenuView(content: empty(.connecting), openConnection: {}, refresh: {}) },
-    Still("menu-failed") { MenuView(content: empty(.failed("The hub does not answer. Is it running?")), openConnection: {}, refresh: {}) },
-    Still("menu-no-numbers") { MenuView(content: empty(.live), openConnection: {}, refresh: {}) },
-    Still("menu-empty") { MenuView(content: Sample.live, entry: column([]), openConnection: {}, refresh: {}) },
+    Still("menu-connecting") { MenuView(content: empty(.connecting), openStudio: { _ in }, refresh: {}) },
+    Still("menu-failed") { MenuView(content: empty(.failed("The hub does not answer. Is it running?")), openStudio: { _ in }, refresh: {}) },
+    Still("menu-no-numbers") { MenuView(content: empty(.live), openStudio: { _ in }, refresh: {}) },
+    Still("menu-empty") { MenuView(content: Sample.live, entry: column([]), openStudio: { _ in }, refresh: {}) },
     Still("menu-refreshing") {
         var content = Sample.live
         content.refreshing = true

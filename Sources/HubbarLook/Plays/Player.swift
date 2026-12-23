@@ -15,6 +15,9 @@ final class Player {
     private(set) var failures: [String] = []
     private let trace: PlayTrace
     private var window: QuietWindow { screen.window }
+    /// The right click menu that would be open now. A real one would open over the person's own
+    /// windows and wait for their mouse.
+    private(set) var menu: NSMenu?
 
     init(_ play: Play, filmingInto folder: URL?) {
         stage = play.stage()
@@ -29,6 +32,7 @@ final class Player {
         film = folder.map { Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
         window.showBehindEverything()
         PlayKeys.window = window
+        StudioMenu.show = { [weak self] menu, _, _ in self?.menu = menu }
     }
 
     // MARK: Checks
@@ -89,24 +93,42 @@ final class Player {
         return CanvasPoint(x: spot.x + (point.x - shown.minX) / zoom, y: spot.y + (shown.maxY - point.y) / zoom)
     }
 
+    // MARK: Right click menus
+
+    /// Picks a line of the open right click menu, or of a menu inside it.
+    func choose(_ titles: String...) async throws {
+        guard var open = menu else { throw StageError("no right click menu is open") }
+        menu = nil
+        for title in titles.dropLast() {
+            guard let inner = open.item(withTitle: title)?.submenu else { throw StageError("the menu has no \(title)") }
+            open = inner
+        }
+        let index = titles.last.map(open.indexOfItem(withTitle:)) ?? -1
+        guard index >= 0, open.item(at: index)?.isEnabled == true else { throw StageError("the menu can't do \(titles.joined(separator: ", ")): \(open.items.map(\.title))") }
+        open.performActionForItem(at: index)
+        try await screen.settle()
+        try await film?.beat()
+    }
+
     // MARK: Pointer
 
     enum Button { case left, right, control }
 
-    func click(_ query: Query, in container: Query? = nil, with button: Button = .left, times: Int = 1) async throws {
+    func click(_ query: Query, in container: Query? = nil, with button: Button = .left, times: Int = 1, holding held: NSEvent.ModifierFlags = []) async throws {
         let frame = try await element(query, in: container).frame
         trace.note("click \(query) at \(PlayTrace.text(frame))")
-        try await click(CGPoint(x: frame.midX, y: frame.midY), with: button, times: times)
+        try await click(CGPoint(x: frame.midX, y: frame.midY), with: button, times: times, holding: held)
         trace.note("clicked \(query), now at \(PlayTrace.text((container.map { screen.find($0)?.first(query) } ?? screen.find(query))?.frame))")
     }
 
-    func click(_ point: CGPoint, with button: Button = .left, times: Int = 1) async throws {
+    func click(_ point: CGPoint, with button: Button = .left, times: Int = 1, holding held: NSEvent.ModifierFlags = []) async throws {
         trace.spot = point
+        let flags = button == .control ? held.union(.control) : held
         let (down, up): (NSEvent.EventType, NSEvent.EventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
         for count in 1 ... times {
-            mouse(down, point, clicks: count, flags: button == .control ? .control : [])
+            mouse(down, point, clicks: count, flags: flags)
             try await Task.sleep(for: .milliseconds(20))
-            mouse(up, point, clicks: count, flags: button == .control ? .control : [])
+            mouse(up, point, clicks: count, flags: flags)
             try await delivered()
         }
         try await screen.settle()
@@ -115,17 +137,17 @@ final class Player {
 
     /// `holding` keeps the button down for that long at the end, for a drag that keeps the canvas
     /// moving; any other waits there until everything came to rest.
-    func drag(from start: CGPoint, to end: CGPoint, holding: Duration? = nil) async throws {
-        mouse(.leftMouseDown, start)
+    func drag(from start: CGPoint, to end: CGPoint, holding: Duration? = nil, flags: NSEvent.ModifierFlags = []) async throws {
+        mouse(.leftMouseDown, start, flags: flags)
         for step in 1 ... 30 {
             let t = Double(step) / 30
-            mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+            mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t), flags: flags)
             try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(20))
         }
         try await delivered()
         if let holding { try await Task.sleep(for: holding) } else { try await screen.settle() }
         try await film?.beat()
-        mouse(.leftMouseUp, end)
+        mouse(.leftMouseUp, end, flags: flags)
         try await delivered()
         try await screen.settle()
         try await film?.beat()
@@ -165,7 +187,7 @@ final class Player {
     // MARK: Keys
 
     enum Key {
-        case letter(Character), enter, escape, space
+        case letter(Character), enter, escape, space, delete, tab, up, down, left, right
 
         var characters: String {
             switch self {
@@ -173,6 +195,12 @@ final class Player {
             case .enter: "\r"
             case .escape: "\u{1b}"
             case .space: " "
+            case .delete: "\u{7f}"
+            case .tab: "\t"
+            case .up: "\u{F700}"
+            case .down: "\u{F701}"
+            case .left: "\u{F702}"
+            case .right: "\u{F703}"
             }
         }
 
@@ -185,6 +213,12 @@ final class Player {
             case .enter: 36
             case .escape: 53
             case .space: 49
+            case .delete: 51
+            case .tab: 48
+            case .up: 126
+            case .down: 125
+            case .left: 123
+            case .right: 124
             }
         }
     }
@@ -263,9 +297,11 @@ final class Player {
     func finish() async throws {
         let unhandled = window.unhandledKeys
         if unhandled.isEmpty { pass("every key pressed was handled") } else { fail("nothing handled \(unhandled.joined(separator: ", "))") }
+        defer {
+            PlayKeys.window = nil
+            window.orderOut(nil)
+        }
         try await film?.stop()
-        PlayKeys.window = nil
-        window.orderOut(nil)
     }
 }
 

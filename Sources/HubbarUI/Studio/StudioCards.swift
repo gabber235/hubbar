@@ -98,6 +98,9 @@ struct SourceCanvasCard: View {
     let portY: CGFloat
     let onSelect: () -> Void
     let wire: WirePort
+    /// Reads every source again, and opens the settings at what is wrong.
+    var tryAgain: () -> Void = {}
+    var openSettings: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -114,6 +117,11 @@ struct SourceCanvasCard: View {
                     .foregroundStyle(Palette.out)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Button("Try again", action: tryAgain).buttonStyle(.studio()).help("Read every source again", .refresh)
+                    Button("Fix it", action: openSettings).buttonStyle(.studio(.quiet)).help("Open its settings at what is wrong", .open)
+                }
+                .padding(.top, 2)
             }
         }
         .padding(14)
@@ -217,7 +225,8 @@ struct PoolCanvasCard: View {
 struct HoverPanelCanvasCard: View {
     let panel: HoverPanelLayout
     let content: MenuContent
-    @Binding var selection: StudioSelection?
+    let pick: StudioPick
+    let click: (StudioSelection) -> Void
     @Binding var activeTarget: SurfaceTarget?
     let drag: StudioBlockDrag?
     let highlightedTarget: SurfaceTarget?
@@ -243,13 +252,13 @@ struct HoverPanelCanvasCard: View {
                                 block: block,
                                 target: target,
                                 content: content,
-                                selected: selection == .block(block.id),
+                                selected: pick.contains(.block(block.id)),
                                 lifted: drag?.previewID == block.id,
                                 held: drag?.heldID == block.id,
                                 rootSpace: rootSpace,
                                 dragCallbacks: dragCallbacks
                             ) {
-                                selection = .block(block.id)
+                                click(.block(block.id))
                                 activeTarget = target
                             }
                         }
@@ -270,14 +279,14 @@ struct HoverPanelCanvasCard: View {
         }
         .padding(14)
         .frame(width: CGFloat(max(240, panel.width)) + 28, alignment: .leading)
-        .cardFace(selected: selection == .hoverPanel(panel.id))
+        .cardFace(selected: pick.contains(.hoverPanel(panel.id)))
         .ports(in: Palette.series(3), at: portY, wire)
         .onTapGesture(perform: select)
     }
 
     private func select() {
         activeTarget = .hover(panelID: panel.id)
-        selection = .hoverPanel(panel.id)
+        click(.hoverPanel(panel.id))
     }
 }
 

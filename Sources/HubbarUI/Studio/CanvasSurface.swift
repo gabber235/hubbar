@@ -7,15 +7,18 @@ import SwiftUI
 /// built, laid out or drawn again.
 struct CanvasSurface<Content: View>: NSViewRepresentable {
     let camera: StudioCamera
-    let keeper: KeyKeeper
-    /// What a studio key does.
-    let press: (StudioUndoKey) -> Void
     /// A two finger double tap at a point of the canvas view.
     let smartZoom: (CGPoint) -> Void
     /// A press on nothing but canvas.
     let tap: () -> Void
     /// A right click on the bare canvas, at a point of the canvas view.
     let openMenu: (CGPoint) -> Void
+    /// A drag on nothing but canvas, from where it began to where it is; false when it moves the
+    /// canvas.
+    let dragBare: (CGPoint, CGPoint) -> Bool
+    let dragBareEnded: () -> Void
+    /// The menu of what lies at a point of the canvas view, if anything there has one.
+    let contextMenu: (CGPoint) -> NSMenu?
     /// Built by the studio, not in here: the studio's own state only redraws what the studio reads.
     let content: Content
 
@@ -24,11 +27,11 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
     @MainActor @Observable
     final class Feed {
         var surface: CanvasSurface
-        var environment: EnvironmentValues
+        fileprivate var surroundings: Surroundings
 
         init(_ surface: CanvasSurface, _ environment: EnvironmentValues) {
             self.surface = surface
-            self.environment = environment
+            surroundings = Surroundings(environment)
         }
     }
 
@@ -45,7 +48,6 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         host.safeAreaRegions = []
         host.sizingOptions = []
         let view = CanvasSurfaceView(camera: camera, host: host)
-        view.addSubview(keeper)
         host.laidOut = { [weak view] in view?.sharpen() }
         feed.surface.update(view, in: context.environment)
         camera.attach(view)
@@ -56,7 +58,8 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
         update(view, in: context.environment)
         withTransaction(context.transaction) {
             context.coordinator.feed?.surface = self
-            context.coordinator.feed?.environment = context.environment
+            let surroundings = Surroundings(context.environment)
+            if context.coordinator.feed?.surroundings != surroundings { context.coordinator.feed?.surroundings = surroundings }
         }
     }
 
@@ -66,8 +69,40 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
 
     private func update(_ view: CanvasSurfaceView, in environment: EnvironmentValues) {
         view.grid.color = CanvasGrid.color(in: environment)
-        view.press = press
         view.smartZoom = smartZoom
+        view.contextMenu = contextMenu
+    }
+}
+
+/// What the world takes from around the studio. The rest, such as the appearance and whether
+/// VoiceOver reads it, its view has from the window. Handing over the whole environment instead
+/// would make SwiftUI set every text on the canvas again each time something is picked, since it
+/// can't tell that nothing in it changed.
+private struct Surroundings: ViewModifier, Equatable {
+    let locale: Locale
+    let calendar: Calendar
+    let timeZone: TimeZone
+    let direction: LayoutDirection
+    let typeSize: DynamicTypeSize
+    let enabled: Bool
+
+    init(_ environment: EnvironmentValues) {
+        locale = environment.locale
+        calendar = environment.calendar
+        timeZone = environment.timeZone
+        direction = environment.layoutDirection
+        typeSize = environment.dynamicTypeSize
+        enabled = environment.isEnabled
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.locale, locale)
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, timeZone)
+            .environment(\.layoutDirection, direction)
+            .environment(\.dynamicTypeSize, typeSize)
+            .disabled(!enabled)
     }
 }
 
@@ -75,6 +110,9 @@ struct CanvasSurface<Content: View>: NSViewRepresentable {
 enum StudioSpace {
     /// The whole studio, from its top left.
     static let root = "studio-root"
+    /// The canvas's view, from its top left: the world as it shows on screen. Drags are measured
+    /// here, so how far one has to go does not depend on the zoom.
+    static let canvas = "studio-canvas"
     /// The world, in which positions on the canvas are saved.
     static let world = "studio-world"
 }
@@ -91,7 +129,8 @@ private struct CanvasWorld<Content: View>: View {
                 // The surface moves the camera itself, from the pointer on screen: this only tells
                 // it that the press was on nothing but canvas.
                 DragGesture(minimumDistance: 3, coordinateSpace: .local)
-                    .onChanged { _ in surface.camera.panFromPress() }
+                    .onChanged { if !surface.dragBare($0.startLocation, $0.location) { surface.camera.panFromPress() } }
+                    .onEnded { _ in surface.dragBareEnded() }
             )
             .overlay { CanvasMenuClick(open: surface.openMenu) }
             // Over it rather than beside it, so the world never makes this larger than the window.
@@ -102,7 +141,8 @@ private struct CanvasWorld<Content: View>: View {
                     .coordinateSpace(name: StudioSpace.world)
                     .modifier(Rested(camera: surface.camera))
             }
-        .environment(\.self, feed.environment)
+            .coordinateSpace(name: StudioSpace.canvas)
+            .modifier(feed.surroundings)
     }
 }
 
@@ -120,7 +160,7 @@ private struct Rested: ViewModifier {
     }
 }
 
-private final class CanvasHost<Root: View>: NSHostingView<Root> {
+private final class CanvasHost<Root: View>: NSHostingView<Root>, KeyboardFloor {
     var laidOut: () -> Void = {}
 
     override func layout() {
@@ -153,7 +193,7 @@ class FlippedView: NSView {
 /// takes over the camera's place and the transform goes.
 final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     let grid = CanvasGridView()
-    var press: (StudioUndoKey) -> Void = { _ in }
+    var contextMenu: (CGPoint) -> NSMenu? = { _ in nil }
     var smartZoom: (CGPoint) -> Void = { _ in }
 
     private let camera: StudioCamera
@@ -167,6 +207,9 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     private var cursor: NSCursor?
     /// The scale text was last drawn at, relative to the display's.
     private var sharpness: CGFloat = 1
+    private var sharpening: Task<Void, Never>?
+    /// SwiftUI is laying the world out where the canvas came to rest.
+    private var takingOver = false
 
     init(camera: StudioCamera, host: NSView) {
         self.camera = camera
@@ -193,7 +236,7 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     // MARK: Showing the camera
 
     var isMoving: Bool { camera.isMoving }
-    var isWatched: Bool { window?.isVisible == true }
+    var isWatched: Bool { window?.isVisible == true && window?.screen != nil }
 
     func show(_ viewport: CanvasViewport) {
         let scale = viewport.zoom / settled.zoom
@@ -211,29 +254,61 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
         guard viewport != settled else { return }
         settled = viewport
         // In one go with the transform, or the world would jump for a frame.
+        takingOver = true
         if window != nil { host.layoutSubtreeIfNeeded() }
+        takingOver = false
         show(viewport)
         sharpen()
     }
 
     /// Draws text at the zoom it shows at. SwiftUI draws for the display's own scale, which is soft
-    /// once magnified. Only layers that draw themselves are touched: the others hold pictures and
-    /// charts made elsewhere, and asking those to draw again empties them.
+    /// once magnified. Soft text in view is drawn again at once; text out of view, or sharper than
+    /// it has to be, a little at a time while nothing else happens. Only layers that draw themselves
+    /// are touched: the others hold pictures and charts made elsewhere, and asking those to draw
+    /// again empties them.
     func sharpen() {
-        guard let backing = window?.backingScaleFactor, let root = host.layer else { return }
+        guard !takingOver, let backing = window?.backingScaleFactor, let root = host.layer, let view = layer else { return }
         let wanted = max(1, settled.zoom)
         guard wanted != 1 || sharpness != 1 else { return }
         sharpness = wanted
+        let scale = wanted * backing
         let plain = class_getMethodImplementation(CALayer.self, #selector(CALayer.draw(in:)))
+        var later: [CALayer] = []
         func visit(_ layer: CALayer) {
-            if layer.contents != nil, layer.contentsScale != wanted * backing,
+            if layer.contents != nil, layer.contentsScale != scale,
                class_getMethodImplementation(type(of: layer), #selector(CALayer.draw(in:))) != plain {
-                layer.contentsScale = wanted * backing
-                layer.setNeedsDisplay()
+                if layer.contentsScale < scale, view.convert(layer.bounds, from: layer).intersects(view.bounds) {
+                    layer.contentsScale = scale
+                    layer.setNeedsDisplay()
+                } else {
+                    later.append(layer)
+                }
             }
             layer.sublayers?.forEach(visit)
         }
         visit(root)
+        sharpenLater(later, scale: scale)
+    }
+
+    private func sharpenLater(_ layers: [CALayer], scale: CGFloat) {
+        sharpening?.cancel()
+        sharpening = layers.isEmpty ? nil : Task { [weak self] in
+            var rest = layers[...]
+            while !rest.isEmpty {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard let self, !Task.isCancelled else { return }
+                // A hand on the canvas comes first; it comes to rest, and asks for this, again.
+                if isMoving { return }
+                let start = CACurrentMediaTime()
+                while CACurrentMediaTime() - start < 0.004, let layer = rest.popFirst() {
+                    // SwiftUI may have taken it away since.
+                    guard layer.superlayer != nil, layer.contents != nil else { continue }
+                    layer.contentsScale = scale
+                    layer.setNeedsDisplay()
+                    layer.displayIfNeeded()
+                }
+            }
+        }
     }
 
     func runClock(_ on: Bool) {
@@ -272,6 +347,7 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     func teardown() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        sharpening?.cancel()
         runClock(false)
         NotificationCenter.default.removeObserver(self)
         letGo()
@@ -285,18 +361,19 @@ final class CanvasSurfaceView: NSView, CanvasScreen, MovingView {
     /// Hands an event to the camera first. Returns nil when the canvas took it.
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let window, event.window === window else { return event }
-        let typing = event.type == .keyDown && StudioUndoKey.isTyping(in: window)
-        if let key = StudioUndoKey(event, in: window) {
-            press(key)
-            return nil
-        }
+        // The space bar writes in a field and presses the control that has the keyboard.
+        let busy = event.type == .keyDown && (Shortcut.isTyping(in: window) || KeyboardReach.holdsControl(in: window))
         let point = convert(event.locationInWindow, from: nil)
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type), bounds.contains(point) {
             // A panel over the canvas takes its own presses; the canvas moves on under it.
             guard isBare(event.locationInWindow, in: window) || event.type == .otherMouseDown else { return event }
             camera.settle()
+            if StudioAddSpot.opensMenu(event.type, flags: event.modifierFlags), let menu = contextMenu(point) {
+                StudioMenu.show(menu, event, self)
+                return nil
+            }
         }
-        guard !typing, let input = CanvasInputEvent(event, at: point) else { return event }
+        guard !busy, let input = CanvasInputEvent(event, at: point) else { return event }
         let answer = camera.handle(input) { delta in
             self.scrollAreaMoves(by: delta, at: event.locationInWindow, in: window)
         }

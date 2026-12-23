@@ -54,8 +54,14 @@ public struct Config: Codable, Equatable, Sendable {
     }
 }
 
-public enum ConfigError: Error {
+public enum ConfigError: LocalizedError {
     case unreadable(path: String, underlying: any Error)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .unreadable(path, underlying): "\(path) can't be read. \(underlying.localizedDescription)"
+        }
+    }
 }
 
 /// Reads and writes the config file. The file may also be edited by hand or linked from a dotfiles

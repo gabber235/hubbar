@@ -37,6 +37,9 @@ let studioStills: [Still] = [
     Still("studio-menu-column") { studio(activeTarget: .column(itemID: "main", columnID: "col-1")) },
     Still("studio-add-menu") { studio(addMenuPlace: .toolbar) },
     Still("studio-find") { studio(commandsOpen: true) },
+    // Every shortcut, and three boxes picked together.
+    Still("studio-shortcuts") { studio(shortcutsOpen: true) },
+    Still("studio-several-picked") { studio(picked: [.source("hub"), .source("openrouter"), .pool("claude")]) },
     // First run: an empty studio with its starting points.
     Still("studio-first-run") {
         var empty = Sample.live
@@ -71,12 +74,13 @@ private func longNames(selection: StudioSelection?) -> some View {
 
 private func studio(
     selection: StudioSelection? = nil, activeTarget: SurfaceTarget? = nil, palettePlace: StudioBlockPalettePlace? = nil,
-    addMenuPlace: StudioAddMenuPlace? = nil, commandsOpen: Bool = false,
+    addMenuPlace: StudioAddMenuPlace? = nil, commandsOpen: Bool = false, shortcutsOpen: Bool = false, picked: [StudioSelection] = [],
     size: CGSize = StudioStage.size
 ) -> some View {
     InfiniteCanvasStudio(
         layout: .constant(arranged), content: withProblem, configuredBudgets: Sample.budgets, actions: actions,
-        selection: selection, activeTarget: activeTarget, palettePlace: palettePlace, addMenuPlace: addMenuPlace, commandsOpen: commandsOpen
+        selection: selection, activeTarget: activeTarget, palettePlace: palettePlace, addMenuPlace: addMenuPlace, commandsOpen: commandsOpen,
+        shortcutsOpen: shortcutsOpen, picked: picked
     )
     .frame(width: size.width, height: size.height)
 }

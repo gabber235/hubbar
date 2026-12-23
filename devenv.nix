@@ -120,11 +120,13 @@ in
     '';
 
     # Runs the unit tests with coverage and writes it as lcov to the folder given (Fearlezz's
-    # tests check reads it), leaving out the tests and the dependencies under .build.
+    # tests check reads it), leaving out the tests and the dependencies under .build. Tests that
+    # hang fail after 15 minutes (they take two) with the names of those still running and what
+    # their process was doing. Not --quiet, which leaves out which tests started.
     test-coverage.exec = ''
       set -euo pipefail
       out="$1"; shift
-      swift test --quiet --enable-code-coverage "$@"
+      python3 "${config.devenv.root}/scripts/deadline.py" 900 swift test --enable-code-coverage "$@"
       bin="$(swift build --show-bin-path)"
       # One bundle per test target, each named after it.
       objects=()

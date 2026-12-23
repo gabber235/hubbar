@@ -6,11 +6,12 @@ extension InfiniteCanvasStudio {
     func world(_ scene: StudioScene, wires: [StudioLink]) -> some View {
         ZStack(alignment: .topLeading) {
             areas(scene)
-            StudioWires(links: wires, scene: scene, selection: selection, drags: drags)
-            StudioWireClicks(links: wires, scene: scene, drags: drags) { select(.link($0.id)) }
+            StudioWires(links: wires, scene: scene, picked: pick.items, drags: drags)
+            StudioWireClicks(links: wires, scene: scene, drags: drags) { click(.link($0.id)) }
             boxes(scene)
             notes(scene)
             openEditor(scene, wires: wires)
+            PickingBox(drags: drags)
         }
         .onPreferenceChange(StudioBlockFramesKey.self) { [measures] frames in MainActor.assumeIsolated { measures.blocks = frames } }
         .onPreferenceChange(StudioTargetFramesKey.self) { [measures] frames in MainActor.assumeIsolated { measures.targets = frames } }
@@ -31,10 +32,12 @@ extension InfiniteCanvasStudio {
                     machine: content.machines.first { $0.id == source.id },
                     credit: content.credits.first { $0.sourceID == source.id },
                     stale: content.staleWords(for: source.id),
-                    selected: selection == .source(source.id),
+                    selected: pick.contains(.source(source.id)),
                     portY: StudioScene.portY(node),
-                    onSelect: { selection = .source(source.id) },
-                    wire: wirePort(for: node)
+                    onSelect: { click(.source(source.id)) },
+                    wire: wirePort(for: node),
+                    tryAgain: refresh,
+                    openSettings: { fix(source.id) }
                 )
             }
         }
@@ -50,7 +53,8 @@ extension InfiniteCanvasStudio {
                 MenuItemCanvasCard(
                     entry: entry,
                     content: content,
-                    selection: $selection,
+                    pick: pick,
+                    click: click,
                     activeTarget: $activeTarget,
                     drag: drags.block,
                     highlightedTarget: drags.block?.dropTarget?.target,
@@ -69,7 +73,8 @@ extension InfiniteCanvasStudio {
                 HoverPanelCanvasCard(
                     panel: panel,
                     content: content,
-                    selection: $selection,
+                    pick: pick,
+                    click: click,
                     activeTarget: $activeTarget,
                     drag: drags.block,
                     highlightedTarget: drags.block?.dropTarget?.target,
@@ -84,10 +89,15 @@ extension InfiniteCanvasStudio {
     }
 
     /// A card in its place, measured and draggable.
-    private func box(_ node: StudioNode, in scene: StudioScene, @ViewBuilder card: () -> some View) -> some View {
-        card()
+    ///
+    /// Picking something changes what the whole canvas is given. A card is drawn again only when what
+    /// it shows changed, or the picked part of it.
+    private func box(_ node: StudioNode, in scene: StudioScene, @ViewBuilder card: @escaping () -> some View) -> some View {
+        KeptCard(shows: CardLook(node, in: scene, pick: pick, activeTarget: activeTarget), card: card)
+            .equatable()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { [measures] size in measures.sizes[node] = size }
             .findable(node.id)
+            .picked(pick.contains(StudioSelection(node)))
             .placed(in: scene) { $0.origin(node) }
             .canvasDrag(minimum: 5, boxDrag(.moveNode(node)))
     }
@@ -97,15 +107,13 @@ extension InfiniteCanvasStudio {
             LiveArea(area: area, drags: drags) { area in
                 CanvasAreaView(
                     area: area,
-                    selected: selection == .area(area.id),
+                    selected: pick.contains(.area(area.id)),
+                    open: selection == .area(area.id),
                     drag: boxDrag,
-                    select: { select(.area(area.id)) },
-                    commitTitle: { title in editCanvas { $0.setTitle(title, ofArea: area.id) } },
-                    retint: { tint in editCanvas { $0.setTint(tint, ofArea: area.id) } },
-                    remove: {
-                        editCanvas { $0.removeArea(area.id) }
-                        if selection == .area(area.id) { selection = nil }
-                    }
+                    select: { click(.area(area.id)) },
+                    rename: { selection = .area(area.id) },
+                    close: { if selection == .area(area.id) { pick = .one(.area(area.id)) } },
+                    commitTitle: { title in editCanvas { $0.setTitle(title, ofArea: area.id) } }
                 )
             }
         }
@@ -115,9 +123,10 @@ extension InfiniteCanvasStudio {
         ForEach(scene.layout.canvas.notes) { note in
             CanvasNoteView(
                 note: note,
-                selected: selection == .note(note.id),
+                selected: pick.contains(.note(note.id)),
+                open: selection == .note(note.id),
                 drag: boxDrag,
-                select: { select(.note(note.id)) },
+                select: { click(.note(note.id)) },
                 commit: { text in editCanvas { $0.setText(text, ofNote: note.id) } }
             )
             .placed(in: scene) { scene in
@@ -125,11 +134,6 @@ extension InfiniteCanvasStudio {
                 return CGPoint(x: note.x, y: note.y)
             }
         }
-    }
-
-    private func select(_ next: StudioSelection) {
-        editor.notice = nil
-        selection = next
     }
 
     /// Applies a finished edit or a single action to the canvas as an undo step of its own, so it
@@ -158,7 +162,7 @@ extension InfiniteCanvasStudio {
             EditorFrame(scene: scene, wires: wires, selection: selection, camera: camera, measures: measures) {
                 StudioInspector(
                     layout: $layout,
-                    selection: $selection,
+                    selection: opened,
                     activeTarget: $activeTarget,
                     content: content.with(layout),
                     budgets: document.budgets,
@@ -166,8 +170,9 @@ extension InfiniteCanvasStudio {
                     actions: actions,
                     links: wires,
                     unlink: unlink,
-                    removeSource: removeSource
+                    remove: removePicked
                 )
+                .environment(\.keyboardReach, true)
             }
             // Gone at once: closed by a drag, it would fade along with the drag's spring, and take the
             // clicks of what it covers long after it can be seen.
@@ -179,6 +184,40 @@ extension InfiniteCanvasStudio {
 
     func revealEditor() {
         EditorFrame(scene: scene, wires: links(in: layout), selection: selection, camera: camera, measures: measures) { EmptyView() }.reveal(measures.editor)
+    }
+}
+
+/// A card that is drawn again only when `shows` changed. What its buttons do is made once per
+/// drawing, so it must read what the studio holds now rather than what it held then.
+private struct KeptCard<Card: View>: View, Equatable {
+    let shows: CardLook
+    @ViewBuilder let card: () -> Card
+
+    var body: some View { card() }
+
+    nonisolated static func == (one: KeptCard, other: KeptCard) -> Bool { one.shows == other.shows }
+}
+
+/// Everything a card on the canvas is drawn from, apart from the drag, which each card follows on
+/// its own.
+struct CardLook: Equatable {
+    let content: MenuContent
+    let budgets: [Config.Budget]
+    /// The part of the pick that is in this card.
+    let pick: StudioPick
+    let activeTarget: SurfaceTarget?
+
+    init(_ node: StudioNode, in scene: StudioScene, pick: StudioPick, activeTarget: SurfaceTarget?) {
+        content = scene.shown
+        budgets = scene.budgets
+        let own = Set([StudioSelection(node)] + scene.blocks(of: StudioSelection(node)).map { .block($0) })
+        self.pick = pick.keeping(own.contains)
+        self.activeTarget = switch (activeTarget, node) {
+        case let (.menuBar(id)?, .item(own)) where id == own: activeTarget
+        case let (.column(id, _)?, .item(own)) where id == own: activeTarget
+        case let (.hover(id)?, .hover(own)) where id == own: activeTarget
+        default: nil
+        }
     }
 }
 
@@ -234,6 +273,22 @@ private struct EditorFrame<Content: View>: View {
     private var height: CGFloat {
         let shown = (camera.room.height - 2 * Self.margin) / camera.restingZoom / readableScale(at: camera.restingZoom)
         return min(900, max(360, shown))
+    }
+}
+
+/// The box drawn around things to pick them.
+private struct PickingBox: View {
+    let drags: StudioDrags
+
+    var body: some View {
+        if let box = drags.box {
+            Rectangle()
+                .fill(Color.accentColor.opacity(0.08))
+                .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.5))
+                .frame(width: box.width, height: box.height)
+                .offset(x: box.minX, y: box.minY)
+                .allowsHitTesting(false)
+        }
     }
 }
 

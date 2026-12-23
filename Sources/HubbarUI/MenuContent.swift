@@ -3,7 +3,7 @@ import HubbarCore
 
 /// Everything the menu bar item and its popover show, as one value. The app derives it from live
 /// hub state; the look tool builds it from fixed sample data, so both draw the same views.
-public struct MenuContent: Sendable {
+public struct MenuContent: Equatable, Sendable {
     public enum Connection: Equatable, Sendable {
         case notConfigured
         case connecting

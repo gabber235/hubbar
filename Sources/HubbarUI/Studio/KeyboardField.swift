@@ -57,20 +57,27 @@ struct KeyboardField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var shown: KeyboardField
+        /// Escape took back what was typed, so the field going away after it has nothing to hand on.
+        private var cancelled = false
 
         init(_ shown: KeyboardField) { self.shown = shown }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            cancelled = false
             shown.text = field.stringValue
         }
 
-        func controlTextDidEndEditing(_: Notification) { shown.ended(.left) }
+        func controlTextDidEndEditing(_: Notification) {
+            if !cancelled { shown.ended(.left) }
+        }
 
         func control(_: NSControl, textView _: NSTextView, doCommandBy command: Selector) -> Bool {
             switch command {
             case #selector(NSResponder.insertNewline): shown.ended(.submitted)
-            case #selector(NSResponder.cancelOperation): shown.ended(.cancelled)
+            case #selector(NSResponder.cancelOperation):
+                cancelled = true
+                shown.ended(.cancelled)
             case #selector(NSResponder.moveUp): shown.moved(-1)
             case #selector(NSResponder.moveDown): shown.moved(1)
             default: return false

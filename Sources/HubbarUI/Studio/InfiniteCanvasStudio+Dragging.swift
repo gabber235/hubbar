@@ -6,9 +6,11 @@ import SwiftUI
 extension InfiniteCanvasStudio {
     // MARK: Boxes, areas and notes
 
-    /// Moves or resizes one thing on the canvas, and saves it as one step when it is let go.
-    func boxDrag(_ kind: CanvasOrganizerDrag.Kind) -> CanvasDragHandler {
-        CanvasDragHandler(
+    /// Moves or resizes one thing on the canvas, and saves it as one step when it is let go. One of
+    /// several picked things takes the others along.
+    func boxDrag(_ one: CanvasOrganizerDrag.Kind) -> CanvasDragHandler {
+        let kind: CanvasOrganizerDrag.Kind = if pick.isSeveral, let item = one.moved, pick.contains(item) { .moveGroup(CanvasGroup(pick.items)) } else { one }
+        return CanvasDragHandler(
             changed: { start, now in
                 guard drags.block == nil else { return }
                 let delta = CanvasPoint(x: now.x - start.x, y: now.y - start.y)
@@ -74,17 +76,16 @@ extension InfiniteCanvasStudio {
         guard !drags.dropped else { return }
         if drags.block == nil {
             let started: StudioBlockDrag? = switch source {
-            case let .existing(id, _): StudioBlockDrag(existingBlockID: id, in: layout, start: value.startLocation, frame: frame)
+            case let .existing(id, _): StudioBlockDrag(existingBlockID: id, in: layout, start: drags.inWorld(value.startLocation), frame: frame)
             case let .palette(template): StudioBlockDrag(palette: template, start: value.startLocation, frame: frame)
             }
             guard let started else { return }
             drags.block = started
             selection = nil
         }
-        /// A block on the canvas is dragged in the world, one from the panel over it in the studio.
         func onCanvas(_ point: CGPoint) -> CGPoint {
             switch source {
-            case .existing: drags.onScreen(point)
+            case .existing: point
             case .palette: CGPoint(x: point.x, y: point.y - Self.liveBarHeight)
             }
         }

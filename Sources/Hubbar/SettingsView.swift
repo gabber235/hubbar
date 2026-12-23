@@ -16,9 +16,11 @@ struct SettingsView: View {
                 layout: $model.layout,
                 content: model.content,
                 configuredBudgets: model.budgets,
-                actions: model.actions
+                actions: model.actions,
+                goingTo: $model.studioBox
             )
         }
+        .environment(\.shortcutsFromAnywhere, model.shortcutsFromAnywhere)
         .navigationTitle("hubbar Studio")
         .frame(minWidth: 1080, minHeight: 720)
     }

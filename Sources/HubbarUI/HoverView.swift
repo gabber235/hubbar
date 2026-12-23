@@ -49,6 +49,12 @@ extension View {
         modifier(HoverPopUp(subject: subject, content: content, panelID: panelID))
     }
 
+    /// A row of a menu's list: pointing at it or going to it with the arrows shows its pop-up, and
+    /// Return or a right click opens it in the studio.
+    func menuListRow(_ id: String, about subject: Block.Subject?, content: MenuContent, panelID: String?) -> some View {
+        modifier(MenuListRow(id: id, subject: subject, content: content, panelID: panelID))
+    }
+
     /// Owns the one hover pop-up that the rows inside this view point it at.
     func hoverPopUpHost(content: MenuContent, defaultPanelID: String? = nil) -> some View {
         modifier(HoverPopUpHost(content: content, defaultPanelID: defaultPanelID))
@@ -86,6 +92,17 @@ final class HoverPopUpState {
         }
     }
 
+    /// Shows it at once, for the keyboard, which goes from row to row on purpose.
+    func show(_ subject: Block.Subject, panelID: String?, at anchor: CGRect) {
+        pending?.cancel()
+        (self.subject, self.panelID, self.anchor, shown) = (subject, panelID, anchor, true)
+    }
+
+    func hide() {
+        pending?.cancel()
+        shown = false
+    }
+
     func leave() {
         pending?.cancel()
         pending = Task {
@@ -100,7 +117,8 @@ extension EnvironmentValues {
     @Entry var hoverPopUp: HoverPopUpState?
 }
 
-private let hostSpace = "hoverPopUpHost"
+/// The space rows and the pop-up beside them are measured in.
+let hoverHostSpace = "hoverPopUpHost"
 
 private struct HoverPopUpHost: ViewModifier {
     let content: MenuContent
@@ -112,7 +130,7 @@ private struct HoverPopUpHost: ViewModifier {
         let subject = state.shown ? state.subject.flatMap { content.entities($0).isEmpty ? nil : $0 } : nil
         let panel = subject?.topic.flatMap { content.layout.hoverPanel(about: $0, picked: [state.panelID, defaultPanelID]) }
         view
-            .coordinateSpace(.named(hostSpace))
+            .coordinateSpace(.named(hoverHostSpace))
             .environment(\.hoverPopUp, state)
             .onAppear { state.defaultPanelID = defaultPanelID }
             .onChange(of: defaultPanelID) { _, newValue in state.defaultPanelID = newValue }
@@ -228,6 +246,7 @@ private struct HoverPopUp: ViewModifier {
     let content: MenuContent
     let panelID: String?
     @Environment(\.hoverPopUp) private var state
+    @Environment(\.menuRows) private var rows
     @State private var frame: CGRect = .zero
 
     func body(content view: Content) -> some View {
@@ -235,9 +254,10 @@ private struct HoverPopUp: ViewModifier {
         if let subject, let state, let panel, !panel.blocks.isEmpty {
             view
                 .contentShape(Rectangle())
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(hostSpace)) } action: { frame = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(hoverHostSpace)) } action: { frame = $0 }
                 .onHover { inside in
                     if inside {
+                        rows?.letGo()
                         state.enter(subject, panelID: panelID, at: frame)
                     } else {
                         state.leave()
@@ -246,5 +266,36 @@ private struct HoverPopUp: ViewModifier {
         } else {
             view
         }
+    }
+}
+
+private struct MenuListRow: ViewModifier {
+    let id: String
+    let subject: Block.Subject?
+    let content: MenuContent
+    let panelID: String?
+    @Environment(\.hoverPopUp) private var state
+    @Environment(\.menuRows) private var rows
+    @State private var frame: CGRect = .zero
+
+    func body(content view: Content) -> some View {
+        let row = view.hoverPopUp(for: subject, content: content, panelID: panelID)
+        // Only in an open menu: on the studio's cards the rows are part of the card.
+        if let rows { reachable(row, rows) } else { row }
+    }
+
+    private func reachable(_ row: some View, _ rows: MenuRows) -> some View {
+        let box = subject?.studioBox
+        return row
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(hoverHostSpace)) } action: { frame = $0 }
+            .menuRow(id) { shows in
+                guard let state else { return }
+                if shows, let subject { state.show(subject, panelID: panelID, at: frame) } else { state.hide() }
+            } open: {
+                rows.openInStudio?(box)
+            }
+            .contextMenu {
+                if rows.openInStudio != nil { Button("Show in the studio") { rows.openInStudio?(box) } }
+            }
     }
 }

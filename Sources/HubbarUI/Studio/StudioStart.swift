@@ -25,6 +25,7 @@ struct StudioStartView: View {
         }
         .frame(maxWidth: 880)
         .padding(32)
+        .environment(\.rowsAcross, 1)
     }
 
     private func card(_ point: StartingPoint) -> some View {
