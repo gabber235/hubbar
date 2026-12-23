@@ -424,6 +424,12 @@ struct StudioKeyTests {
             try screen.click(CGPoint(x: frame.midX, y: frame.midY))
             try await screen.settle()
         }
+        /// For a click that did nothing: whether its element still shows, and what lies on top there.
+        func whatIsThere(_ query: Query) -> String {
+            guard let frame = screen.find(query)?.frame else { return "\(query) is gone" }
+            let top = screen.window.contentView?.hitTest(CGPoint(x: frame.midX, y: frame.midY))
+            return "\(query) is still at \(frame) under \(String(describing: top)), the keyboard is in \(String(describing: screen.window.firstResponder))"
+        }
         try await keys.press(.add)
         try await click("row:Budget", inside: "add-menu")
         #expect(keys.stage.budgets.count == 3)
@@ -450,7 +456,7 @@ struct StudioKeyTests {
 
         try await keys.press(.add)
         try await click("row:Note", inside: "add-menu")
-        let note = try #require(keys.stage.layout.canvas.notes.last)
+        let note = try #require(keys.stage.layout.canvas.notes.last, "\(whatIsThere("row:Note"))")
         try await keys.type("Pl")
         let paper = try await screen.element(.id("note:\(note.id)")).frame
         try screen.click(CGPoint(x: paper.midX, y: paper.midY))

@@ -50,4 +50,39 @@ struct ClickTests {
             #expect(button.sent == (tracks ? 0 : clicks), "sent after the press")
         }
     }
+
+    private struct Both<Left: View>: View {
+        let left: Left
+        let pressed: () -> Void
+        var body: some View {
+            HStack(spacing: 0) {
+                left.frame(width: 60, height: 40)
+                SwiftUI.Button(action: pressed) { Color.blue.frame(width: 60, height: 40) }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// The next click is as good as the first, whoever took the release of the one before.
+    @Test(arguments: [true, false]) func theNextClickWorksToo(tracks: Bool) async throws {
+        try await clickByTurns(Shown(button: Button(tracks: tracks)))
+    }
+
+    /// The same with a real field, which has the keyboard from its first click on.
+    @Test func theClickAfterOneInTextWorksToo() async throws {
+        try await clickByTurns(TextField("Name", text: .constant("Work")).textFieldStyle(.plain))
+    }
+
+    private func clickByTurns(_ left: some View) async throws {
+        var pressed = 0
+        let screen = Screen(Both(left: left) { pressed += 1 }, size: CGSize(width: 120, height: 40), window: KeyedWindow.init(content:))
+        screen.window.showFarAway()
+        try await screen.settle()
+        for clicks in 1 ... 3 {
+            try screen.click(CGPoint(x: 20, y: 20))
+            try await screen.settle()
+            try screen.click(CGPoint(x: 90, y: 20))
+            try await screen.settle()
+            #expect(pressed == clicks, "the keyboard is in \(String(describing: screen.window.firstResponder))")
+        }
+    }
 }

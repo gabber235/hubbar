@@ -11,7 +11,7 @@ struct Play {
     let script: @MainActor (Player) async throws -> Void
 }
 
-let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera, picking, keys]
+let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera, picking, keys, typing]
 
 /// Runs the named plays, or all of them. Films them only when given a folder, and then at a pace
 /// a person can follow.
