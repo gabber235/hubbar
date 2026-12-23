@@ -415,57 +415,6 @@ struct StudioKeyTests {
 
     // MARK: With a pointer
 
-    /// What the keys open is there for a pointer too. A press through accessibility reaches a control
-    /// that lies under something; a click does not.
-    @Test func whatTheKeysOpenTakesClicks() async throws {
-        let keys = Keys(), screen = keys.screen
-        func click(_ query: Query, inside container: Query? = nil) async throws {
-            let frame = try await screen.element(query, inside: container).frame
-            try screen.click(CGPoint(x: frame.midX, y: frame.midY))
-            try await screen.settle()
-        }
-        /// For a click that did nothing: whether its element still shows, and what lies on top there.
-        func whatIsThere(_ query: Query) -> String {
-            guard let frame = screen.find(query)?.frame else { return "\(query) is gone" }
-            let top = screen.window.contentView?.hitTest(CGPoint(x: frame.midX, y: frame.midY))
-            return "\(query) is still at \(frame) under \(String(describing: top)), the keyboard is in \(String(describing: screen.window.firstResponder))"
-        }
-        try await keys.press(.add)
-        try await click("row:Budget", inside: "add-menu")
-        #expect(keys.stage.budgets.count == 3)
-        try await keys.press(.undo)
-        try await click(.words("Redo"), inside: "word")
-        #expect(keys.stage.budgets.count == 3)
-        try await keys.press(.undo)
-
-        try await keys.press(.shortcuts)
-        try await click(.words("Close"), inside: "shortcuts")
-        #expect(!screen.shows("shortcuts"))
-
-        // A click in the name being typed keeps it open, and the letters go on.
-        try await keys.press(.goRight)
-        try await keys.press(.area)
-        let area = try #require(keys.stage.layout.canvas.areas.last)
-        try await keys.type("Wo")
-        let title = try await screen.element(.id("area:\(area.id)")).frame
-        try screen.click(CGPoint(x: title.maxX - 14, y: title.midY))
-        try await screen.settle()
-        try await keys.type("rk")
-        try await keys.press(KeyChord(.enter))
-        #expect(keys.stage.layout.canvas.areas.last?.title == "Work")
-
-        try await keys.press(.add)
-        try await click("row:Note", inside: "add-menu")
-        let note = try #require(keys.stage.layout.canvas.notes.last, "\(whatIsThere("row:Note"))")
-        try await keys.type("Pl")
-        let paper = try await screen.element(.id("note:\(note.id)")).frame
-        try screen.click(CGPoint(x: paper.midX, y: paper.midY))
-        try await screen.settle()
-        try await keys.type("an")
-        try await keys.press(.close)
-        #expect(keys.stage.layout.canvas.notes.last?.text == "Plan")
-    }
-
     /// The small buttons in a step of an open budget, which lie in a frame in a card.
     @Test func aBudgetsStepTakesClicks() async throws {
         let keys = Keys()

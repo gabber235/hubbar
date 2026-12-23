@@ -64,7 +64,7 @@ HUBBAR_NODE_TOKEN="your-secret" ./agent/target/release/hubbar-node --bind 0.0.0.
 | What the views are fed: settings, wires, drags as math | `Tests/HubbarUITests/Models` | `test` |
 | What a view says and how big it is | `Tests/HubbarUITests/Rendering` | `test` |
 | What pressing something does | `Tests/HubbarUITests/Interaction` | `test` |
-| What only real events prove: drags, scrolls, keys, right clicks | `Sources/HubbarLook/Plays` | `play` |
+| What only real events prove: drags, scrolls, keys, right clicks, clicks in text | `Sources/HubbarLook/Plays` | `play` |
 | How it looks, for a person to judge | `Sources/HubbarLook/Stills` | `still` |
 
 ```sh
