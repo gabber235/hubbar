@@ -3,6 +3,9 @@
 Its output passes through as it comes, and its exit code is kept. When the time is up, this prints
 the Swift tests that started and never ended and a sample of each process still running (what every
 thread was doing), stops them and exits 124.
+
+A test process that ends in the middle of its tests can still exit 0, as when something stops its
+main run loop. A test run that started and never told how it ended fails here too.
 """
 
 import os
@@ -19,14 +22,22 @@ COLOR = re.compile(r"\x1b\[[0-9;]*m")
 STEP = re.compile(r"^\S+\s+Test (?!run\b|case\b)(.+?)(?: with \d+ test cases?)? (started\.|(?:passed|failed) after |skipped)")
 
 
+RUN = re.compile(r"^\S+\s+Test run (started\.|with \d+ tests?\b)")
+
+
 class Unfinished:
-    """The tests that started and did not end yet, in the order they started."""
+    """The tests that started and did not end yet, in the order they started, and how many whole
+    runs did not."""
 
     def __init__(self):
         self.names = []
+        self.runs = 0
 
     def read(self, line):
-        step = STEP.match(COLOR.sub("", line))
+        line = COLOR.sub("", line)
+        if whole := RUN.match(line):
+            self.runs += 1 if whole[1] == "started." else -1
+        step = STEP.match(line)
         if not step:
             return
         name, what = step.groups()
@@ -86,6 +97,11 @@ def run(seconds, command, out=sys.stdout):
     try:
         code = child.wait(timeout=seconds)
         reader.join(timeout=10)
+        if code == 0 and unfinished.runs > 0:
+            names = "".join(f"  {name}\n" for name in unfinished.names)
+            out.write(f"\nThe tests stopped before their end, with exit code 0. Started and never ended:\n{names}")
+            out.flush()
+            return 1
         return code if code >= 0 else 128 - code
     except subprocess.TimeoutExpired:
         running = below(child.pid)

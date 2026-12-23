@@ -22,6 +22,14 @@ class Deadline(unittest.TestCase):
     def test_a_command_that_dies_of_a_signal_fails(self):
         self.assertEqual(run(30, python("import os; os.kill(os.getpid(), 9)"), io.StringIO()), 137)
 
+    def test_a_test_run_that_stops_halfway_fails(self):
+        started = "print('◇ Test run started.'); print('◇ Test cut() started.')"
+        out = io.StringIO()
+        self.assertEqual(run(30, python(started), out), 1)
+        self.assertIn("never ended:\n  cut()\n", out.getvalue())
+        whole = started + "; print('✔ Test cut() passed after 0.1 seconds.'); print('✔ Test run with 1 test in 1 suite passed after 0.1 seconds.')"
+        self.assertEqual(run(30, python(whole), io.StringIO()), 0)
+
     def test_names_the_test_that_hangs_and_stops_all_it_started(self):
         inner = "import os, time; print('◇ Test hangs() started.', flush=True); print('pid', os.getpid(), flush=True); time.sleep(60)"
         out, start = io.StringIO(), time.monotonic()
