@@ -1,0 +1,252 @@
+goal: >
+  How freely can I work today? Show whether I can start another substantial
+  task, several small ones or more parallel threads, and what that would leave
+  for later. I know my plans. Let me decide whether to borrow from tomorrow
+  without entering a schedule or describing what I intend to do.
+
+pieces:
+  - id: attribution
+    status: figuring-out
+    open: >
+      How much work outside this Mac can be identified? Does each client
+      preserve a shared identifier through the proxy? Verify before depending
+      on one. Use existing observations first.
+    tries:
+      - id: local-request-match
+        what: >
+          Compare positive-output local requests with Usage Keeper in the
+          overlapping period. Require identical model, uncached input, output,
+          cache read and cache write counts and timestamps within 120 seconds.
+          Accept only one candidate in both directions.
+        taught: >
+          Request matching can identify local calls while leaving substantial
+          account activity unexplained. A unique signature is evidence, not
+          proof. Treat conflicts and unlinked charges as unknown.
+        state: working
+        evidence: [RequestAttributionTests.swift, PredictionEvaluationTests.swift]
+
+  - id: remaining-work
+    status: figuring-out
+    open: >
+      Does estimating work through handback improve actual quota decisions
+      when many workers run together?
+    tries:
+      - id: elapsed-time
+        what: >
+          Sample completed turns of comparable age available at each
+          checkpoint. Sum remaining costs across the active workers.
+        taught: >
+          Score by turn and minute. Long runs dominate minute checkpoints
+          and can lack enough peers. Keep abstentions visible. This measures
+          estimated work cost, not the accuracy of subscription decisions.
+        state: working
+        evidence: [HandbackTests.swift]
+      - id: conversion-drift
+        what: >
+          Compare quota rises with list price spend for separate windows.
+        taught: >
+          Conversion can change. Withhold estimates until independent windows
+          agree again. Never bridge unobserved periods.
+        state: working
+        evidence: [QuotaReconciliationTests.swift, PredictionEvaluationTests.swift]
+
+decided:
+  - id: count-once
+    what: >
+      Keep the account on the Usage Keeper event as the source for routing.
+      Provider readings own remaining quota. Store links from local activity
+      to events separately. Leave the one time pre-hub import alone. Tail
+      recent metadata incrementally with durable cursors and bounded overlap.
+      Collapse Claude streaming blocks by message ID. For Codex use session,
+      turn and increasing usage counters. Distinguish tool replies from user
+      turns. A Claude session alone does not establish a turn boundary.
+    why: >
+      A single worker may change accounts. Allocate per request. Never add a
+      second charge for local observations. Reconcile late arrivals and revoke
+      ambiguous links. Keep unmatched events in aggregate demand. Mark coverage
+      unknown when sync is stale. No per-agent precision from quota alone.
+
+  - id: running
+    what: >
+      Predict each active turn until it gives control back. A tool pause is
+      still active. A waiting parent and its helpers each contribute only their
+      own calls. A helper still running after handback stays active. Stop on
+      completion or cancellation and handle missing endings as uncertain.
+      Learn historical remaining cost paths at the same elapsed age, including
+      quiet stretches. Start with age, test model, task type and recent spend.
+      Preserve shared bursts by replaying related workers together where possible.
+      Sum paths before taking percentiles. Limit confidence for sparse history.
+    why: >
+      The next user message is another voluntary spending decision. Counting
+      whole features as already committed would spend that choice in advance.
+
+  - id: work-examples
+    what: >
+      Learn costs of completed outcomes including design, implementation and
+      review. Use explicit continuation and helper links. A coordinator can
+      start unrelated tasks. Titles, time, branch and group alone are weak
+      clues. Verify which thread links the app can actually read. A quiet
+      thread need not be done. Use only well supported groups as examples.
+      Fall back to measured turns or a recent named stretch of work.
+    why: >
+      Ten percent and ten threads both hide large differences in work.
+      No manual grouping. Defer classification by a language model until it
+      improves held out grouping at equal false merge rates. Keep history local.
+
+  - id: choices
+    what: >
+      Draw alternative new tasks from comparable past work. Replay running
+      calls, optional starts and later voluntary starts through both short and
+      long limits, staggered resets, fallback accounts and shared credits.
+      Use fine time steps around requests and resets. Replace overlapping
+      historical demand with the active paths. Never subtract it twice.
+      Learn when new work starts, including quiet nights and weekends. Treat
+      restrained use near empty as observed behavior, not unconstrained demand.
+      Distinguish a switch, a paid fallback and a real interruption.
+    why: >
+      A warning can change behavior. Show the consequence of each choice
+      without assuming the user will slow down or dictating an allowance.
+
+  - id: readout
+    what: >
+      Keep the actual percentage and reset visible. Example for Tuesday with
+      a Friday reset, "32% left", "6 running · about 7% still to use",
+      "About 25% free". In the menu show alternatives such as "One more task
+      like yesterday's refactor would leave about 11% for Wed and Thu" or
+      "Three smaller fixes would leave about 17%". Use ranges if needed.
+      If the nearer limit binds, lead with "5h limit may interrupt this task"
+      and the reset or next account. Show paid fallback explicitly.
+      When evidence is weak show "Learning" or "Some activity unknown" and
+      the live readings. No confident counts or exact exhaustion minute.
+    why: >
+      The choice belongs to the user. An average daily allowance, a single
+      predicted final balance or extending this morning through the night
+      cannot explain what another task would change.
+
+  - id: delivery
+    what: >
+      First prove local joins and quota reconciliation. Next replay through
+      handback and both limits in shadow mode. Then surface historical examples
+      and compare alternatives. Expand grouping and remote coverage only after
+      measuring the gaps. Keep existing displays available during evaluation.
+
+  - id: acceptance
+    what: >
+      At historical starts hide the new task's eventual cost. Forecast with
+      earlier information only. Compare against today's forecast and simple
+      age and recent rate baselines on identical checkpoints. Prefer fewer
+      false reassurances at comparable warning frequency and coverage. Report
+      needless warnings, abstentions, lead time, absolute quota error, interval
+      width and observed coverage of the 80th percentile. Split by day, project,
+      concurrency and limit. Score by turn as well as minute. Separate real
+      interruptions from simulated choices. History cannot score work never
+      started because of a warning.
+    why: >
+      Test collisions, clock skew, missing metadata, retries, streaming,
+      log rotation, restarts, counter resets, late sync and concurrent identical
+      requests. Verify every charge counts once. Test cancellations, silent
+      workers, parent handback, repeated titles and reused branches. Check
+      account switches, simultaneous caps, rounding, credit overflow and quiet
+      nights. Detect conversion drift by comparing predicted and observed
+      rises over multiple readings, widen uncertainty and withhold precise
+      advice until it recovers. Keep new signals only if they improve decisions.
+
+  - id: offline-evidence
+    what: >
+      Use an isolated, explicitly supplied test database. Save only parsed
+      usage metadata, arrival times, opaque identifiers and the decision inputs
+      actually observed. A missing route, missing active set or unknown credit
+      balance remains unknown. Preserve each reading's own time. Reject future
+      readings. Freeze the journal position as well as the decision time so a
+      late correction cannot rewrite a decision even on the same clock tick.
+      Keep 28 days by arrival, pruning on writes. The retention boundary is
+      not proof of continuous observation. Older checkpoints can lose some
+      preceding evidence and must then abstain for the missing interval.
+    why: >
+      The current event table keeps request time, not revision arrival history.
+      Current routing settings and balances cannot reconstruct historical
+      fallback order, session affinity or paid fallback. Quota readings arrive
+      separately and may be stale. Client metadata alone does not establish
+      whether a human started a turn, which helpers served it, whether a quiet
+      hour was monitored, or whether a limit interrupted a specific task.
+      No independent outcome label is recorded by this prototype. Do not treat
+      a missing ending, no subsequent activity or a simulated interruption as
+      an observed outcome. Future validation needs separate dated evidence of
+      outcomes, coverage of idle periods and synchronized observations of both
+      limits and any shared credits. No existing history can fill these gaps.
+
+  - id: offline-cursor
+    what: >
+      Give each log stream an opaque stable identifier and a distinct file
+      identity that changes on replacement. Feed the file image in source
+      order. Commit completed lines and parser state atomically. Retry an
+      unfinished line after restart. Reset on a changed identity, shorter
+      image or mismatch of the last 512 consumed bytes. Store only a digest
+      of that boundary. Previously captured decisions retain their old view.
+    why: >
+      An offset alone loses the active turn, model and cumulative token counter.
+      The boundary check catches common in-place truncation and regrowth but
+      cannot detect every edit before the boundary. An eventual file watcher
+      needs to signal replacement explicitly and track collection gaps.
+
+  - id: frozen-replay
+    what: >
+      Simulate one more turn only from a captured decision. Require an
+      explicit start of continuous local and Keeper coverage through capture.
+      Abstain if that interval has partly expired, the active set cannot be
+      resolved, or the route, credits or either synchronized limit is unknown.
+      Use only completed turns with every call linked to the recorded route.
+      Reject out-of-order local arrivals per stream, including after a restart.
+    why: >
+      The first retained row cannot establish coverage. A file cursor from
+      the future could also assign older calls to the wrong turn. Synthetic
+      replay verifies the path from stored observations through both limits.
+      It does not validate the coverage claim or establish real-world accuracy.
+
+  - id: passive-evaluation
+    what: >
+      After a successful sync of the primary hub, evaluate one identifiable
+      Codex route in the background. Reuse its existing batch. Read changed
+      local session logs and keep only usage and lifecycle metadata in a
+      separate disposable evaluation cache, never message text, file paths,
+      prompts, reasoning or credentials. Losing the cache restarts monitoring.
+      Keep the displayed forecast, routing, alerts and provider requests unchanged.
+    why: >
+      Only a single eligible route permits a local worker to be assigned
+      without guessing. Treat balances as unavailable if the short and weekly
+      samples disagree in time, an intervening known charge exists, a reset
+      passed, or the readings are older than one normal sync plus a retry.
+      A changed route or credit source, failed sync or longer monitoring gap
+      restarts the period. A short restart can continue if the cursor and
+      recent observations survive. This is coverage of the local collector,
+      not a guarantee of upstream completeness.
+
+  - id: behavior-observation
+    what: >
+      For one account compare recorded interactive starts per fully observed
+      hour with 20 percent or less left against roomier hours, separately for
+      each limit. Compare the same clock hour and weekday or weekend group.
+      Include quiet hours. A handback and a helper are not new voluntary starts.
+      Require an interactive client origin and a user message event. Exclude
+      hours with unknown initiators, including unclassified app-server sessions.
+    why: >
+      A lower start rate near empty could reflect restraint, a hard limit,
+      different work or other plans. The comparison cannot establish why,
+      what would have happened without a warning, or whether the user had
+      enough room. It must not discount new work in the simulated alternative.
+      Keep the report internal until outcome observations can validate it.
+
+  - id: separate-segments
+    what: >
+      Keep complete monitored hours on either side of sleep for the same
+      route and credit source. Only learn a quota rise from readings within
+      one segment. Two fragments with the same reset are still one window.
+      Recheck ambiguous charges at each evaluation. An unexplained charge
+      excludes its hour even when the local log shows no turns. A late line
+      is eligible within retention and becomes visible only after arrival.
+    why: >
+      Sleep is neither quiet work nor evidence of continuous collection.
+      One fresh observation after waking starts a new segment. Withhold an
+      estimate until the current segment has coverage, the two limits agree
+      in time and each has two usable independent windows. Comparison rates
+      remain descriptive and can be unavailable even with many charges.

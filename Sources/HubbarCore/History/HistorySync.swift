@@ -20,6 +20,7 @@ final class HistorySync {
     private let importLogs: @Sendable (HistoryStore) throws -> Void
     private var loop: Task<Void, Never>?
     private var importing = false
+    @ObservationIgnored var observed: (([UsageEvent]?) -> Void)?
 
     init(store: HistoryStore, client: UsageKeeperClient, clock: AppClock, importLogs: @escaping @Sendable (HistoryStore) throws -> Void) {
         self.store = store
@@ -52,12 +53,14 @@ final class HistorySync {
     private func sync() async -> TimeInterval {
         status.began()
         do {
-            try await client.sync(into: store, now: clock.now())
+            let batch = try await client.syncBatch(into: store, now: clock.now())
+            if !Task.isCancelled { observed?(batch.events) }
         } catch {
             if Task.isCancelled {
                 status.cancelled()
                 return SyncStatus.interval
             }
+            observed?(nil)
             return status.failed(Self.failure(error), at: clock.now())
         }
         storeProblem = nil

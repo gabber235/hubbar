@@ -2,7 +2,7 @@ import Foundation
 
 /// The tokens one request used, split the way providers price them. Input here never contains
 /// cache reads or writes; sources that fold them into input are normalized on the way in.
-public struct TokenCounts: Hashable, Sendable {
+public struct TokenCounts: Hashable, Sendable, Codable {
     public var input: Int
     public var output: Int
     public var cacheRead: Int
@@ -21,7 +21,7 @@ public struct TokenCounts: Hashable, Sendable {
 }
 
 /// One model request in the usage history, from Usage Keeper or from a local client log.
-public struct UsageEvent: Hashable, Sendable {
+public struct UsageEvent: Hashable, Sendable, Codable {
     /// Unique across sources: each source prefixes its own ids (`keeper:`, `claude-code:`, `codex:`),
     /// so importing the same request twice keeps one copy.
     public var id: String

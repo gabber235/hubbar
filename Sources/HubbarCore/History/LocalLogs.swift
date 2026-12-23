@@ -22,7 +22,7 @@ public enum LocalLogs {
                 timestamp: timestamp,
                 account: nil,
                 model: model,
-                tokens: TokenCounts(input: usage.input, output: usage.output, cacheRead: usage.cacheRead ?? 0, cacheWrite: usage.cacheWrite ?? 0)
+                tokens: usage.tokens
             )
             if byMessage.updateValue(event, forKey: message.id) == nil { order.append(message.id) }
         }
@@ -48,14 +48,12 @@ public enum LocalLogs {
             else { continue }
             total = info.total.total
             let last = info.last
-            let cacheWrite = last.cacheWrite ?? 0
             events.append(UsageEvent(
                 id: "codex:\(session):\(total)",
                 timestamp: timestamp,
                 account: nil,
                 model: model,
-                // Codex counts cached input inside input.
-                tokens: TokenCounts(input: max(0, last.input - last.cached - cacheWrite), output: last.output, cacheRead: last.cached, cacheWrite: cacheWrite)
+                tokens: last.tokens
             ))
         }
         return events
@@ -70,10 +68,12 @@ public enum LocalLogs {
 
 // MARK: Wire formats
 
-private struct ClaudeCodeLine: Decodable {
+struct ClaudeCodeLine: Decodable {
     let type: String
     let timestamp: String
     let message: Message?
+    let sessionId: String?
+    let agentId: String?
 
     struct Message: Decodable {
         let id: String
@@ -84,6 +84,10 @@ private struct ClaudeCodeLine: Decodable {
     struct Usage: Decodable {
         let input: Int
         let output: Int
+        var tokens: TokenCounts {
+            TokenCounts(input: input, output: output, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0)
+        }
+
         let cacheRead: Int?
         let cacheWrite: Int?
 
@@ -96,7 +100,7 @@ private struct ClaudeCodeLine: Decodable {
     }
 }
 
-private struct CodexLine: Decodable {
+struct CodexLine: Decodable {
     let timestamp: String
     let type: String
     let payload: Payload
@@ -105,6 +109,25 @@ private struct CodexLine: Decodable {
         let type: String?
         let model: String?
         let info: Info?
+        let turn_id: String?
+        let source: SessionSource?
+    }
+
+    /// Decode only the origin discriminator. No messages or instructions.
+    enum SessionSource: Decodable {
+        case interactive, helper, unknown
+
+        private enum Keys: String, CodingKey { case subagent }
+
+        init(from decoder: Decoder) throws {
+            if let value = try? decoder.singleValueContainer().decode(String.self) {
+                self = ["cli", "vscode"].contains(value) ? .interactive : .unknown
+            } else if let keys = try? decoder.container(keyedBy: Keys.self), keys.contains(.subagent) {
+                self = .helper
+            } else {
+                self = .unknown
+            }
+        }
     }
 
     struct Info: Decodable {
@@ -119,6 +142,12 @@ private struct CodexLine: Decodable {
 
     struct Usage: Decodable {
         let input: Int
+        // Codex includes cache reads and writes in input.
+        var tokens: TokenCounts {
+            TokenCounts(input: max(0, input - cached - (cacheWrite ?? 0)), output: output,
+                        cacheRead: cached, cacheWrite: cacheWrite ?? 0)
+        }
+
         let cached: Int
         let cacheWrite: Int?
         let output: Int
