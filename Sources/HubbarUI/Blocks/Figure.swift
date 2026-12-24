@@ -174,8 +174,8 @@ struct FigureView: View {
             Columns(series: series, small: small, labels: labelsColumns, picked: picked)
                 .frame(width: size.width(22), height: small ? 12 : nil)
         case let .heat(values, color):
-            Heat(values: values, color: color, cell: small ? 4 : nil)
-                .frame(width: small ? CGFloat(values.count) * 5 : nil, height: small ? 9 : 12)
+            Heat(values: values, color: color, small: small)
+                .frame(width: size.width(30), height: small ? 9 : 12)
         case let .hours(today, usual, color):
             Hours(today: today, usual: usual, color: color, spacing: small ? 0.5 : 1.5)
                 .frame(width: size.width(30), height: small ? 12 : nil)
@@ -489,16 +489,17 @@ struct Columns: View {
         let spacing: CGFloat = small ? 1 : 3
         VStack(spacing: 4) {
             GeometryReader { geometry in
+                let gap = seriesGap(width: geometry.size.width, count: values.count, small: small)
                 let height = { (value: Double) in geometry.size.height * value / top }
                 ZStack(alignment: .bottomLeading) {
-                    HStack(alignment: .bottom, spacing: spacing) {
+                    HStack(alignment: .bottom, spacing: gap) {
                         ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                             let full = index == picked?.wrappedValue || series.done == nil && index == values.count - 1
                             VStack(spacing: 0) {
                                 Rectangle().fill(full ? series.color : Palette.soft(series.color)).frame(height: max(1, height(value)))
                                 if index == 0, done > 0 { Rectangle().fill(series.color).frame(height: height(done)) }
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: min(2, spacing)))
+                            .clipShape(RoundedRectangle(cornerRadius: min(2, gap)))
                         }
                     }
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -579,19 +580,27 @@ struct DayCurve: View {
     }
 }
 
+/// Long machine histories can fill a whole tile with gaps alone. Reserve at least
+/// two thirds of each sample's share of the available width for its mark.
+private func seriesGap(width: CGFloat, count: Int, small: Bool) -> CGFloat {
+    min(small ? 1 : 3, width / CGFloat(max(1, count)) / 3)
+}
+
 /// Values as cells, darker the bigger, the latest last.
 struct Heat: View {
     let values: [Double]
     var color: Color = Palette.used
-    var cell: CGFloat?
+    var small = false
 
     var body: some View {
         let top = max(values.max() ?? 0, .leastNonzeroMagnitude)
-        HStack(spacing: cell == nil ? 3 : 1) {
-            ForEach(Array(values.enumerated()), id: \.offset) { _, value in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(color.opacity(0.12 + 0.88 * value / top))
-                    .frame(width: cell)
+        GeometryReader { geometry in
+            let gap = seriesGap(width: geometry.size.width, count: values.count, small: small)
+            HStack(spacing: gap) {
+                ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                    RoundedRectangle(cornerRadius: min(2, gap * 2))
+                        .fill(color.opacity(0.12 + 0.88 * value / top))
+                }
             }
         }
         .smoothly(value: values)
