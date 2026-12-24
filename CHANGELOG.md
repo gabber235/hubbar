@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/gabber235/hubbar/compare/v0.6.0...v0.6.1) (2026-12-24)
+
+
+### Bug fixes
+
+* keep block settings visible with long machine histories ([#67](https://github.com/gabber235/hubbar/issues/67)) ([f87d1c5](https://github.com/gabber235/hubbar/commit/f87d1c5f6f57ba617a41b1532dce6119b8b2a702))
+
 ## [0.6.0](https://github.com/gabber235/hubbar/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
