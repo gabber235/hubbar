@@ -23,25 +23,25 @@ struct LanguageTests {
         ("let r = for n, i in source(\"a\", every: 1m) { let u = number(i, \"u\") give u: u }\nshow \"bar.x\" = label(\"{}\", u)", "nothing is called \"u\""),
     ])
     func `a program that can't work says why`(text: String, expected: String) throws {
-        let problem = try #require(problem(text))
-        #expect(problem.contains(expected), "\(problem)")
+        let found = try #require(problem(text))
+        #expect(found.contains(expected), "\(found)")
     }
 
     @Test func `a problem points at its line, and names who used the function it is in`() throws {
-        let problem = try #require(problem("""
+        let found = try #require(problem("""
         func half(x) {
           x / 2
         }
         show "bar.x" = label("{}", half("a"))
         """))
-        #expect(problem.contains("test.hub:2:5"))
-        #expect(problem.contains("in half, used at test.hub:4:"))
+        #expect(found.contains("test.hub:2:5"))
+        #expect(found.contains("in half, used at test.hub:4:"))
     }
 
     @Test func `functions that call functions can't grow without end`() throws {
         let doubling = (1 ... 40).map { "func f\($0)(x) { f\($0 - 1)(x) + f\($0 - 1)(x) }" }.joined(separator: "\n")
-        let problem = try #require(problem("func f0(x) { x }\n\(doubling)\nshow \"bar.x\" = label(\"{}\", f40(now(every: 1s)))"))
-        #expect(problem.contains("steps to build"))
+        let found = try #require(problem("func f0(x) { x }\n\(doubling)\nshow \"bar.x\" = label(\"{}\", f40(now(every: 1s)))"))
+        #expect(found.contains("steps to build"))
     }
 
     @Test func `nesting without end is refused, not a crash`() throws {
