@@ -19,17 +19,17 @@ final class Player {
     /// windows and wait for their mouse.
     private(set) var menu: NSMenu?
 
-    init(_ play: Play, filmingInto folder: URL?) {
+    init(_ play: Play, filmingInto folder: URL?) throws {
         stage = play.stage()
         var trace = PlayTrace()
-        screen = stage.screen(animated: folder != nil) { content in
+        screen = stage.screen { content in
             let window = PlayWindow(content: content)
             trace = window.trace
             return window
         }
         self.trace = trace
         let window = screen.window
-        film = folder.map { Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
+        film = try folder.map { try Film(window, file: $0.appending(path: "studio-\(play.name).mp4")) }
         window.showBehindEverything()
         PlayKeys.window = window
         StudioMenu.show = { [weak self] menu, _, _ in self?.menu = menu }
@@ -142,7 +142,7 @@ final class Player {
         for step in 1 ... 30 {
             let t = Double(step) / 30
             mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t), flags: flags)
-            try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(4))
         }
         try await delivered()
         if let holding { try await Task.sleep(for: holding) } else { try await screen.settle() }
@@ -165,7 +165,7 @@ final class Player {
             move.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -1)
             guard let event = NSEvent(cgEvent: move) else { throw StageError("no event to scroll with") }
             post(event, "scroll at \(point)")
-            try await Task.sleep(for: film == nil ? .milliseconds(4) : .milliseconds(16))
+            try await Task.sleep(for: .milliseconds(4))
         }
         try await delivered()
         try await screen.settle()
@@ -237,7 +237,6 @@ final class Player {
         for character in text {
             send(.letter(character), [])
             try await delivered()
-            if film != nil { try await Task.sleep(for: .milliseconds(50)) }
         }
         trace.note("typed, \(window.unhandledKeys.count - unhandled) not handled, keyboard: \(PlayTrace.name(window.firstResponder))")
         try await screen.settle()
@@ -305,27 +304,25 @@ final class Player {
     }
 }
 
-/// One play's film, with the pauses that let a person follow it.
+/// One play's film: what the window looked like after each step, held long enough to follow.
 final class Film {
     private let window: NSWindow
-    private let file: URL
-    private var recording: FilmRecording?
+    private let film: PictureFilm
 
-    init(_ window: NSWindow, file: URL) {
+    init(_ window: NSWindow, file: URL) throws {
         self.window = window
-        self.file = file
+        let size = window.frame.size
+        film = try PictureFilm(to: file, size: CGSize(width: size.width * 2, height: size.height * 2))
     }
 
-    func start() async throws {
-        recording = try await FilmRecording(window, to: file)
-        try await Task.sleep(for: .seconds(1))
+    func beat(_ seconds: Double = 0.6) async throws {
+        guard let picture = try window.contentView?.picture() else { return }
+        try await film.show(picture, for: seconds)
     }
-
-    func beat() async throws { try await Task.sleep(for: .milliseconds(450)) }
 
     func stop() async throws {
-        try await Task.sleep(for: .milliseconds(700))
-        try await recording?.stop()
-        print(file.path(percentEncoded: false))
+        try await beat(1)
+        try await film.finish()
+        print(film.file.path(percentEncoded: false))
     }
 }
