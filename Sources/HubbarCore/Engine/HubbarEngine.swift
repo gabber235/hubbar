@@ -40,7 +40,7 @@ public final class HubbarEngine {
         }
 
         /// The person's own config, Keychain, history and network.
-        public static func live() -> Dependencies {
+        public static func live(transport: @escaping Transport = URLSession.shared.transport) -> Dependencies {
             var dependencies = Dependencies(
                 config: ConfigStore(),
                 secrets: SourceSecrets(store: LoginKeychain()),
@@ -48,7 +48,7 @@ public final class HubbarEngine {
                 importLogs: { try LocalLogImport().runIfNeeded(into: $0) },
                 alertMemory: .userDefaults,
                 clock: .system,
-                transport: URLSession.shared.transport,
+                transport: transport,
                 runCommand: AntigravityCLI.runProcess
             )
             if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
@@ -74,6 +74,9 @@ public final class HubbarEngine {
         public var credits: [CreditSnapshot] = []
         public var health: [String: SourceHealth] = [:]
         public var lastSeen: [String: Date] = [:]
+
+        /// Nothing read yet.
+        public static let empty = Readings()
     }
 
     public private(set) var config = Config()
@@ -99,7 +102,7 @@ public final class HubbarEngine {
     private var awaited: Set<String> = []
 
     @ObservationIgnored private let dependencies: Dependencies
-    @ObservationIgnored private var history: HistoryStore?
+    @ObservationIgnored public private(set) var history: HistoryStore?
     @ObservationIgnored private var recorder: HistoryRecorder?
     @ObservationIgnored private var aggregator = SourceAggregator()
     @ObservationIgnored private var pollers: [String: SourcePoller] = [:]

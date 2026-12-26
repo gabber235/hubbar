@@ -39,6 +39,10 @@ Everything in the studio and the menus works without a mouse. Press `?` in the s
 - **In a menu** the arrows go through the rows and show their details; `Return` shows a row in the studio.
 - **From any app** you can open the menu, open the studio or refresh. These are off until you pick keys for them, under "From anywhere" in the list of shortcuts.
 
+## Programs
+
+For anything the studio can't do, a menu bar item can run a **program**: a small text file that says what to show, with rules, memory and history of its own. AI agents write them well, and `hubbarctl` teaches them how, explains why something shows, draws it off screen and takes changes back. Right click such an item to look into it: what every value is, which rule gave it, and what it was before. `hubbarctl move` turns an item of the studio into a program. See [docs/programs.md](docs/programs.md).
+
 ## Build
 
 hubbar needs macOS 26 and Xcode. With [devenv](https://devenv.sh):
@@ -72,7 +76,7 @@ devenv shell -- test                              # every test, in seconds once 
 devenv shell -- test --filter StudioPressTests    # one suite, or one test
 devenv shell -- play                              # every play; `play menu find` for some
 devenv shell -- still studio-canvas               # one still, light and dark, into build/look
-devenv shell -- film menu                         # one play, filmed into build/look
+devenv shell -- film menu                         # one play, its steps as a film in build/look
 swift run HubbarLook list                         # the names of all stills and plays
 ```
 
@@ -81,6 +85,6 @@ swift run HubbarLook list                         # the names of all stills and 
 - **Keys** go in a suite inside `KeyTests`, which runs one test at a time because only one window has the keyboard. `screen.press(.undo)` sends the real keys of a shortcut to the test's own window. All shortcuts live in one table, `Shortcuts.swift`.
 - **Right click menus** never open for real in a play or a test: `player.choose("Rename")` picks a line instead.
 - **Adding a still** is one line in `Stills/MenuStills.swift` or `Stills/StudioStills.swift`.
-- **Plays never disturb**: their window stays behind every other one, never takes focus, ignores your pointer and makes no sound. A key nothing handles fails the play. Plays run without filming unless you ask with `film`; CI films them.
+- **Plays never disturb**: their window stays behind every other one, never takes focus, ignores your pointer and makes no sound. A key nothing handles fails the play. With `film` the window draws itself after each step, so nothing records your screen and no permission is needed.
 
 `fearlezz run` proves a change with all of this (`fearlezz.toml`). The pictures in this README come from `HubbarLook`; CI draws them on every change.

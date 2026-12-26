@@ -1,0 +1,53 @@
+// Forecasts, worked out in the open from your own past days: change a rule here in a library of your
+// own and the forecast follows it. It plays the days ahead many times over, each time with days drawn
+// from the past, and counts how that ends. The same history always gives the same forecast.
+use "std"
+
+// One limit of one account. `days` is its past from the source "usage", `used` the percent used now
+// and `resets` when it resets. Workdays are drawn from workdays and weekends from weekends. Gives rows,
+// one for each time it was played: left at the reset, and out: whether and at: when it ran out.
+func futures(days, used, resets, clock) {
+  let past = for place, day in days {
+    give used: number(day, "used"), workday: flag(day, "whole") and number(day, "weekday") < 6, weekend: flag(day, "whole") and number(day, "weekday") >= 6
+  }
+  let workdays = only(past, "workday")
+  let weekends = only(past, "weekend")
+  let start = midnight(clock)
+  for name, future in steps(80) {
+    let ahead = for place, day in steps(8) carry left = 100 - used, out_at = 0 {
+      let begins = start + day.index * 1d
+      let from = most([begins, clock])
+      let until = least([begins + 1d, resets])
+      let part = most([0, until - from]) / 1d
+      let roll = draw(future.index, day.index)
+      let wanted = part * choose {
+        "a weekend day" if weekday(begins + 12h) >= 6 and count(weekends) > 0: at(weekends, floor(roll * count(weekends)), "used")
+        "a workday" if count(workdays) > 0: at(workdays, floor(roll * count(workdays)), "used")
+        else "any day at all": average(past, "used")
+      }
+      let room = left - wanted
+      carry left = most([0, room])
+      carry out_at = choose {
+        "it was out already" if out_at > 0: out_at
+        "it runs out this day" if room <= 0 and part > 0: from + (until - from) * left / most([wanted, 0.01])
+        else "it lasts": 0
+      }
+      give left: most([0, room]), out: choose {
+        "it was out already" if out_at > 0: out_at
+        "it runs out this day" if room <= 0 and part > 0: from + (until - from) * left / most([wanted, 0.01])
+        else "it lasts": 0
+      }
+    }
+    let end = last(ahead, "out")
+    give left: last(ahead, "left"), out: end > 0, at: choose { "it ran out" if end > 0: end else "it lasted": resets }
+  }
+}
+
+// The share of those, in percent, that ran out before the reset.
+func chance_of_running_out(rows) { share(count(only(rows, "out")), count(rows)) }
+
+// What is left at the reset in the middle one.
+func usually_left(rows) { middle(rows, "left") }
+
+// When it runs out in the middle one of those that did.
+func usually_out_at(rows) { middle(only(rows, "out"), "at") }

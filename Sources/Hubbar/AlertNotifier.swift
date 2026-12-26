@@ -1,12 +1,14 @@
 import HubbarCore
 import UserNotifications
 
-/// Tells the person about an alert with a macOS notification. It asks for permission the first
+/// Tells the person something with a macOS notification. It asks for permission the first
 /// time there is something to tell, not at launch.
 @MainActor
 enum AlertNotifier {
-    static func tell(_ alert: StudioAlert) {
-        let (id, title, body) = (alert.id, alert.title, alert.detail)
+    static func tell(_ alert: StudioAlert) { tell(alert.id, title: alert.title, body: alert.detail) }
+
+    /// One with the same id takes the place of the one before.
+    static func tell(_ id: String, title: String, body: String) {
         Task {
             let center = UNUserNotificationCenter.current()
             guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }

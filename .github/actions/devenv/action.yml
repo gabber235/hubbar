@@ -1,0 +1,15 @@
+name: devenv
+description: Install Nix and the devenv that devenv.lock pins, for a job that works in the devenv shell.
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+    - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      with:
+        name: devenv
+    - shell: bash
+      env:
+        PACKAGE: ${{ github.action_path }}/devenv-package.sh
+      run: |
+        package=$("$PACKAGE")
+        nix profile add "$package"

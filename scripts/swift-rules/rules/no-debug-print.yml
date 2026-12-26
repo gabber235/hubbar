@@ -6,6 +6,8 @@ note: Remove the print call or surface structured status/errors through the mode
 files:
   - Sources/HubbarCore/**
   - Sources/HubbarUI/**
+  - Sources/HubbarProgram/**
+  - Sources/HubbarHost/**
 rule:
   any:
     - pattern: 'print($$$ARGS)'

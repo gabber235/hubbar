@@ -69,11 +69,15 @@ public struct HubAPI: Sendable {
         var request = request("v0/management/api-call", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body = APICallWire(authIndex: account.rawValue, method: "GET", url: url.absoluteString, header: header)
-        request.httpBody = try? JSONEncoder().encode(body)
+        // Always in the same order, so the same question can be recognised.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        request.httpBody = try? encoder.encode(body)
         return request
     }
 
-    private func apiCallBody(_ data: Data, response: HTTPURLResponse) throws(HubError) -> Data {
+    /// What the provider itself answered to a request the hub passed on, as it came.
+    public func apiCallBody(_ data: Data, response: HTTPURLResponse) throws(HubError) -> Data {
         try check(response)
         let result: APICallResultWire = try decode(data)
         guard result.statusCode == 200 else { throw .upstream(status: result.statusCode) }

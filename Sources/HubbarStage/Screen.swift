@@ -11,16 +11,15 @@ public final class Screen {
     public let size: CGSize
     private let host: NSView
 
-    /// Without `animated`, every change is drawn at once. An element reports the place it ends up
-    /// while its animation still runs, so a real click aimed at it could land on what is passing.
-    public init(_ view: some View, size: CGSize, dark: Bool = false, animated: Bool = false, window make: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) {
+    /// Every change is drawn at once. An element reports the place it ends up while its animation
+    /// still runs, so a click aimed at it could land on what is passing.
+    public init(_ view: some View, size: CGSize, dark: Bool = false, window make: @MainActor (NSView) -> QuietWindow = QuietWindow.init(content:)) {
         // SwiftUI makes its accessibility elements only once VoiceOver or the like runs. This tells
         // it so, for this process alone, the way VoiceOver does. The method is deprecated for
         // describing one's own views, with no other way to say this, so it is called by name.
         NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
         let host = FirstClickHost(rootView: view
             .transaction {
-                guard !animated else { return }
                 $0.animation = nil
                 $0.disablesAnimations = true
             }

@@ -1,5 +1,6 @@
 import AppKit
 import HubbarCore
+import HubbarHost
 import HubbarSample
 import HubbarUI
 import SwiftUI
@@ -15,12 +16,13 @@ struct HubbarApp: App {
     private static let look = CommandLine.arguments.contains("--look")
 
     init() {
+        let replies = SharedReplies()
         let model = Self.look
             ? AppModel(sample: Sample.live, budgets: Sample.budgets)
-            : AppModel(engine: HubbarEngine(.live()))
+            : AppModel(engine: HubbarEngine(.live(transport: replies.always)))
         model.start()
         _model = State(initialValue: model)
-        delegate.configure(model: model, isLookMode: Self.look)
+        delegate.configure(model: model, replies: replies, isLookMode: Self.look)
     }
 
     var body: some Scene {
@@ -38,12 +40,15 @@ struct HubbarApp: App {
 final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
     private var model: AppModel?
     private var isLookMode = false
+    private var replies = SharedReplies()
     private var statusBar: StatusBarController?
     private var studioWindow: NSWindow?
     private var hotKeys: HotKeys?
+    private var programs: ProgramItems?
 
-    func configure(model: AppModel, isLookMode: Bool) {
+    func configure(model: AppModel, replies: SharedReplies, isLookMode: Bool) {
         self.model = model
+        self.replies = replies
         self.isLookMode = isLookMode
     }
 
@@ -55,7 +60,19 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.tell = { AlertNotifier.tell($0) }
-        let controller = StatusBarController(model: model) { [weak self] box in
+        let host = ProgramHost(outside: Outside(
+            connections: Connections(replies: replies, own: model.ownSources),
+            actions: Actions(own: .init(
+                copy: { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) },
+                open: { NSWorkspace.shared.open($0) }
+            )),
+            tell: { AlertNotifier.tell("program.\($0).\($1.name)", title: $1.title, body: $1.body) }
+        ))
+        let looking = ProgramsWindow(host: host)
+        let programs = ProgramItems(host: host, lookInto: { looking.show($0) }, openStudio: { [weak self] in self?.presentStudioWindow() }, refresh: { model.refresh() })
+        programs.start()
+        self.programs = programs
+        let controller = StatusBarController(model: model, replaced: { Set(host.replaced.keys) }) { [weak self] box in
             model.studioBox = box
             self?.presentStudioWindow()
         }
@@ -63,7 +80,7 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
         statusBar = controller
         let hotKeys = HotKeys { [weak self] action in
             switch action {
-            case .menu: self?.statusBar?.toggleFirstMenu()
+            case .menu: if let item = self?.statusBar?.toggleFirstMenu() { programs.toggle(standingInFor: item) }
             case .studio: self?.presentStudioWindow()
             case .refresh: model.refresh()
             }
@@ -71,6 +88,8 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
         self.hotKeys = hotKeys
         model.shortcutsFromAnywhere = AnywhereShortcuts(hotKeys)
     }
+
+    func applicationWillTerminate(_ notification: Notification) { programs?.stop() }
 
     /// The app lives in the menu bar, so closing the studio must not quit it. SwiftUI otherwise
     /// quits an app whose only scene is a single `Window` once that window closes.

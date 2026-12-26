@@ -29,7 +29,6 @@ public enum SecretError: Error, LocalizedError {
 /// The secrets of each source, by the keys its kind declares. The first hub's secrets once had
 /// items of their own; those are still read, and moved so that one good copy exists at all times.
 public struct SourceSecrets: Sendable {
-    private static let service = "com.seamlezz.hubbar"
     private let store: any SecretStore
 
     public init(store: any SecretStore) {
@@ -37,13 +36,13 @@ public struct SourceSecrets: Sendable {
     }
 
     public static func item(_ key: String, of sourceID: String) -> KeychainItem {
-        KeychainItem(service: service, account: "source:\(sourceID):\(key)")
+        .ofHubbar("source:\(sourceID):\(key)")
     }
 
     /// Where the first hub's secret was kept before every source had its own items.
     static func oldItem(_ key: String, of sourceID: String) -> KeychainItem? {
         guard sourceID == SourceConfig.firstHubID, ["management-key", "usage-keeper-password"].contains(key) else { return nil }
-        return KeychainItem(service: service, account: key)
+        return .ofHubbar(key)
     }
 
     public func read(_ key: String, of sourceID: String) throws -> String? {

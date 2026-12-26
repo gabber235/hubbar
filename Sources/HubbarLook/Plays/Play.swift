@@ -13,8 +13,8 @@ struct Play {
 
 let plays: [Play] = [wires, areas, budget, menu, find, addHere, scroll, camera, picking, keys, typing]
 
-/// Runs the named plays, or all of them. Films them only when given a folder, and then at a pace
-/// a person can follow.
+/// Runs the named plays, or all of them. Films them only when given a folder: a picture after
+/// each step, drawn by the window itself, so filming records no screen and takes no longer.
 func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
     let unknown = names.filter { name in !plays.contains { $0.name == name } }
     guard unknown.isEmpty else { throw UnknownName(unknown, of: "play", known: plays.map(\.name)) }
@@ -23,9 +23,12 @@ func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
     var failed: [String] = []
     for play in plays where names.isEmpty || names.contains(play.name) {
         let began = ContinuousClock.now
-        let player = Player(play, filmingInto: folder)
+        let player = try Player(play, filmingInto: folder)
         do {
-            try await player.film?.start()
+            // SwiftUI may put the canvas in the window a moment after it shows, and until then a
+            // press on a bare spot lands on nothing.
+            _ = try await player.element("source:hub")
+            try await player.film?.beat(1)
             try await play.script(player)
         } catch {
             player.fail("\(error)")

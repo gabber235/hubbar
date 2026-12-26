@@ -117,14 +117,7 @@ public struct MenuContent: Equatable, Sendable {
     /// Every limit `pool`'s accounts have, shortest first, each averaged over the accounts that have
     /// that kind.
     public func windows(for pool: Pool) -> [QuotaWindow] {
-        let groups = Dictionary(grouping: pool.accounts.flatMap { quotas[$0] ?? [] }, by: \.kind)
-        return WindowSelection.all.resolve(from: groups.map { kind, group in
-            QuotaWindow(
-                length: kind.length, scope: kind.scope,
-                usedPercent: group.reduce(0) { $0 + $1.usedPercent } / Double(group.count),
-                resetsAt: group.compactMap(\.resetsAt).min()
-            )
-        })
+        QuotaWindow.averaged(pool.accounts.map { quotas[$0] ?? [] })
     }
 
     public func windows(for pool: Pool, selection: WindowSelection) -> [QuotaWindow] {

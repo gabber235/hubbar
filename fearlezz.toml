@@ -41,6 +41,11 @@ stage = "working"
 run = "swift build --product Hubbar"
 stage = "working"
 
+# The command line for programs, which no test target depends on either.
+[check.build-cli]
+run = "swift build --product hubbarctl"
+stage = "working"
+
 # The offscreen look harness, compiled in working so broken stills fail early.
 [check.build-look]
 run = "swift build --product HubbarLook"
@@ -94,19 +99,18 @@ stage = "look"
 job = "look"
 stills = "stills/**/*.png"
 
-# Films of the menu and the pop-up while the sample data steps from on track to running out and
-# back, so a reviewer can watch numbers roll and meters slide. Recorded with ScreenCaptureKit from
-# a window of their own, so it needs a screen and the Screen Recording permission.
+# Films of the menu, the pop-up and a program while their sample data changes, each state held long
+# enough to read. Drawn offscreen, so it needs no screen and no permission.
 [check.motion]
 run = "swift run -q HubbarLook motion \"$FEARLEZZ_OUT/films\""
 stage = "look"
 job = "look"
 films = "films/**/*.mp4"
 
-# Films of the studio driven by real AppKit pointer and key events: drags, scrolls, right clicks and
-# shortcuts (Sources/HubbarLook/Plays). It fails when any of those does not work, so it is the
-# proof for what only real events reach. `play` runs the same plays without filming. Needs Screen
-# Recording.
+# The studio driven by real AppKit pointer and key events: drags, scrolls, right clicks and
+# shortcuts (Sources/HubbarLook/Plays), in a window behind every other one. It fails when any of
+# those does not work, so it is the proof for what only real events reach. The films show the
+# window after each step, drawn by the window itself.
 [check.studio-play]
 run = "swift run -q HubbarLook studio \"$FEARLEZZ_OUT/studio\""
 stage = "look"

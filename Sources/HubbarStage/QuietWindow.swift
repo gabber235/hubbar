@@ -25,8 +25,7 @@ open class QuietWindow: NSWindow {
         ignoresMouseEvents = true
     }
 
-    /// Puts the window on screen behind every other one, where it can take real events and be
-    /// filmed even while covered.
+    /// Puts the window on screen behind every other one, where it can take real events.
     public func showBehindEverything() {
         if let screen = NSScreen.main?.visibleFrame {
             setFrameOrigin(CGPoint(x: screen.minX + 20, y: screen.minY + 20))

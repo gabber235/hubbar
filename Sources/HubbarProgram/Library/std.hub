@@ -1,0 +1,84 @@
+// The standard library: only functions, in the same language as your own programs.
+
+// The share that `part` is of `whole`, from 0 to 100.
+func share(part, whole) { part / whole * 100 }
+
+// `value`, or `other` when it is missing or failed.
+func fallback(value, other) {
+  choose { "known" if known(value): value else "not known": other }
+}
+
+// The last value that was known, kept through failures. `starting` stands in before the first.
+func remembered(slot, value, starting) {
+  let kept = choose { "known now" if known(value): value else "as known before": previous(slot, starting: starting) }
+  keep slot = kept
+  kept
+}
+
+// Takes `value` when `when` is true and holds on to it until the next time, so what happens in
+// between can't change it.
+func sample(slot, when, value, starting) {
+  let kept = choose { "taken now" if when: value else "as taken before": previous(slot, starting: starting) }
+  keep slot = kept
+  kept
+}
+
+// Turned by each press of the button, for each entry on its own when used in a for.
+func toggled(slot, turn, starting = false) {
+  let before = previous(slot, starting: starting)
+  let on = choose { "pressed now" if turn: not before else "as it was": before }
+  keep slot = on
+  on
+}
+
+// The name of the row to show. The highest score wins, stays for at least `hold`, and the others
+// gain `gain` for every second they wait, so each gets its turn. With gain: 0 the highest always
+// wins; with equal scores they take turns. A `pin` that is not "" is shown instead, and only starts
+// waiting once it is released. `rows` need a field called score. It is "" when no row has a score.
+func attention(id, rows, hold = 10s, gain = 1, pin = "") {
+  let time = now(every: 1s)
+  let before = previous(id + ".shown", starting: "")
+  let since = previous(id + ".since", starting: time)
+  let waiting = for name, row in rows {
+    let seen = choose {
+      "on screen until now" if name == before: time
+      else "waiting": previous(id + ".seen", starting: time)
+    }
+    keep id + ".seen" = seen
+    let waited = time - seen
+    give total: row.score + waited * gain, waited: waited
+  }
+  let shown = choose {
+    "pinned" if pin != "": pin
+    "still holding" if before != "" and has(before, rows) and time - since < hold: before
+    else "highest score": fallback(highest(waiting, "total"), "")
+  }
+  keep id + ".shown" = shown
+  keep id + ".since" = choose { "same one" if shown == before: since else "a new one": time }
+  shown
+}
+
+// The name pinned with a "pin" button, or "" when none is. "unpin" releases it, and so does the
+// entry leaving the list. A list that can't be read changes nothing.
+func pinned(id, list) {
+  let before = previous(id + ".pinned", starting: "")
+  let pinned = choose {
+    "pinned now" if pressed("pin"): about("pin")
+    "released now" if pressed("unpin"): ""
+    "nothing is pinned" if before == "": ""
+    "the list can't be read" if not known(list): before
+    "the pinned one left" if not has(before, list): ""
+    else "still pinned": before
+  }
+  keep id + ".pinned" = pinned
+  pinned
+}
+
+// "normal", "warning" from `warn` up, "critical" from `alarm` up.
+func alarm(value, warn, alarm) {
+  choose {
+    "critical" if value >= alarm: "critical"
+    "warning" if value >= warn: "warning"
+    else "fine": "normal"
+  }
+}
