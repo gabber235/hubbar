@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/gabber235/hubbar/compare/v0.6.1...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* menu bar items from programs in hubbar's own language ([#69](https://github.com/gabber235/hubbar/issues/69)) ([20a0e0e](https://github.com/gabber235/hubbar/commit/20a0e0e0f9050305394ba169438e93c49aaa89f3))
+
 ## [0.6.1](https://github.com/gabber235/hubbar/compare/v0.6.0...v0.6.1) (2026-12-24)
 
 
