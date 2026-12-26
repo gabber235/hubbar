@@ -25,6 +25,9 @@ func runPlays(_ names: [String], filmingInto folder: URL?) async throws {
         let began = ContinuousClock.now
         let player = try Player(play, filmingInto: folder)
         do {
+            // SwiftUI may put the canvas in the window a moment after it shows, and until then a
+            // press on a bare spot lands on nothing.
+            _ = try await player.element("source:hub")
             try await player.film?.beat(1)
             try await play.script(player)
         } catch {
