@@ -1,4 +1,6 @@
+import Foundation
 import HubbarCore
+import HubbarHost
 import HubbarUI
 import Observation
 
@@ -80,6 +82,14 @@ final class AppModel {
         content.savedResets = readings.savedResets
         content.refreshing = engine.refreshing
         return content
+    }
+
+    /// What programs can ask of hubbar itself.
+    var ownSources: OwnSources {
+        OwnSources(
+            now: { [weak engine] in engine.map { .init(at: Date(), readings: $0.readings, outlooks: $0.outlooks, stats: $0.stats) } },
+            history: { [weak engine] in engine?.history }
+        )
     }
 
     /// Reads every source now. The sample has none to read.

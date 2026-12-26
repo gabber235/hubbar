@@ -1,0 +1,85 @@
+// All your machines behind one menu bar item. It shows one at a time: the fullest most often, each
+// in its turn, or the one you pin. Its menu has them side by side.
+use "std"
+
+let machines = source("machines", every: 10s)
+
+let readings = for name, machine in machines {
+  let cpu = number(machine, "cpu_percent")
+  let memory = share(number(machine, "memory_used_bytes"), number(machine, "memory_total_bytes"))
+  let disks = for mount, disk in list(machine, "disks", by: "mount_point") {
+    give used: 100 - share(number(disk, "available_bytes"), number(disk, "total_bytes"))
+  }
+  let recent = history("memory", memory, over: 30m, every: 30s)
+  let pressure = choose { "memory is nearly full" if memory >= 88: 60 else "memory is fine": 0 }
+  give cpu: cpu, memory: memory, disk: most(disks, "used"), recent: recent, pressure: pressure, score: average(recent) + pressure
+}
+
+let pin = pinned("bar", machines)
+let shown = attention("bar", readings, hold: 10s, gain: 2, pin: pin)
+
+func stat(symbol, value, warn, critical) {
+  let tone = alarm(value, warn, critical)
+  row([icon(symbol, tone: "quiet"), ring(value, tone: tone), label("{0}%", value, tone: tone)])
+}
+
+show "bar.machines" = choose {
+  "can't be read" if failed(machines): label("Machines ?", tone: "warning")
+  "not read yet" if missing(machines): label("Machines", tone: "quiet")
+  "none can be read" if shown == "": label("Machines ?", tone: "warning")
+  else "the shown one": row([
+    label("{}", shown, style: "strong"),
+    stat("cpu", pick(shown, readings, "cpu"), 80, 95),
+    stat("memorychip", pick(shown, readings, "memory"), 80, 90),
+    stat("internaldrive", pick(shown, readings, "disk"), 85, 95)
+  ])
+}
+
+func line(title, value, warn, critical) {
+  let tone = alarm(value, warn, critical)
+  column([
+    row([label(title, style: "small", tone: "quiet"), spacer(), label("{0}%", value, tone: tone)]),
+    gauge(value, tone: tone)
+  ])
+}
+
+let cards = for name, reading in readings {
+  let open = toggled("open", pressed("details", name))
+  let why = choose {
+    "unfolded" if open: column([
+      label("{0} usual memory + {0} pressure", average(reading.recent), reading.pressure, style: "small", tone: "quiet"),
+      label("Waiting raises it by 2 a second", style: "small", tone: "quiet")
+    ])
+    else "folded": hidden("folded")
+  }
+  let hold = choose {
+    "pinned" if name == pin: button("Release", press: "unpin", about: name)
+    else "not pinned": button("Pin", press: "pin", about: name)
+  }
+  let state = choose {
+    "in the menu bar" if name == shown: label("In the menu bar", style: "small", tone: "accent")
+    else "waiting": label("Waiting", style: "small", tone: "quiet")
+  }
+  let body = choose {
+    "can't be read" if failed(reading.cpu): label("{}", reason(reading.cpu), style: "small", tone: "warning")
+    else "read": column([
+      line("CPU", reading.cpu, 80, 95),
+      line("Memory", reading.memory, 80, 90),
+      chart(reading.recent),
+      line("Fullest disk", reading.disk, 85, 95),
+      row([hold, button("Why", press: "details", about: name)]),
+      why
+    ])
+  }
+  give card: card([
+    row([label("{}", name, style: "strong"), spacer(), state]),
+    body
+  ], active: name == shown)
+}
+
+show "menu.machines" = choose {
+  "can't be read" if failed(machines): label("The machines can't be read", tone: "warning")
+  "not read yet" if missing(machines): label("Reading the machines", tone: "quiet")
+  "there are none" if count(readings) == 0: label("No machines are set up", tone: "quiet")
+  else "side by side": views(cards, "card", as: "columns")
+}

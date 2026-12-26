@@ -155,7 +155,7 @@ private struct HoverPanelAnchor: NSViewRepresentable {
             return view.panel.hide(animated: animates)
         }
         let row = window.convertToScreen(view.convert(anchor, to: nil))
-        view.panel.show(HoverView(content: content, subject: subject, panel: panel), level: row.midY, beside: window.frame, animated: animates)
+        view.panel.show(AnyView(HoverView(content: content, subject: subject, panel: panel)), level: row.midY, beside: window.frame, animated: animates)
     }
 
     static func dismantleNSView(_ view: AnchorView, coordinator: ()) {
@@ -190,7 +190,7 @@ final class HoverPanel {
     static let gap: CGFloat = 8
     static let duration = 0.28
 
-    func show(_ view: HoverView, level: CGFloat, beside menu: CGRect, animated: Bool) {
+    func show(_ view: AnyView, level: CGFloat, beside menu: CGRect, animated: Bool) {
         host.rootView = AnyView(view
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1)) }

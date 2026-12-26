@@ -9,6 +9,8 @@ import SwiftUI
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let model: AppModel
+    /// The items a program shows in the studio's stead.
+    private let replaced: @MainActor () -> Set<String>
     private let openStudioWindow: (StudioSelection?) -> Void
     private var entries: [String: ItemHost] = [:]
     private var observationTask: Task<Void, Never>?
@@ -16,8 +18,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     /// Watches clicks in other apps while a popover is open; see `popoverWillShow`.
     private var outsideClickMonitor: Any?
 
-    init(model: AppModel, openStudioWindow: @escaping (StudioSelection?) -> Void) {
+    init(model: AppModel, replaced: @escaping @MainActor () -> Set<String> = { [] }, openStudioWindow: @escaping (StudioSelection?) -> Void) {
         self.model = model
+        self.replaced = replaced
         self.openStudioWindow = openStudioWindow
         super.init()
     }
@@ -36,6 +39,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
                     withObservationTracking {
                         _ = self.model.content
                         _ = self.model.layout
+                        _ = self.replaced()
                     } onChange: {
                         continuation.yield()
                         continuation.finish()
@@ -95,7 +99,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func sync() {
         let content = model.content
-        let items = content.layout.items
+        let items = content.layout.items.filter { !replaced().contains($0.id) }
         let validIDs = Set(items.map(\.id))
 
         // Remove status items that were deleted from the layout.
@@ -154,9 +158,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     }
 
     /// Opens or closes the first item's menu, for the shortcut that works in any app.
-    func toggleFirstMenu() {
-        guard let first = model.layout.items.first, let button = entries[first.id]?.statusItem.button else { return }
+    /// Gives its id when a program stands in for that item, which then has the menu.
+    func toggleFirstMenu() -> String? {
+        guard let first = model.layout.items.first else { return nil }
+        guard let button = entries[first.id]?.statusItem.button else { return first.id }
         togglePopover(button)
+        return nil
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
@@ -169,7 +176,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         guard let id = button.identifier?.rawValue, let host = entries[id] else { return }
         closeAllPopovers()
         let menu = MenuBarItemMenu.make(
-            edit: { [weak self] in self?.openStudioWindow(.menuItem(id)) },
+            "Edit this item", symbol: "slider.horizontal.3", own: { [weak self] in self?.openStudioWindow(.menuItem(id)) },
             openStudio: { [weak self] in self?.openStudioWindow(nil) },
             refresh: { [weak self] in self?.model.refresh() },
             quit: { NSApp.terminate(nil) }

@@ -115,6 +115,18 @@ public struct QuotaWindow: Hashable, Sendable {
 
     public var kind: LimitKind { LimitKind(length, scope: scope) }
 
+    /// The limits of several accounts together, shortest first: each kind averaged over the accounts
+    /// that have it, with the soonest reset.
+    public static func averaged(_ accounts: [[QuotaWindow]]) -> [QuotaWindow] {
+        Dictionary(grouping: accounts.joined(), by: \.kind).map { kind, group in
+            QuotaWindow(
+                length: kind.length, scope: kind.scope,
+                usedPercent: group.reduce(0) { $0 + $1.usedPercent } / Double(group.count),
+                resetsAt: group.compactMap(\.resetsAt).min()
+            )
+        }.sorted { LimitKind.precedes($0.kind, $1.kind) }
+    }
+
     /// Nothing the limit covers is served until it resets.
     public var isFull: Bool { usedPercent >= 100 }
 

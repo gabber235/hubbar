@@ -134,9 +134,10 @@ struct Meter: View {
     var tick: Double?
     var color: Color = Palette.used
     var height: CGFloat = Scale.bar
+    var track: Color = Palette.track
 
     var body: some View {
-        Capsule().fill(Palette.track)
+        Capsule().fill(track)
             .overlay {
                 GeometryReader { geometry in
                     Capsule().fill(color)
@@ -227,17 +228,25 @@ struct Ring: View {
     var color: Color = Palette.used
     var size: CGFloat = 14
     var line: CGFloat = 2.5
+    /// A mark to compare the value with.
+    var tick: Double?
+    /// How far it is expected to come, drawn softer.
+    var then: Double?
 
     var body: some View {
         ZStack {
             Circle().stroke(Palette.track, lineWidth: line)
-            Circle().trim(from: 0, to: Meter.clamp(value))
-                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if let then, then > value { arc(from: 0, to: then, Palette.soft(color)) }
+            arc(from: 0, to: value, color)
+            if let tick { arc(from: tick - 0.02, to: tick + 0.02, .primary, cap: .butt) }
         }
         .frame(width: size, height: size)
         .padding(line / 2)
         .smoothly(value: value)
+    }
+
+    private func arc(from start: Double, to end: Double, _ color: Color, cap: CGLineCap = .round) -> some View {
+        Circle().trim(from: Meter.clamp(start), to: Meter.clamp(end)).stroke(color, style: StrokeStyle(lineWidth: line, lineCap: cap)).rotationEffect(.degrees(-90))
     }
 }
 

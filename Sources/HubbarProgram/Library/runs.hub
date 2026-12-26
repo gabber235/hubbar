@@ -1,0 +1,41 @@
+// The latest GitHub Actions runs of a repository: how it stands in the menu bar, each run in the menu
+// with a button that opens it, and a notification when the newest one failed. Needs in connections.json:
+//   "runs": {"url": "https://api.github.com/repos/OWNER/NAME/actions/runs?per_page=12",
+//            "headers": {"Authorization": "Bearer {secret}"}}
+// and for the button in actions.json: "open": {"programs": ["runs"], "ask": false}
+use "std"
+
+let runs = source("runs", every: 1m)
+
+let lines = for id, run in list(runs, "workflow_runs", by: "id") {
+  let busy = text(run, "status") != "completed"
+  let result = choose { "it is still going" if busy: "running" else "it ended": text(run, "conclusion") }
+  let face = choose {
+    "still going" if busy: icon("circle.dotted", tone: "accent")
+    "it went well" if result == "success": icon("checkmark.circle.fill", tone: "#2FA36B")
+    "it did not" if result == "failure" or result == "timed_out": icon("xmark.octagon.fill", tone: "critical")
+    else "it was stopped or skipped": icon("minus.circle", tone: "quiet")
+  }
+  let title = text(run, "display_title")
+  give face: face, title: title, result: result,
+       line: row([
+         face,
+         column([label("{}", title), label("{} on {}", text(run, "name"), text(run, "head_branch"), style: "small", tone: "quiet")], gap: 1),
+         spacer(),
+         button("Open", press: "open", about: id, asks: request("open", url: text(run, "html_url")))
+       ])
+}
+
+show "bar.runs" = choose {
+  "can't be read" if failed(runs): label("Runs ?", tone: "warning")
+  "not read yet" if missing(runs): label("Runs", tone: "quiet")
+  "there are none" if count(lines) == 0: label("No runs", tone: "quiet")
+  else "how the newest stands": row([at(lines, 0, "face"), label("{}", at(lines, 0, "result"))])
+}
+show "menu.runs" = choose {
+  "can't be read" if failed(runs): label("The runs can't be read: {}", reason(runs), tone: "warning")
+  "not read yet" if missing(runs): label("Reading the runs", tone: "quiet")
+  "there are none" if count(lines) == 0: label("Nothing has run yet", tone: "quiet")
+  else "the newest first": views(top(lines, 8), "line", gap: 10)
+}
+show "notify.runs" = message("A run failed", words("{}", at(lines, 0, "title")), when: at(lines, 0, "result") == "failure")

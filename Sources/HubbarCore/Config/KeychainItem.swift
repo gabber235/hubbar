@@ -19,6 +19,9 @@ public struct KeychainItem: Sendable {
         self.account = account
     }
 
+    /// One of hubbar's own, all under the same service.
+    public static func ofHubbar(_ account: String) -> KeychainItem { KeychainItem(service: "com.seamlezz.hubbar", account: account) }
+
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }

@@ -144,11 +144,13 @@ in
       set -euo pipefail
       cd "${config.devenv.root}"
       swift build -c release --product Hubbar
+      swift build -c release --product hubbarctl
       bin="$(swift build -c release --show-bin-path)"
       app="build/Hubbar.app"
       rm -rf "$app"
-      mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+      mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
       cp "$bin/Hubbar" "$app/Contents/MacOS/Hubbar"
+      cp "$bin/hubbarctl" "$app/Contents/Helpers/hubbarctl"
       # Resources/Info.plist holds the version; release-please bumps it.
       cp Resources/Info.plist "$app/Contents/Info.plist"
       # Compile the canonical full bleed PNG master into Assets.car and fallback AppIcon.icns.
@@ -170,9 +172,12 @@ in
       fi
       identity="''${HUBBAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
       if [ -n "$identity" ]; then
+        # What is inside is signed first, as the app's signature covers it.
+        codesign --force --options runtime --timestamp=none --sign "$identity" "$app/Contents/Helpers/hubbarctl"
         codesign --force --options runtime --timestamp=none --sign "$identity" "$app"
       else
         echo "No Apple Development identity found; signing ad hoc." >&2
+        codesign --force --sign - "$app/Contents/Helpers/hubbarctl"
         codesign --force --sign - "$app"
       fi
       echo "$app"

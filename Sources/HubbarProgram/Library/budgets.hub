@@ -1,0 +1,33 @@
+// Every budget of the studio: the menu bar follows the one in use, or the one you pin, and the menu
+// has a line for each, with its whole story beside it while the pointer rests on it.
+use "std"
+use "blocks"
+
+let budgets = source("budgets", every: 1m)
+let clock = now(every: 1m)
+let pin = pinned("bar", budgets)
+
+let lines = for name, budget in budgets {
+  give order: in_use_first(budget), view: hover(budget_line(name, budget, clock), column([
+    label("{}", name, style: "strong"), used(budget, clock: clock), outlook(budget), pace(budget), per_day(budget, clock)
+  ])), hold: choose {
+    "it is pinned" if name == pin: button("Release", press: "unpin", about: name)
+    else "it is not": button("Pin", press: "pin", about: name)
+  }
+}
+let rows = for name, line in lines { give order: line.order, row: column([line.view, line.hold]) }
+let shown = choose { "the pinned one" if pin != "" and has(pin, budgets): pin else "the one in use": highest(rows, "order") }
+
+let faces = for name, budget in budgets { give bar: row([label("{}", name, style: "strong"), bar_outlook(budget)]) }
+
+show "bar.budgets" = choose {
+  "can't be read" if failed(budgets): label("Budgets ?", tone: "warning")
+  "not read yet" if missing(budgets): label("Budgets", tone: "quiet")
+  "there are none" if count(budgets) == 0: label("No budgets", tone: "quiet")
+  else "the shown one": pick(shown, faces, "bar")
+}
+show "menu.budgets" = choose {
+  "can't be read" if failed(budgets): label("The budgets can't be read", tone: "warning")
+  "not read yet" if missing(budgets): label("Reading the budgets", tone: "quiet")
+  else "a line for each": views(sorted(rows, "order"), "row")
+}

@@ -1,0 +1,68 @@
+// Codex in one short number: what is left of the subscription, and once that is out, the credits you
+// still have, or when it comes back. Change the cases of `short` to have it another way.
+use "std"
+
+let accounts = source("accounts", every: 2m)
+let clock = now(every: 1m)
+
+let logins = for name, login in accounts {
+  give mine: text(login, "provider") == "Codex",
+       primary: 100 - number(login, "usage.rate_limit.primary_window.used_percent"),
+       secondary: 100 - number(login, "usage.rate_limit.secondary_window.used_percent"),
+       primary_back: number(login, "usage.rate_limit.primary_window.reset_at"),
+       secondary_back: number(login, "usage.rate_limit.secondary_window.reset_at"),
+       // Codex can say a limit is reached while its rounded percent is still under 100.
+       reached: flag(login, "usage.rate_limit.limit_reached"),
+       credits: number(login, "usage.credits.balance")
+}
+
+let codex = for name, login in only(logins, "mine") {
+  let left = least([login.primary, login.secondary])
+  let out = left <= 0 or fallback(login.reached, false)
+  // When both are out, only the later one gives room again.
+  let back = choose {
+    "the longer window is out" if fallback(login.secondary, 100) <= 0: login.secondary_back
+    else "the shorter window is out": login.primary_back
+  } - clock
+
+  let short = choose {
+    "usage can't be read" if not known(left): label("Codex ?", tone: "warning")
+    "the subscription has room" if not out: row([ring(left, tone: alarm(100 - left, 80, 95)), label("{0}%", left)])
+    "there are credits" if fallback(login.credits, 0) > 0: label("{0} cr", login.credits, tone: "accent")
+    "it says when it is back" if known(back): label("{duration}", back, tone: "quiet")
+    else "out, and nobody says until when": label("0%", tone: "critical")
+  }
+
+  let window = for title, one in table {
+    "Shorter window" give left: login.primary, back: login.primary_back
+    "Longer window" give left: login.secondary, back: login.secondary_back
+  } {
+    give view: choose {
+      "this plan has none" if missing(one.left): hidden("this plan has none")
+      "can't be read" if failed(one.left): label("{}: {}", title, reason(one.left), style: "small", tone: "warning")
+      else "read": column([
+        row([label("{}", title, style: "small", tone: "quiet"), spacer(), label("{0}% left", one.left)]),
+        gauge(one.left, tone: alarm(100 - one.left, 80, 95)),
+        label("back to full in {duration}", one.back - clock, style: "small", tone: "quiet")
+      ])
+    }
+  }
+  let credits = choose {
+    "reported" if known(login.credits): label("{0} credits", login.credits)
+    "not reported" if missing(login.credits): label("This plan reports no credits", style: "small", tone: "quiet")
+    else "can't be read": label("Credits: {}", reason(login.credits), style: "small", tone: "warning")
+  }
+  give short: short, card: card([label("{}", name, style: "strong"), views(window, "view"), credits])
+}
+
+show "bar.codex" = choose {
+  "the hub can't be read" if failed(accounts): label("Codex ?", tone: "warning")
+  "not read yet" if missing(accounts): label("Codex", tone: "quiet")
+  "no Codex account" if count(codex) == 0: hidden("the hub has no Codex account")
+  else "each account": views(codex, "short", as: "row")
+}
+show "menu.codex" = choose {
+  "the hub can't be read" if failed(accounts): label("The hub: {}", reason(accounts), tone: "warning")
+  "not read yet" if missing(accounts): label("Reading the hub", tone: "quiet")
+  else "each account": views(codex, "card")
+}

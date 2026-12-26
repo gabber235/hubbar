@@ -19,7 +19,7 @@ struct Still {
 }
 
 /// Every still. To add one, add a line to the list it belongs to.
-let stills: [Still] = menuBarStills + menuStills + itemStills + severalStills + stateStills + hoverStills + limitStills + connectionStills + inspectorStills + studioStills
+let stills: [Still] = menuBarStills + menuStills + itemStills + severalStills + stateStills + hoverStills + limitStills + connectionStills + inspectorStills + studioStills + programStills
 
 /// Draws the named stills, or all of them, into `light` and `dark` folders.
 func drawStills(_ names: [String], into folder: URL) throws {

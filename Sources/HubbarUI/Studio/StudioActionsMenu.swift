@@ -109,9 +109,10 @@ struct ActionsMenu: View {
 /// The right click menu of an item in the real menu bar.
 @MainActor
 public enum MenuBarItemMenu {
-    public static func make(edit: @escaping () -> Void, openStudio: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void) -> NSMenu {
+    /// `own` is what this kind of item has besides the rest.
+    public static func make(_ title: String, symbol: String, own: @escaping () -> Void, openStudio: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void) -> NSMenu {
         StudioMenu.make([
-            [StudioAction(title: "Edit this item", symbol: "slider.horizontal.3", run: edit),
+            [StudioAction(title: title, symbol: symbol, run: own),
              StudioAction(title: "Open the studio", symbol: "macwindow", shortcut: .menuStudio, run: openStudio)],
             [StudioAction(title: "Refresh", symbol: "arrow.clockwise", shortcut: .menuRefresh, run: refresh)],
             [StudioAction(title: "Quit hubbar", symbol: "power", shortcut: .menuQuit, run: quit)],

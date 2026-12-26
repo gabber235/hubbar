@@ -1,0 +1,313 @@
+// What the studio's blocks show, as functions to put together, change and copy from. Each takes one
+// entry of a source: a budget or account of "budgets", a machine of "machines", a balance of "credits".
+use "std"
+
+// A line that names a number, with something drawn under it.
+func block(title, value, drawing, tone = "normal") {
+  column([row([label("{}", title, style: "small", tone: "quiet"), spacer(), label("{}", value, tone: tone)]), drawing])
+}
+
+func note(words) { label("{}", words, style: "small", tone: "quiet") }
+
+// Nothing at all when `value` was never reported, such as a plan that has no credits.
+func when_reported(value, view) {
+  choose { "not reported" if missing(value): hidden("not reported") else "reported": view }
+}
+
+// "4,20" worth of money, or percents where a budget is only counted in those.
+func money(amount, dollars = true) {
+  choose { "in dollars" if dollars: words("${2}", amount) else "in percent": words("{0}%", amount) }
+}
+
+// ---- A budget, or one of its accounts ----
+
+// How much of a limit is used: "main" is the one that budgets it, others go by their name, such as
+// "5-hour". The mark is how far its time has come, so a bar past the mark goes fast.
+func used(budget, limit = "main", clock) {
+  let percent = number(budget, "limits." + limit + ".used")
+  let resets = number(budget, "limits." + limit + ".resets_at")
+  let through = 100 - (resets - clock) / number(budget, "limits." + limit + ".seconds") * 100
+  when_reported(percent, column([
+    row([note(text(budget, "limits." + limit + ".name")), spacer(), label("{0}% used", percent, tone: alarm(percent, 80, 95))]),
+    gauge(percent, mark: through, tone: alarm(percent, 80, 95)),
+    when_reported(resets, note(words("resets in {duration}", resets - clock)))
+  ]))
+}
+
+// Whether it lasts: what stays unused at the reset if the rest goes like usual days, or when it is out.
+func outlook(budget) {
+  let out = number(budget, "forecast.runs_out_at")
+  let chance = number(budget, "forecast.run_out_chance")
+  let spare = number(budget, "forecast.spare")
+  let percent = number(budget, "limits.main.used")
+  choose {
+    "still learning" if missing(chance): block("Outlook", "Learning", note("your usual days"))
+    "it runs out" if known(out): block("Outlook", words("Runs out {weekday} {clock}", out, out), column([
+      gauge(percent, then: 100, tone: "critical"), note(words("{0}% likely on usual days", chance))
+    ]), tone: "critical")
+    else "it lasts": block("Outlook", words("{0}% to spare", spare), column([
+      gauge(percent, then: 100 - spare), note(words("{0}% likely on usual days", 100 - chance))
+    ]))
+  }
+}
+
+// Used now against what usual days would have used by now.
+func pace(budget) {
+  let percent = number(budget, "limits.main.used")
+  let usual = number(budget, "spending.usual_used")
+  let gap = percent - usual
+  let tone = choose { "well ahead of usual" if gap >= 10: "warning" else "as usual, or below": "normal" }
+  choose {
+    "no usual days yet" if missing(usual): block("Pace", "Learning", gauge(percent))
+    "about the same" if gap < 1 and gap > 0 - 1: block("Pace", "On pace", gauge(percent, mark: usual))
+    "ahead" if gap > 0: block("Pace", words("{0}% ahead", gap), gauge(percent, mark: usual, tone: tone), tone: tone)
+    else "behind": block("Pace", words("{0}% behind", 0 - gap), gauge(percent, mark: usual))
+  }
+}
+
+// How much a day can take and still use everything by the reset. The mark is a usual day.
+func per_day(budget, clock) {
+  let room = 100 - number(budget, "limits.main.used")
+  let days = most([1, (number(budget, "limits.main.resets_at") - clock) / 1d])
+  let hours = for hour, entry in list(budget, "spending.usual_hours") { give amount: number(entry, "") }
+  let usual = share(sum(hours, "amount") / number(budget, "spending.dollars_per_percent"), 100)
+  let day = room / days
+  let top = most([day, fallback(usual, 0), 0.1]) * 1.2
+  let tone = choose { "less than a usual day" if fallback(usual, 0) > day: "warning" else "enough": "normal" }
+  when_reported(day, block("Can use", words("{0}% a day", day), gauge(share(day, top), mark: share(usual, top), tone: tone), tone: tone))
+}
+
+// Today's use adding up through the day.
+func today(budget) {
+  let amount = number(budget, "spending.today")
+  let usual = number(budget, "spending.usual_today")
+  let dollars = flag(budget, "spending.in_dollars")
+  let hours = for hour, entry in list(budget, "spending.today_hours") carry so_far = 0 {
+    let total = so_far + number(entry, "")
+    carry so_far = total
+    give total: total
+  }
+  when_reported(amount, block("Today", money(amount, dollars), column([
+    chart(hours, "total"), when_reported(usual, note(words("usual by now {}", money(usual, dollars))))
+  ])))
+}
+
+// What each day left usually takes.
+func days_ahead(budget) {
+  let days = for place, entry in list(budget, "forecast.days") {
+    give day: words("{weekday}", number(entry, "start")), usual: number(entry, "usual")
+  }
+  choose {
+    "no days to tell of" if fallback(count(days), 0) == 0: hidden("no days ahead are known")
+    else "each day left": block("Days ahead", words("{0}% to come", sum(days, "usual")), bars(days, "usual", names: "day", done: number(budget, "forecast.used_today")))
+  }
+}
+
+// What each of the last two weeks' days used, against the average.
+func past_days(budget) {
+  let dollars = flag(budget, "spending.in_dollars")
+  let days = for place, entry in list(budget, "spending.days") {
+    give day: words("{weekday}", number(entry, "start")), amount: number(entry, "amount")
+  }
+  let usual = average(days, "amount")
+  choose {
+    "no days to tell of" if fallback(count(days), 0) == 0: hidden("no past days are known")
+    else "each day": block(words("Past {} days", count(days)), words("{} a day", money(usual, dollars)), bars(days, "amount", names: "day", level: usual))
+  }
+}
+
+// What this window's use would cost at list prices, and which models it went to.
+func spend(budget) {
+  let days = for place, entry in list(budget, "spending.days") { give amount: number(entry, "amount") }
+  choose {
+    "counted in percent only" if not fallback(flag(budget, "spending.in_dollars"), false): hidden("this budget is not counted in dollars")
+    else "in dollars": block("Spend", money(number(budget, "spending.window")), chart(days, "amount"))
+  }
+}
+
+func models(budget) {
+  let rows = for place, entry in list(budget, "spending.models") { give model: text(entry, "name"), amount: number(entry, "amount") }
+  choose {
+    "none are known" if fallback(count(rows), 0) == 0: hidden("no models are known")
+    else "each model": block("Models", words("{}", count(rows)), parts(top(sorted(rows, "amount"), 5), "amount", names: "model"))
+  }
+}
+
+func run_out_chance(budget) {
+  let chance = number(budget, "forecast.run_out_chance")
+  when_reported(chance, block("Run out chance", words("{0}%", chance), gauge(chance, tone: alarm(chance, 25, 60))))
+}
+
+// Resets saved up that can still be spent, when there are any.
+func saved_resets(account, clock) {
+  let saved = number(account, "saved_resets")
+  let expires = number(account, "saved_resets_expire_at")
+  choose {
+    "none" if fallback(saved, 0) == 0: hidden("no resets are saved")
+    "the first expires" if known(expires): label("{0} saved resets, the first for {duration}", saved, expires - clock, style: "small", tone: "accent")
+    else "they stay": label("{0} saved resets", saved, style: "small", tone: "accent")
+  }
+}
+
+func resets(budget, clock) {
+  let at = number(budget, "limits.main.resets_at")
+  when_reported(at, block("Resets", words("{weekday} {clock}", at, at), note(words("in {duration}", at - clock))))
+}
+
+// Orders budgets as the studio does: the one in use first, then your own order. The row with the
+// highest is the one a menu bar follows.
+func in_use_first(budget) {
+  choose { "in use" if flag(budget, "in_use"): 1000 else "waiting": 0 } - number(budget, "place")
+}
+
+// One budget on a line: its name, whether it lasts, and a bar.
+func budget_line(name, budget, clock) {
+  let percent = number(budget, "limits.main.used")
+  let out = number(budget, "forecast.runs_out_at")
+  let spare = number(budget, "forecast.spare")
+  let end = choose {
+    "it runs out" if known(out): label("out {weekday} {clock}", out, out, tone: "critical")
+    "it lasts" if known(spare): label("{0}% spare", spare, tone: "quiet")
+    else "not known yet": label("{0}% used", percent, tone: "quiet")
+  }
+  let accounts = for account, entry in list(budget, "accounts") {
+    let plan = text(entry, "plan")
+    give view: column([
+      row([note(account), when_reported(plan, note(plan)), spacer(), label("{0}%", number(entry, "limits.main.used"), style: "small")]),
+      gauge(number(entry, "limits.main.used"), tone: alarm(number(entry, "limits.main.used"), 80, 95)),
+      saved_resets(entry, clock)
+    ])
+  }
+  column([row([label("{}", name, style: "strong"), spacer(), end]), views(accounts, "view")])
+}
+
+// ---- A machine ----
+
+// `drawing` is what goes under it: gauge(...), or chart(...) of a history you keep.
+func processor(machine, drawing) {
+  let percent = number(machine, "cpu_percent")
+  block("CPU", words("{0}%", percent), drawing, tone: alarm(percent, 80, 95))
+}
+
+func memory_share(machine) { share(number(machine, "memory_used_bytes"), number(machine, "memory_total_bytes")) }
+
+func memory_line(machine, drawing) {
+  let percent = memory_share(machine)
+  block("Memory", words("{0}%", percent), drawing, tone: alarm(percent, 80, 90))
+}
+
+func fullest_disk(machine) {
+  let rows = for mount, disk in list(machine, "disks", by: "mount_point") { give used: 100 - share(number(disk, "available_bytes"), number(disk, "total_bytes")) }
+  most(rows, "used")
+}
+
+func memory(machine) {
+  let used = number(machine, "memory_used_bytes")
+  let percent = share(used, number(machine, "memory_total_bytes"))
+  block("Memory", words("{0}%", percent), column([
+    gauge(percent, tone: alarm(percent, 80, 90)), note(words("{bytes} of {bytes}", used, number(machine, "memory_total_bytes")))
+  ]), tone: alarm(percent, 80, 90))
+}
+
+// Every disk, the fullest first.
+func disks(machine) {
+  let rows = for mount, disk in list(machine, "disks", by: "mount_point") {
+    let percent = 100 - share(number(disk, "available_bytes"), number(disk, "total_bytes"))
+    give used: percent, view: column([
+      row([note(mount), spacer(), label("{bytes} free", number(disk, "available_bytes"), style: "small")]),
+      gauge(percent, tone: alarm(percent, 85, 95))
+    ])
+  }
+  block("Disks", words("{0}% full", most(rows, "used")), views(top(sorted(rows, "used"), 4), "view"), tone: alarm(most(rows, "used"), 85, 95))
+}
+
+func network(machine) {
+  let down = number(machine, "network.received_bytes_per_second")
+  when_reported(down, block("Network", words("{bytes}/s down", down), note(words("{bytes}/s up", number(machine, "network.sent_bytes_per_second")))))
+}
+
+// The T3 Code threads at work, the busiest first.
+func threads(machine) {
+  let rows = for place, thread in list(machine, "t3_threads") {
+    let percent = number(thread, "cpu_percent")
+    give percent: percent, view: row([
+      label("{}", text(thread, "project"), style: "small"), spacer(),
+      label("{0}%  {bytes}", percent, number(thread, "memory_bytes"), style: "small", tone: "quiet")
+    ])
+  }
+  choose {
+    "none at work" if count(rows) == 0: block("T3 threads", "none", hidden("no threads are at work"))
+    else "each thread": block("T3 threads", words("{}", count(rows)), views(top(sorted(rows, "percent"), 5), "view"))
+  }
+}
+
+func processes(machine) {
+  let rows = for place, process in list(machine, "top_cpu_processes") {
+    give view: row([
+      label("{}", text(process, "name"), style: "small"), spacer(),
+      label("{0}%  {bytes}", number(process, "cpu_percent"), number(process, "memory_bytes"), style: "small", tone: "quiet")
+    ])
+  }
+  block("Processes", "", views(top(rows, 5), "view"))
+}
+
+// ---- A prepaid balance ----
+
+func balance(credit) {
+  let left = number(credit, "left")
+  let days = number(credit, "days_left")
+  let tone = choose { "a week or less" if fallback(days, 99) <= 7: "warning" else "enough": "normal" }
+  block("Balance", money(left), column([
+    when_reported(number(credit, "bought"), gauge(share(left, number(credit, "bought")), tone: tone)),
+    when_reported(days, note(words("{0} days at this rate", days)))
+  ]), tone: tone)
+}
+
+func burn(credit) {
+  let days = for place, entry in list(credit, "days") { give day: words("{weekday}", number(entry, "start")), amount: number(entry, "amount") }
+  block("Burn", words("{} today", money(number(credit, "today"))), bars(days, "amount", names: "day", level: number(credit, "burn")))
+}
+
+func breakdown(credit) {
+  let rows = for place, entry in list(credit, "parts") { give name: text(entry, "name"), amount: number(entry, "amount") }
+  choose {
+    "none are known" if fallback(count(rows), 0) == 0: hidden("the provider doesn't split its costs")
+    else "each part": block("Breakdown", money(number(credit, "month")), parts(top(sorted(rows, "amount"), 5), "amount", names: "name"))
+  }
+}
+
+func runway(credit) { when_reported(number(credit, "days_left"), block("Runway", words("{0} days", number(credit, "days_left")), note("at this rate"))) }
+
+func month(credit) { block("Last 30 days", money(number(credit, "month")), note(words("{} today", money(number(credit, "today"))))) }
+
+// ---- For the menu bar ----
+
+// A percent as a small bar with its number.
+func bar_percent(percent, tone = "normal") { row([sized(gauge(percent, tone: tone), width: 40), label("{0}%", percent, tone: tone)]) }
+
+// What is left of a budget, which warns as it gets little.
+func bar_left(budget) {
+  let percent = number(budget, "limits.main.used")
+  bar_percent(100 - percent, tone: alarm(percent, 80, 95))
+}
+
+func bar_used(budget) {
+  let percent = number(budget, "limits.main.used")
+  bar_percent(percent, tone: alarm(percent, 80, 95))
+}
+
+func bar_outlook(budget) {
+  let out = number(budget, "forecast.runs_out_at")
+  let spare = number(budget, "forecast.spare")
+  choose {
+    "it runs out" if known(out): label("out {weekday} {clock}", out, out, tone: "critical")
+    "it lasts" if known(spare): label("{0}% spare", spare)
+    else "still learning": label("{0}% used", number(budget, "limits.main.used"))
+  }
+}
+
+// A symbol, a ring and a number, for a machine.
+func bar_stat(symbol, percent, warn, critical) {
+  let tone = alarm(percent, warn, critical)
+  row([icon(symbol, tone: "quiet"), ring(percent, tone: tone), label("{0}%", percent, tone: tone)])
+}
