@@ -36,6 +36,19 @@ struct StudioLinksTests {
         try StudioLinks.connect(from, to: to, in: doc ?? document, world: world).get()
     }
 
+    @Test func `an item gets a wire to a panel only for what its rows are about`() {
+        func panels(_ blocks: [Block]) -> [StudioLink] {
+            var doc = document
+            doc.layout.hoverPanels = [HoverPanelLayout(id: "h", name: "Budget details", trigger: .pool)]
+            doc.layout.items = [MenuBarEntry(id: "bar", name: "Bar", columns: [MenuColumn(id: "c1", blocks: blocks)])]
+            return StudioLinks.links(in: doc, world: world).filter { $0.kind == .hover }
+        }
+        #expect(panels([Block(each: .budget)]).count == 1)
+        #expect(panels([Block(each: .machine)]).isEmpty)
+        // Machines alone, without a list: no row to point at, so nothing opens.
+        #expect(panels([Block(.cpu, about: .machine("mac"))]).isEmpty)
+    }
+
     private func refusal(_ from: StudioNode, _ to: StudioNode) -> String? {
         if case let .failure(refusal) = StudioLinks.connect(from, to: to, in: document, world: world) { return refusal.message }
         return nil
@@ -198,11 +211,13 @@ struct StudioLinksTests {
         #expect(link(.item("bar"), .hover("h2"), in: cleared) == nil)
     }
 
-    /// An item with no panel linked still opens the first panel, so that wire shows, locked.
+    /// The rows of an item with no panel linked still open the first panel, so that wire shows, locked.
     @Test func theFallbackHoverPanelShowsAsALockedWire() throws {
-        let wire = try #require(link(.item("bar"), .hover("h"), in: document))
+        var doc = document
+        doc.layout.items[0].columns[0].blocks = [Block(each: .budget)]
+        let wire = try #require(link(.item("bar"), .hover("h"), in: doc))
         #expect(wire.locked != nil)
-        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: document, world: world).get() }
+        #expect(throws: StudioRefusal.self) { try StudioLinks.disconnect(wire, in: doc, world: world).get() }
     }
 
     /// A block can open its own hover panel; unlinking that panel takes the option off the block.

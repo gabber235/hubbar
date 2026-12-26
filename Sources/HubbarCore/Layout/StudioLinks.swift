@@ -155,7 +155,7 @@ public enum StudioLinks {
             // about, so that wire is shown but cannot be removed.
             let topics = Set((item.menuBar + item.columns.flatMap(\.blocks)).filter(\.isList).compactMap { $0.subject.topic == .account ? .budget : $0.subject.topic })
             let fallbacks = document.layout.hoverPanels.filter { panel in
-                (topics.isEmpty ? [.budget] : topics).contains { document.layout.hoverPanel(about: $0)?.id == panel.id }
+                topics.contains { document.layout.hoverPanel(about: $0)?.id == panel.id }
             }
             for fallback in linked.isEmpty ? fallbacks : [] {
                 links.append(StudioLink(
