@@ -117,21 +117,23 @@ stage = "look"
 job = "look"
 films = "studio/*.mp4"
 
-# The release product, which app-look and the package share.
+# Compile the release product before the window recorder starts its five minute timer.
+# A cold build can take longer than the entire window deadline.
 [check.app-build]
 run = "swift build -c release --product Hubbar"
 stage = "working"
 job = "app"
 
-# The real app's window, as the built app draws it: launched with `--look`, it opens the studio with
-# the same sample data as HubbarLook, so the still holds no one's accounts, behind every other
-# window and without taking focus. It draws that window into a picture itself, and quits; an app that
-# does not is stopped, since this also runs on the base, which may be too old to quit by itself.
+# The real app's window, as the built app draws it: launched with `--look`, it opens the editor at
+# once with the same sample data as HubbarLook, so the still holds no one's accounts, behind every
+# other window and without taking focus. Fearlezz
+# records the window, which needs Screen Recording (CI's Mac runners have it).
 [check.app-look]
-run = 'app="$(build-app | tail -1)" && exec python3 scripts/deadline.py 60 "$app/Contents/MacOS/Hubbar" --look "$FEARLEZZ_OUT/app.png"'
+run = 'app="$(build-app | tail -1)" && exec "$app/Contents/MacOS/Hubbar" --look'
 stage = "look"
 job = "app"
-stills = "app.png"
+# The app never quits by itself, so Fearlezz stops it after a few seconds.
+record = { still = "window", seconds = 5 }
 
 # The signed app, zipped, on the GitHub release of v{version}. release-please bumps the version
 # in Info.plist; its dry run builds the zip, so a release pull request proves it packages.
