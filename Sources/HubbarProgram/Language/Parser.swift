@@ -2,44 +2,49 @@ struct Statement {
     indirect enum Body {
         case use(String)
         case function(Function)
-        case define(String, Expression)
+        case define(String, at: Place, Expression)
         case keep(slot: Expression, next: Expression)
         /// What a `for` carries on to its next entry.
-        case carry(String, Expression)
-        case show(String, Expression)
+        case carry(String, at: Place, Expression)
+        case show(String, at: Place, Expression)
         /// What a `for` gives for each entry.
         case give(Fields)
         case bare(Expression)
     }
 
-    let place: String
+    let place: Place
     let body: Body
 }
 
-typealias Fields = [(field: String, value: Expression)]
+typealias Fields = [(field: String, at: Place, value: Expression)]
 
 struct Function {
     let name: String
+    let place: Place
     /// Each with what it is when left out, if it can be.
-    let parameters: [(name: String, standard: Expression?)]
+    let parameters: [(name: String, at: Place, standard: Expression?)]
     let body: [Statement]
 
     var usage: String { "\(name)(\(parameters.map { $0.standard == nil ? $0.name : "\($0.name): optional" }.joined(separator: ", ")))" }
 }
 
+/// A name and where it is written.
+typealias Named = (name: String, at: Place)
+typealias Carrying = [(name: String, at: Place, start: Expression)]
+
 struct Expression {
     indirect enum Body {
         case literal(Value)
         case name(String)
-        case field(Expression, String)
+        case field(Expression, String, at: Place)
         case list([Expression])
         case call(String, [(label: String?, value: Expression)])
-        case choose([(name: String, condition: Expression, result: Expression)], otherwise: (name: String, result: Expression))
-        case table([(key: String, place: String, fields: Fields)])
-        case each(key: String, item: String, of: Expression, carrying: [(name: String, start: Expression)], [Statement])
+        case choose([(at: CodeMark.Case, condition: Expression, result: Expression)], otherwise: (at: CodeMark.Case, result: Expression))
+        case table([(key: String, place: Place, fields: Fields)])
+        case each(key: Named, item: Named, of: Expression, carrying: Carrying, [Statement])
     }
 
-    let place: String
+    let place: Place
     let body: Body
 }
 
@@ -58,7 +63,7 @@ struct Parser {
     }
 
     private var token: Token { tokens[index] }
-    private var place: String { "\(file):\(token.line):\(token.column)" }
+    private var place: Place { token.place(in: file) }
     /// Whether this token is on the line of the one before. A line ends an expression, so nothing on
     /// the next line is pulled in by accident.
     private var continues: Bool { index > 0 && tokens[index - 1].line == token.line }
@@ -96,6 +101,11 @@ struct Parser {
         return word
     }
 
+    private mutating func named() throws -> Named {
+        let place = place
+        return (try name(), place)
+    }
+
     // MARK: Statements
 
     mutating func program() throws -> [Statement] {
@@ -116,14 +126,15 @@ struct Parser {
         if top, take("use") { return Statement(place: place, body: .use(try text())) }
         if top, take("func") { return Statement(place: place, body: .function(try function())) }
         if top, take("show") {
+            let at = self.place
             let surface = try text()
             try expect("=")
-            return Statement(place: place, body: .show(surface, try expression()))
+            return Statement(place: place, body: .show(surface, at: at, try expression()))
         }
         if take("let") {
-            let name = try name()
+            let (name, at) = try named()
             try expect("=")
-            return Statement(place: place, body: .define(name, try expression()))
+            return Statement(place: place, body: .define(name, at: at, try expression()))
         }
         if take("keep") {
             let slot = try expression()
@@ -131,9 +142,9 @@ struct Parser {
             return Statement(place: place, body: .keep(slot: slot, next: try expression()))
         }
         if !top, take("carry") {
-            let name = try name()
+            let (name, at) = try named()
             try expect("=")
-            return Statement(place: place, body: .carry(name, try expression()))
+            return Statement(place: place, body: .carry(name, at: at, try expression()))
         }
         if !top, take("give") { return Statement(place: place, body: .give(try fields())) }
         return Statement(place: place, body: .bare(try expression()))
@@ -143,23 +154,23 @@ struct Parser {
         let place = place
         let name = try name()
         try expect("(")
-        var parameters: [(name: String, standard: Expression?)] = []
+        var parameters: [(name: String, at: Place, standard: Expression?)] = []
         while !take(")") {
             if !parameters.isEmpty { try expect(",") }
-            let parameter = try self.name()
-            parameters.append((parameter, take("=") ? try expression() : nil))
+            let parameter = try named()
+            parameters.append((parameter.name, parameter.at, take("=") ? try expression() : nil))
         }
         guard Set(parameters.map(\.name)).count == parameters.count else { throw ProgramError("\(name) has a parameter twice", at: place) }
-        return Function(name: name, parameters: parameters, body: try block())
+        return Function(name: name, place: place, parameters: parameters, body: try block())
     }
 
     private mutating func fields() throws -> Fields {
         let place = place
         var fields: Fields = []
         repeat {
-            let field = try name()
+            let (field, at) = try named()
             try expect(":")
-            fields.append((field, try expression()))
+            fields.append((field, at, try expression()))
         } while take(",")
         guard Set(fields.map(\.field)).count == fields.count else { throw ProgramError("give has a field twice", at: place) }
         return fields
@@ -194,7 +205,8 @@ struct Parser {
         while continues, token.kind == .symbol(".") {
             let place = place
             next()
-            operand = Expression(place: place, body: .field(operand, try name()))
+            let field = try named()
+            operand = Expression(place: place, body: .field(operand, field.name, at: field.at))
         }
         return operand
     }
@@ -238,18 +250,18 @@ struct Parser {
         if take("choose") { return made(try choice()) }
         if take("table") { return made(try table()) }
         if take("for") {
-            let key = try name()
+            let key = try named()
             try expect(",")
-            let item = try name()
+            let item = try named()
             try expect("in")
-            guard key != item else { throw ProgramError("the entry's name and the entry need names of their own", at: place) }
+            guard key.name != item.name else { throw ProgramError("the entry's name and the entry need names of their own", at: place) }
             let list = try expression()
-            var carrying: [(name: String, start: Expression)] = []
+            var carrying: Carrying = []
             if take("carry") {
                 repeat {
-                    let name = try name()
+                    let (name, at) = try named()
                     try expect("=")
-                    carrying.append((name, try expression()))
+                    carrying.append((name, at, try expression()))
                 } while take(",")
             }
             return made(.each(key: key, item: item, of: list, carrying: carrying, try block()))
@@ -272,27 +284,31 @@ struct Parser {
 
     private mutating func choice() throws -> Expression.Body {
         try expect("{")
-        var cases: [(name: String, condition: Expression, result: Expression)] = []
+        var cases: [(at: CodeMark.Case, condition: Expression, result: Expression)] = []
+        func ended() -> Place { tokens[index - 1].place(in: file) }
         while true {
+            let start = place
             if take("else") {
                 let name = try text()
                 try expect(":")
                 let result = try expression()
+                let written = CodeMark.Case(name: name, start: start, end: ended())
                 try expect("}")
-                return .choose(cases, otherwise: (name, result))
+                return .choose(cases, otherwise: (written, result))
             }
             guard case .text = token.kind else { throw fail("a reason in quotes, or else") }
             let name = try text()
             try expect("if")
             let condition = try expression()
             try expect(":")
-            cases.append((name, condition, try expression()))
+            let result = try expression()
+            cases.append((CodeMark.Case(name: name, start: start, end: ended()), condition, result))
         }
     }
 
     private mutating func table() throws -> Expression.Body {
         try expect("{")
-        var rows: [(key: String, place: String, fields: Fields)] = []
+        var rows: [(key: String, place: Place, fields: Fields)] = []
         while !take("}") {
             let place = place
             let key = try text()

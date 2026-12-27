@@ -16,6 +16,9 @@ public struct ProgramError: Error, CustomStringConvertible, Equatable {
         self.word = word
     }
 
+    init(_ problem: String, at place: Place) { self.init(problem, at: place.description, word: nil) }
+
+    func at(_ place: Place) -> ProgramError { at(place.description) }
     func at(_ place: String) -> ProgramError { self.place.isEmpty ? ProgramError(problem, at: place, word: word) : self }
 
     public var description: String {

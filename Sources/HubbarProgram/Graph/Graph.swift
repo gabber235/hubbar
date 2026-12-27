@@ -145,6 +145,8 @@ public struct Graph: Sendable {
     let nodes: [Node]
     /// What the author called a node, for people. Names don't change what a program does.
     let names: [NodeID: String]
+    /// Every word of the code that stands for something, in the order it was built.
+    let code: [CodeMark]
     let outputs: [String: NodeID]
     let slots: [String: Slot]
     let walks: [NodeID: Walk]
@@ -175,9 +177,10 @@ public struct Graph: Sendable {
     /// or order.
     public let fingerprint: String
 
-    init(nodes: [Node], names: [NodeID: String], outputs: [String: NodeID], slots: [String: Slot], carrying: [NodeID: [NodeID]]) {
+    init(nodes: [Node], names: [NodeID: String], code: [CodeMark], outputs: [String: NodeID], slots: [String: Slot], carrying: [NodeID: [NodeID]]) {
         self.nodes = nodes
         self.names = names
+        self.code = code
         self.outputs = outputs
         self.slots = slots
         walks = carrying.reduce(into: [:]) { walks, one in walks[one.key] = Walk(members: nodes.indices.filter { nodes[$0].each == one.key }, nexts: one.value) }

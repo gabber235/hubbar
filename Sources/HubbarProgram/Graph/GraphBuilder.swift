@@ -16,6 +16,8 @@ struct GraphBuilder {
     private var read: [String: NodeID] = [:]
     private var kept: [String: Kept] = [:]
     private var histories: [String: NodeID] = [:]
+    /// Where the fields of rows are given, by the node that gathers them.
+    private var fields: [NodeID: [String: Place]] = [:]
 
     func kind(_ id: NodeID) -> Value.Kind { nodes[id].kind }
 
@@ -61,6 +63,20 @@ struct GraphBuilder {
         func depth(_ name: String) -> Int { name.count { $0 == "." } }
         if let first = names[id], depth(first) <= depth(name) { return }
         names[id] = name
+    }
+
+    /// Says where the fields of rows are written.
+    mutating func locate(_ rows: NodeID, _ given: Fields) {
+        fields[rows] = Dictionary(given.map { ($0.field, $0.at) }) { first, _ in first }
+    }
+
+    /// Where a field of rows got its value, also after they were sorted, cut or gone over again.
+    func place(of field: String, in rows: NodeID) -> Place? {
+        if let known = fields[rows] { return known[field] }
+        return switch nodes[rows].operation {
+        case .rank, .only, .limit, .again, .walk: nodes[rows].inputs.first.flatMap { place(of: field, in: $0) }
+        default: nil
+        }
     }
 
     // MARK: Memory
@@ -192,7 +208,7 @@ struct GraphBuilder {
     }
 
     /// The finished graph, holding only what an output or a used slot depends on.
-    func finish() throws -> Graph {
+    func finish(_ code: [CodeMark]) throws -> Graph {
         guard !outputs.isEmpty else { throw ProgramError("nothing is shown. Add: show \"bar.NAME\" = label(...)") }
         for surface in outputs.keys.sorted() where surface.hasPrefix(Surface.menu) {
             let bar = Surface.bar + surface.dropFirst(Surface.menu.count)
@@ -230,6 +246,11 @@ struct GraphBuilder {
                 Node(operation: nodes[id].operation, inputs: nodes[id].inputs.compactMap { moved[$0] }, kind: nodes[id].kind, each: nodes[id].each.flatMap { moved[$0] })
             },
             names: Dictionary(uniqueKeysWithValues: names.compactMap { id, name in moved[id].map { ($0, name) } }),
+            code: code.map { mark in
+                var mark = mark
+                mark.node = mark.node.flatMap { moved[$0] }
+                return mark
+            },
             outputs: outputs.compactMapValues { moved[$0] },
             slots: slots,
             carrying: Dictionary(uniqueKeysWithValues: carrying.compactMap { id, nexts in moved[id].map { ($0, nexts.compactMap { moved[$0] }) } })

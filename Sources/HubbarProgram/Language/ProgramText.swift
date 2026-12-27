@@ -21,6 +21,13 @@ public struct ProgramText: Codable, Hashable, Sendable {
         return try parser.program().compactMap { if case let .use(library) = $0.body, Library.standard[library] == nil { library } else { nil } }
     }
 
+    /// The text of a file its code points into: the program's own or a library's.
+    public func source(of file: String) -> String? {
+        if file == name + ".hub" { return text }
+        let library = String(file.dropLast(".hub".count))
+        return Library.standard[library] ?? libraries[library]
+    }
+
     /// Builds the program. It has names, functions and lists, and no recursion, no endless loops and
     /// no way to reach anything outside, so every program ends.
     ///
@@ -50,12 +57,12 @@ public struct ProgramText: Codable, Hashable, Sendable {
         for statement in try parser.program() {
             if case let .use(name) = statement.body { try use(name, at: statement.place, &used, &expander) } else { try expander.run(statement) }
         }
-        do { return try expander.graph.finish() } catch let error as ProgramError { throw error.at(file) }
+        do { return try expander.finish() } catch let error as ProgramError { throw error.at(file) }
     }
 
     /// Takes in a library's functions, after those of the libraries it uses itself. Each comes in once,
     /// so two that use each other are no problem.
-    private func use(_ name: String, at place: String, _ used: inout Set<String>, _ expander: inout Expander) throws {
+    private func use(_ name: String, at place: Place, _ used: inout Set<String>, _ expander: inout Expander) throws {
         guard used.insert(name).inserted else { return }
         guard let shared = Library.standard[name] ?? libraries[name] else { throw ProgramError("there is no library \"\(name)\"", at: place) }
         var library = try Parser(shared, file: name + ".hub")
