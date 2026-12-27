@@ -136,7 +136,7 @@ public final class DeskLine: Sendable {
     public static func ask(_ request: DeskRequest, at file: URL = DeskLine.usual) throws -> DeskAnswer {
         let line = try open()
         defer { close(line) }
-        guard try withAddress(file, { connect(line, $0, $1) }) == 0 else { throw LineProblem("hubbar isn't running. Open it and try again") }
+        guard try withAddress(file, { connect(line, $0, $1) }) == 0 else { throw LineProblem("hubbar doesn't answer. Open it, or update it if it is older than hubbarctl") }
         guard calm(line, seconds: 60) else { throw LineProblem("hubbar can't be asked") }
         write(line, try JSONEncoder().encode(request))
         shutdown(line, SHUT_WR)
