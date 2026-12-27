@@ -84,7 +84,8 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
         // An item hidden on purpose leaves the menu bar, and comes back in its old place.
         item.status.isVisible = !drawn.isHidden
         button.image = ProgramPicture.bar(drawn, isDark ? .dark : .light, scale: scale)
-        button.toolTip = problem.map { "\(id.program): \($0)" } ?? drawn.spoken
+        // The menu is one click away, so only a problem opens a tip over the item.
+        button.toolTip = problem.map { "\(id.program): \($0)" }
         button.setAccessibilityLabel(drawn.spoken)
     }
 
@@ -117,7 +118,7 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
     private func toggle(_ id: ID, _ item: Item, _ sender: NSStatusBarButton) {
         if item.popover.isShown { return item.popover.performClose(sender) }
         closeAll()
-        let controller = NSHostingController(rootView: LiveMenu(host: host, program: id.program, item: id.item, tallest: (sender.window?.screen?.visibleFrame.height ?? 720) - 36))
+        let controller = NSHostingController(rootView: LiveMenu(host: host, program: id.program, item: id.item, tallest: (sender.window?.screen?.visibleFrame.height ?? 720) - 36, controls: controls(id)))
         controller.sizingOptions = .preferredContentSize
         item.popover.contentViewController = controller
         item.popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
@@ -126,14 +127,30 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
         host.runners[id.program]?.menu(id.item, isOpen: true)
     }
 
+    private func controls(_ id: ID) -> ProgramMenu.Controls {
+        // Going somewhere else closes the menu first, as the studio's menus do.
+        func leaving(_ go: @escaping () -> Void) -> () -> Void {
+            { [weak self] in
+                self?.closeAll()
+                go()
+            }
+        }
+        return .init(
+            openStudio: leaving(openStudio), lookInto: leaving { [lookInto] in lookInto(id.program) }, refresh: { [weak self] in self?.readNow(id) },
+            quit: { NSApp.terminate(nil) }, close: { [weak self] in self?.closeAll() }
+        )
+    }
+
+    private func readNow(_ id: ID) {
+        host.runners[id.program]?.refresh()
+        refresh()
+    }
+
     private func showActions(_ id: ID, _ item: Item) {
         closeAll()
         let menu = MenuBarItemMenu.make(
             "Look into \(id.program)", symbol: "magnifyingglass", own: { [lookInto] in lookInto(id.program) }, openStudio: openStudio,
-            refresh: { [host, refresh] in
-                host.runners[id.program]?.refresh()
-                refresh()
-            }, quit: { NSApp.terminate(nil) }
+            refresh: { [weak self] in self?.readNow(id) }, quit: { NSApp.terminate(nil) }
         )
         // Set only while it is open, so a plain click still opens the program's own menu.
         item.status.menu = menu
@@ -166,20 +183,13 @@ private struct LiveMenu: SwiftUI.View {
     let program: String
     let item: String
     let tallest: CGFloat
+    let controls: ProgramMenu.Controls
 
     var body: some SwiftUI.View {
         let runner = host.runners[program]
-        ViewThatFits(in: .vertical) {
-            menu(runner)
-            ScrollView { menu(runner) }
-        }
-        .frame(maxHeight: tallest)
-    }
-
-    private func menu(_ runner: ProgramRunner?) -> some SwiftUI.View {
         ProgramMenu(
             runner?.surfaces[Surface.menu + item], problem: host.problems[program] ?? runner?.problem ?? runner?.unrecorded,
-            question: runner?.questions.first.map { ProgramQuestion($0.words) }, answer: { runner?.answer($0) }, press: { runner?.press($0) }
+            question: runner?.questions.first.map { ProgramQuestion($0.words) }, controls: controls, tallest: tallest, answer: { runner?.answer($0) }, press: { runner?.press($0) }
         )
     }
 }
