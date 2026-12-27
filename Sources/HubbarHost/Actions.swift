@@ -22,6 +22,8 @@ public actor Actions {
         /// The question before it is done. It always asks, unless this is false.
         let ask: Ask?
 
+        var needsKey: Bool { (headers ?? [:]).values.contains { $0.contains("{secret}") } }
+
         enum Ask: Decodable, Equatable {
             case never, words(String)
 
@@ -48,13 +50,13 @@ public actor Actions {
     private static let own = ["copy": "text", "open": "url"]
 
     private let file: URL
-    private let store: any SecretStore
+    private let keys: BoundKeys
     private let transport: Transport
     private let does: Own?
 
     public init(file: URL = ProgramStore.home.appending(path: ".config/hubbar/actions.json"), secrets: any SecretStore = LoginKeychain(), transport: @escaping Transport = URLSession.shared.transport, own: Own? = nil) {
         self.file = file
-        store = secrets
+        keys = BoundKeys(store: secrets)
         self.transport = transport
         does = own
     }
@@ -84,7 +86,9 @@ public actor Actions {
         do {
             let grant = try grant(program, request)
             if Self.own[request.action] != nil { return try await doOwn(request) }
-            let (data, response) = try await transport(try Self.call(grant, request, secret: secret(request.action, for: grant)))
+            // Who is asked is known before the key is.
+            let url = try Self.call(grant, request, secret: nil).url
+            let (data, response) = try await transport(try Self.call(grant, request, secret: url.flatMap { try secret(request.action, for: grant, at: $0) }))
             if [401, 403].contains(response.statusCode) { throw HubError.unauthorized }
             guard (200 ..< 300).contains(response.statusCode) else { throw HubError.http(status: response.statusCode) }
             guard data.count <= Connections.largestReply else { return .reply(.flag(true)) }
@@ -120,11 +124,44 @@ public actor Actions {
         return .reply(.flag(true))
     }
 
-    private func secret(_ action: String, for grant: Grant) throws -> String? {
-        guard (grant.headers ?? [:]).values.contains(where: { $0.contains("{secret}") }) else { return nil }
-        guard let secret = try store.read(.ofHubbar("action:\(action)")) else { throw ConnectionProblem("has no key in the Keychain") }
-        return secret.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func secret(_ action: String, for grant: Grant, at url: URL) throws -> String? {
+        guard grant.needsKey else { return nil }
+        guard let secret = try keys.read(Self.item(action), for: url) else { throw ConnectionProblem("has no key in the Keychain") }
+        return secret
     }
+
+    private static func item(_ action: String) -> KeychainItem { .ofHubbar("action:\(action)") }
+
+    // MARK: Their keys
+
+    private static let prefix = "action:"
+
+    /// The actions that send a key, to show beside the connections.
+    func shown() throws -> [ConnectionShown] {
+        try grants().filter(\.value.needsKey).sorted { $0.key < $1.key }.map { name, grant in
+            var part = ConnectionShown.Part(id: Self.prefix + name, title: name)
+            part.canRemove = false
+            part.fields = [.init(id: "secret", label: "Key", input: .secret, isSet: try keys.has(Self.item(name)), isRequired: true)]
+            if !part.fields[0].isSet { part.missing = ["Key"] }
+            if let url = Self.address(of: grant) {
+                part.place = KeyAddress(url)?.description
+                if part.missing.isEmpty { do { try keys.check(Self.item(name), for: url) } catch let moved as KeyMoved { part.move = .init(moved) } }
+            } else { part.problem = "actions.json: its url needs a fixed address" }
+            return ConnectionShown(id: Self.prefix + name, title: name, names: [], parts: [part])
+        }
+    }
+
+    func save(_ id: String, key: String) throws {
+        guard let url = try address(id) else { throw ConnectionProblem("there is no such action") }
+        try keys.write(key, to: Self.item(String(id.dropFirst(Self.prefix.count))), for: url)
+    }
+
+    func allow(_ id: String) throws { if let url = try address(id) { try keys.allow(Self.item(String(id.dropFirst(Self.prefix.count))), at: url) } }
+
+    private func address(_ id: String) throws -> URL? { try grants()[String(id.dropFirst(Self.prefix.count))].flatMap(Self.address) }
+
+    /// Who is asked is written before the first argument.
+    private static func address(of grant: Grant) -> URL? { grant.url.flatMap { URL(string: String($0.prefix { $0 != "{" })) }.flatMap { KeyAddress($0) == nil ? nil : $0 } }
 
     /// The call as the person wrote it, with the program's arguments in its places. An argument is
     /// one part of the path or query and can't become more, nor change who is asked.

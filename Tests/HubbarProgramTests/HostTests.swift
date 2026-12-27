@@ -359,7 +359,7 @@ struct ConnectionsTests {
         try await withFolder { folder in
             let machines = [("a", "Atlas"), ("b", "Forge")].map { SourceConfig(id: $0.0, kind: .machine, name: $0.1, options: ["url": "http://\($0.0).test"]) }
             let seen = Mutex<[String: String]>([:])
-            let all = try connections(folder, Config(sources: machines), secrets: ["source:a:token": "hush\n"]) { request in
+            let all = try connections(folder, Config(sources: machines), secrets: ["source:a:token": "hush\n", "address:source:a:token": "http://a.test"]) { request in
                 let host = request.url?.host() ?? ""
                 seen.withLock { $0[host] = request.value(forHTTPHeaderField: "Authorization") ?? "none" }
                 return try host == "a.test" ? Self.answer(request, 200, #"{"cpu_percent": 4}"#) : Self.answer(request, 503, "")
@@ -372,7 +372,7 @@ struct ConnectionsTests {
     @Test func `an account comes with all its provider says, also what hubbar has no word for`() async throws {
         try await withFolder { folder in
             let hub = try SourceConfig.cliProxy(url: #require(URL(string: "http://hub.test")))
-            let all = try connections(folder, Config(sources: [hub]), secrets: ["source:hub:management-key": "key"]) { request in
+            let all = try connections(folder, Config(sources: [hub]), secrets: ["source:hub:management-key": "key", "address:source:hub:management-key": "http://hub.test"]) { request in
                 if request.url?.lastPathComponent == "auth-files" {
                     return try Self.answer(request, 200, String(decoding: Data(contentsOf: #require(Self.fixtures).appending(path: "auth-files.json")), as: UTF8.self))
                 }
@@ -393,7 +393,7 @@ struct ConnectionsTests {
     @Test func `the accounts of several hubs are one list, and a hub that fails does so alone`() async throws {
         try await withFolder { folder in
             let hubs = ["one", "two", "three"].map { SourceConfig(id: $0, kind: .cliProxy, name: $0, options: ["url": "http://\($0).test"]) }
-            let all = try connections(folder, Config(sources: hubs), secrets: Dictionary(uniqueKeysWithValues: hubs.map { ("source:\($0.id):management-key", "key") })) { request in
+            let all = try connections(folder, Config(sources: hubs), secrets: Dictionary(uniqueKeysWithValues: hubs.flatMap { [("source:\($0.id):management-key", "key"), ("address:source:\($0.id):management-key", "http://\($0.id).test")] })) { request in
                 if request.url?.host() == "three.test" { return try Self.answer(request, 503, "") }
                 if request.url?.lastPathComponent == "auth-files" {
                     return try Self.answer(request, 200, String(decoding: Data(contentsOf: #require(Self.fixtures).appending(path: "auth-files.json")), as: UTF8.self))
@@ -424,9 +424,10 @@ struct ConnectionsTests {
             let written = #"{"weather": {"url": "https://weather.test/now?key=hush", "headers": {"X-Key": "{secret}"}}, "files": {"url": "file:///etc/passwd"}}"#
             let good = #"{"weather": {"url": "https://weather.test/now?key=hush", "headers": {"X-Key": "{secret}"}}}"#
             let bad = try connections(folder, Config(), written, transport: { _ in throw URLError(.timedOut) })
-            guard case let .failure(words) = await bad.read("weather") else { Issue.record("a file address was taken"); return }
-            #expect(words.contains("files"))
-            let all = try connections(folder, Config(), good, secrets: ["connection:weather": "hush"]) { request in
+            // One that is written wrong fails alone.
+            #expect(await bad.read("files") == .failure("needs a url starting with http"))
+            #expect(await bad.read("weather") == .failure("needs its Key"))
+            let all = try connections(folder, Config(), good, secrets: ["connection:weather": "hush", "address:connection:weather": "https://weather.test"]) { request in
                 #expect(request.value(forHTTPHeaderField: "X-Key") == "hush")
                 throw URLError(.timedOut, userInfo: [NSLocalizedDescriptionKey: request.url?.absoluteString ?? ""])
             }

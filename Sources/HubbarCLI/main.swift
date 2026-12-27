@@ -10,7 +10,7 @@ Nothing here opens a window, takes focus or performs an action.
 Find out
   learn [WORDS]              lessons and words about something, such as: learn button
   example [NAME]             a whole program to start from
-  connections                what a program can ask for with source(...)
+  connections                what a program can ask for with source(...), and what each still needs
   actions                    what programs may have done, and how to allow it
   shape SOURCE               what a source's last recorded reply looks like
 Look at what runs
@@ -27,6 +27,12 @@ Understand a program
 See it, drawn off screen
   draw PROGRAM FILE.png [--light] [--hover]   --hover also draws what opens beside
   film PROGRAM FILE.mp4 [--light]   each change for a second
+Set up what is read. The running app does it, and puts keys into the Keychain
+  connect NAME FIELD=VALUE...    fills in fields of a connection
+  connect --new KIND FIELD=VALUE...   adds a machine, cliProxy, antigravity or cloudCredits
+  secret NAME [FIELD]        keeps the key that comes in through a pipe. Nothing can read it back
+  ask NAME [--wait SECONDS]  asks the person to fill in what is missing, and waits for it
+  learn connections          how to write one of your own, with its own fields
 Change what runs
   apply NAME FILE.hub [--base VERSION]   tells what changes on the recording, then changes it
   undo NAME                  takes the last apply back
@@ -79,7 +85,8 @@ func run(_ command: String, _ typed: [String]) async throws -> Int32 {
     switch command {
     case "learn":
         var given = try arguments([], ["json"])
-        try learn(given.rest().joined(separator: " "), json: given.has("json"))
+        let words = given.rest().joined(separator: " ")
+        if words == "connections" { say(connecting) } else { try learn(words, json: given.has("json")) }
     case "example":
         var given = try arguments()
         guard let name = given.rest().first else {
@@ -89,9 +96,24 @@ func run(_ command: String, _ typed: [String]) async throws -> Int32 {
         guard let text = Library.examples[name] ?? Library.standard[name] else { throw ProgramError("there is no example \"\(name)\". There is: \((Array(Library.examples.keys) + Library.standard.keys).sorted().joined(separator: " "))") }
         say(text)
     case "connections":
-        try arguments().end()
-        let all = try await Connections().list()
-        say(all.isEmpty ? "none yet. Machines and hubs from the studio appear here, and so does what ~/.config/hubbar/connections.json holds" : all.map { "\($0.name): \($0.about)" }.joined(separator: "\n"))
+        let given = try arguments([], ["json"])
+        try given.end()
+        try await connections(json: given.has("json"))
+    case "connect":
+        var given = try arguments(["new"])
+        let kind = given["new"], name = try kind ?? given.next("the name of a connection")
+        try connect(name, isNew: kind != nil, given.rest())
+    case "secret":
+        var given = try arguments()
+        let name = try given.next("the name of a connection"), field = given.rest()
+        guard field.count < 2 else { throw WrongUse(words: "a key is never typed after the command, where others can see it. Send it through a pipe") }
+        try secret(name, field.first)
+    case "ask":
+        var given = try arguments(["wait"])
+        let name = try given.next("the name of a connection")
+        try given.end()
+        guard let wait = Double(given["wait"] ?? "600"), (0 ... 86_400).contains(wait) else { throw WrongUse(words: "--wait needs a number of seconds") }
+        return try await ask(name, wait: wait)
     case "actions":
         try arguments().end()
         let all = try await Actions().list()

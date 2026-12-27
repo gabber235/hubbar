@@ -87,6 +87,8 @@ public struct SourceDeclaration: Sendable {
     public var kind: SourceConfig.Kind
     /// What a source is called until a person names it.
     public var defaultName: @Sendable (SourceConfig) -> String
+    /// What it is called after the service, whatever the person names a source.
+    public var title: @Sendable (SourceConfig) -> String
     /// Who answers for it, inside a sentence: "the hub".
     public var server: String
     public var settings: [Setting]
@@ -96,8 +98,11 @@ public struct SourceDeclaration: Sendable {
     /// Who a source asks without an address of its own.
     var usualAddress: @Sendable (SourceConfig) -> URL? = { _ in nil }
 
+    /// Whether a source can't be read without this secret.
+    public func requires(_ secret: Secret, in source: SourceConfig) -> Bool { secret.required || secret.sentTo == "url" && usualAddress(source) != nil }
+
     /// Where `secret` is sent, or nil when nobody is asked with it.
-    func address(of secret: Secret, in source: SourceConfig) -> URL? {
+    public func address(of secret: Secret, in source: SourceConfig) -> URL? {
         source.options[secret.sentTo].flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? (secret.sentTo == "url" ? usualAddress(source) : nil)
     }
 

@@ -5,6 +5,7 @@ public actor HubSource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .cliProxy,
         defaultName: { _ in "CLIProxy Hub" },
+        title: { _ in "CLI Proxy" },
         server: "the hub",
         settings: [
             .init(key: "url", label: "Hub URL", input: .url, required: true),

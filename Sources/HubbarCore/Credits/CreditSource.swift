@@ -5,6 +5,7 @@ public struct CreditSource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .cloudCredits,
         defaultName: { $0.options["provider"]?.capitalized ?? "Cloud Credits" },
+        title: { "\($0.options["provider"].map { CreditProvider(rawValue: $0).displayName } ?? "Prepaid") credits" },
         server: "the provider",
         settings: [
             .init(

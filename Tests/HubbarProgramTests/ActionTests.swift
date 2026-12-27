@@ -18,7 +18,7 @@ struct ActionTests {
     """)
 
     private struct Secrets: SecretStore {
-        func read(_ item: KeychainItem) throws -> String? { item.account == "action:machine.restart" ? "hush\n" : nil }
+        func read(_ item: KeychainItem) throws -> String? { ["action:machine.restart": "hush\n", "address:action:machine.restart": "https://door.test"][item.account] }
         func write(_ secret: String, to item: KeychainItem) throws {}
         func delete(_ item: KeychainItem) throws {}
     }
