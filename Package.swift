@@ -19,7 +19,7 @@ let package = Package(
         // has no clock, network or files, so the same recording always gives the same result.
         .target(
             name: "HubbarProgram",
-            resources: [.embedInCode("Library/std.hub"), .embedInCode("Library/blocks.hub"), .embedInCode("Library/forecast.hub"), .embedInCode("Library/budgets.hub"), .embedInCode("Library/machines.hub"), .embedInCode("Library/codex.hub"), .embedInCode("Library/runs.hub")]
+            resources: [.embedInCode("Library/std.hub"), .embedInCode("Library/blocks.hub"), .embedInCode("Library/forecast.hub"), .embedInCode("Library/budgets.hub"), .embedInCode("Library/machines.hub"), .embedInCode("Library/codex.hub"), .embedInCode("Library/runs.hub"), .embedInCode("Library/usage.hub"), .embedInCode("Library/development.hub")]
         ),
         // Runs programs live: reads their connections, wakes them, records them and stores them.
         .target(name: "HubbarHost", dependencies: ["HubbarProgram", "HubbarCore"]),
@@ -47,7 +47,7 @@ let package = Package(
             resources: [.copy("Fixtures")]
         ),
         // Programs: the language, what a recording gives, running live, storing and undoing.
-        .testTarget(name: "HubbarProgramTests", dependencies: ["HubbarProgram", "HubbarHost", "HubbarCore"]),
+        .testTarget(name: "HubbarProgramTests", dependencies: ["HubbarProgram", "HubbarHost", "HubbarCore", "HubbarSample"]),
         // The views: what they work out (Models), what pressing them does (Interaction), and what
         // they draw (Rendering).
         .testTarget(

@@ -13,6 +13,8 @@ public enum Library {
         "budgets": String(decoding: PackageResources.budgets_hub, as: UTF8.self),
         "machines": String(decoding: PackageResources.machines_hub, as: UTF8.self),
         "runs": String(decoding: PackageResources.runs_hub, as: UTF8.self),
+        "usage": String(decoding: PackageResources.usage_hub, as: UTF8.self),
+        "development": String(decoding: PackageResources.development_hub, as: UTF8.self),
         "codex": String(decoding: PackageResources.codex_hub, as: UTF8.self),
     ]
 

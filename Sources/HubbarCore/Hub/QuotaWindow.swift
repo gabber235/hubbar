@@ -155,6 +155,14 @@ public struct SavedResets: Hashable, Sendable {
     }
 }
 
+/// What an account can still spend after its limits, in the provider's own credits.
+public struct SpareCredits: Hashable, Sendable {
+    /// Nil when there is no end to them.
+    public var balance: Double?
+
+    public init(balance: Double?) { self.balance = balance }
+}
+
 /// Which limits a block is about, when an account or budget has several.
 public enum WindowSelection: String, Codable, Hashable, Sendable, CaseIterable {
     /// The one that budgets the account: weekly if present, else the longest.

@@ -74,6 +74,15 @@ func pinned(id, list) {
   pinned
 }
 
+// Which of several is chosen, such as a tab: the one whose button with `press` was pressed last, or
+// `first` until then and again each time `starts` is true, such as when the menu opens.
+func chosen_or(press, first, starts) {
+  let before = previous(press + ".chosen", starting: "")
+  let now = choose { "pressed now" if pressed(press): about(press) "it starts again" if starts or before == "": first else "as it was": before }
+  keep press + ".chosen" = now
+  now
+}
+
 // "normal", "warning" from `warn` up, "critical" from `alarm` up.
 func alarm(value, warn, alarm) {
   choose {

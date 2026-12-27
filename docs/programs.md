@@ -43,6 +43,7 @@ A program names what it wants, and hubbar fetches it. The program never sees an 
 - **`machines`**: every machine set up in the studio, by name, as `hubbar-node` answers.
 - **`accounts`**: every account of your hubs, with `hub`, `provider`, and `usage` and `resets` exactly as the provider answers. Names of fields hubbar does not know elsewhere are there too.
 - **`budgets`**, **`credits`**, **`usage`** and **`machine-history`**: what hubbar itself worked out and keeps, such as forecasts, spending, the past weeks per account and a machine's last 6 hours. Read from memory and disk, so asking often costs nothing outside.
+- **`work`**: what the agents of T3 Code on this Mac work on. `running` has each agent at work with what it `spent` and what it will probably still use: half the time at most `expected`, 4 times out of 5 at most `careful`. `pieces` has the last 40 threads you worked on in the past two weeks, with their helpers and what they cost in the past three, `providers` the sums, and `rates` what one percent of each limit is worth in dollars. See [What work costs](#what-work-costs).
 - **Your own**, in `connections.json`:
 
 ```json
@@ -56,6 +57,26 @@ A program names what it wants, and hubbar fetches it. The program never sees an 
 A `file` is a JSON file on this Mac, for what a script or another app writes down. `{secret}` is the password of the Keychain item with service `com.seamlezz.hubbar` and account `connection:weather`. For a part of an `each` the account is `connection:sites.blog`.
 
 Everything that reads the same address shares one answer, the studio included, so a second program asks nobody a second time.
+
+## What work costs
+
+The hub knows what each request was charged but not what it was for, and T3 Code knows what ran but not what it was charged. `work` puts the two together: a charge goes to the runs of that provider that were going at that moment, by how fast each reported to use tokens. A charge while nothing ran here is told apart as `elsewhere`, such as work on another machine.
+
+What a running agent will still use comes from your own past runs that went on for at least as long. With fewer than 30 of those nothing is said about it, and `untold` counts them.
+
+Hubbar reads T3 Code's own database for this, and only thread titles, projects, times and token counts, never a message. T3 Code does not promise to keep that database as it is. When it changes, `work` fails with words and the rest goes on. **Thread titles, project names, times and costs end up in the recordings** of a program that asks for `work`.
+
+`hubbarctl example usage` shows all of it: how many of your usual days are left, what runs, and what starting something would leave.
+
+## GitHub and a cluster
+
+`hubbarctl example development` has machines, pull requests and a Kubernetes cluster as three pages of one menu. Its `github` and `kubernetes` are files, written by a script of yours that has the login, so hubbar needs no key for them:
+
+```json
+{ "github": { "file": "~/.local/state/hubbar/github.json" }, "kubernetes": { "file": "~/.local/state/hubbar/kubernetes.json" } }
+```
+
+Each has `at`, the time it was written, and may have `problem` when the last try failed. Write to another file first and move it into place. The fields are those the example reads; `Sources/HubbarSample/SampleWork.swift` has a small one of each. Pull requests open in the browser once `actions.json` allows it: `{ "open": { "programs": ["development"], "ask": false } }`.
 
 ## Actions
 

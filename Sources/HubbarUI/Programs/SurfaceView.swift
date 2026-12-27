@@ -61,6 +61,7 @@ private struct Part: SwiftUI.View {
         case let .bars(parts, tone, level, done): Bars(parts: parts, color: tone.fill, level: level, done: done, small: place == .bar)
         case let .parts(parts): Shares(parts: parts, small: place == .bar)
         case let .button(button): Button(button.title) { press(button) }.buttonStyle(PressStyle())
+        case let .pressable(view, button): Button { press(button) } label: { part(view, isInRow: isInRow) }.buttonStyle(FaceStyle()).accessibilityLabel(Text(verbatim: button.title))
         case let .stack(.row, parts, gap, align): HStack(alignment: align?.vertical ?? .center, spacing: gap.map { CGFloat($0) } ?? (isInRow ? Scale.line : Scale.gap)) { each(parts, isInRow: true) }
         case let .stack(.column, parts, gap, align): VStack(alignment: align?.horizontal ?? .leading, spacing: gap.map { CGFloat($0) } ?? Scale.gap) { each(parts) }
         case let .stack(.columns, parts, gap, align):
@@ -86,7 +87,7 @@ private struct Part: SwiftUI.View {
             if back.count == parts.count { ZStack { each(parts) } } else {
                 ZStack { each(Array(parts.dropFirst(back.count)), isInRow: isInRow) }.background { ZStack { each(Array(back)) } }
             }
-        case let .shape(form, tone): form.drawn(tone.fill)
+        case let .shape(form, tone): form.drawn(tone == .quiet ? Palette.track : tone.fill)
         case let .padded(view, points): part(view, isInRow: isInRow).padding(CGFloat(points))
         case let .sized(view, width, height): part(view, isInRow: isInRow).frame(width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, alignment: .leading)
         case let .fits(views, within):
@@ -335,6 +336,18 @@ private struct PressStyle: ButtonStyle {
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(configuration.isPressed ? 0.18 : isHovered ? 0.13 : 0.08)))
             .contentShape(.rect(cornerRadius: 6))
+            .onHover { isHovered = $0 }
+    }
+}
+
+/// A view that can be pressed as a whole: it lights up under the pointer, and is otherwise as it was drawn.
+private struct FaceStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some SwiftUI.View {
+        configuration.label
+            .contentShape(.rect(cornerRadius: 6))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.06 : 0)).padding(-3))
             .onHover { isHovered = $0 }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import HubbarCore
 import Testing
 @testable import HubbarHost
@@ -69,6 +70,51 @@ struct MoveTests {
             #expect(move.leftOut.isEmpty)
             _ = try ProgramText(name: "x", text: move.text).compile()
         }
+    }
+
+    @Test func `work tells what agents cost, and what a percent of each limit is worth`() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "work-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "t3.sqlite"), at = Self.now - 3600
+        try await DatabaseQueue(path: file.path).write { db in
+            try db.execute(sql: """
+                CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT, thread_id TEXT, status TEXT, started_at TEXT, completed_at TEXT, payload_json TEXT);
+                CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, payload_json TEXT);
+                CREATE TABLE projection_projects (project_id TEXT, title TEXT);
+                INSERT INTO orchestration_v2_projection_threads VALUES ('one', NULL, 'Offline mode', '{}');
+                INSERT INTO orchestration_v2_projection_provider_turns VALUES ('1', 'one', 'running', '\(at.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))', NULL, '{"nativeTurnRef":{"driver":"codex"}}');
+                """)
+        }
+        let history = try HistoryStore(file: nil)
+        func event(_ id: String, _ time: Date) -> UsageEvent { UsageEvent(id: "keeper:\(id)", timestamp: time, account: AccountID(rawValue: "b"), model: "gpt-5", tokens: TokenCounts(input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0)) }
+        try history.insert([event("1", at + 60), event("2", at - 86_400)])
+        let price = ListPrice.of(model: "gpt-5").dollars(TokenCounts(input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0))
+        let work = try await OwnSources(threads: T3Threads(file: file), now: { Self.own }, history: { history }).read("work")
+        let graph = try compile("""
+        let work = source("work", every: 1m)
+        let agents = for place, one in list(work, "running") { give view: label("{} {2} {}", text(one, "title"), number(one, "spent"), choose { "untold" if missing(number(one, "expected")): "untold" else "told": "told" }) }
+        show "bar.x" = views(agents, "view")
+        show "menu.x" = label("{0} {0}", number(work, "providers.Codex.elsewhere"), count(list(work, "pieces")))
+        """)
+        let frame = try #require(Runtime.replay(graph, [Moment(at: 0, replies: ["work": work])]).last)
+        #expect(frame["bar.x"]?.spoken == "Offline mode \(price.formatted(.number.precision(.fractionLength(0 ... 2)).locale(Locale(identifier: "en_US")))) untold")
+        #expect(frame["menu.x"]?.spoken == "50 1")
+        await #expect(throws: ConnectionProblem.self) { try await OwnSources(threads: T3Threads(file: folder.appending(path: "none")), now: { Self.own }, history: { history }).read("work") }
+    }
+
+    @Test func `credits an account has left are told apart from having none`() async throws {
+        var readings = Self.own.readings
+        readings.spareCredits = [AccountID(rawValue: "b"): SpareCredits(balance: 350)]
+        let now = OwnSources.Now(at: Self.now, readings: readings)
+        let budgets = try await OwnSources(now: { now }, history: { nil }).read("budgets")
+        let frame = try #require(Runtime.replay(compile("""
+        let budgets = source("budgets", every: 1m)
+        func credits(budget) { let rows = for name, one in list(budget, "accounts") { give amount: number(one, "credits") }
+          at(rows, 0, "amount") }
+        show "bar.x" = label("{} {}", credits(pick("Codex", budgets)), choose { "none" if missing(credits(pick("Claude", budgets))): "none" else "some": "some" })
+        """), [Moment(at: 0, replies: ["budgets": budgets])]).last)
+        #expect(frame["bar.x"]?.spoken == "350 none")
     }
 
     @Test func `a machine's past comes as averages over 5 minutes`() async throws {

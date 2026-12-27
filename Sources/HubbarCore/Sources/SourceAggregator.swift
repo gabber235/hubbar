@@ -103,6 +103,11 @@ public struct SourceAggregator: Sendable {
         snapshots.values.reduce(into: [:]) { $0.merge($1.savedResets) { first, _ in first } }
     }
 
+    /// Credits to go on with after the limits, across all sources.
+    public var spareCredits: [AccountID: SpareCredits] {
+        snapshots.values.reduce(into: [:]) { $0.merge($1.spareCredits) { first, _ in first } }
+    }
+
     /// The machines, by source id.
     public var machines: [MachineState] { snapshots.keys.sorted().compactMap { snapshots[$0]?.machine } }
 

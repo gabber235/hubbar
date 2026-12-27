@@ -63,6 +63,18 @@ struct LimitDecodingTests {
         #expect(usage.windows == [QuotaWindow(length: .weekly, usedPercent: 20, resetsAt: week)])
     }
 
+    @Test(arguments: [
+        (#"{"has_credits":true,"unlimited":false,"balance":"350.5"}"#, SpareCredits(balance: 350.5)),
+        (#"{"has_credits":true,"unlimited":true,"balance":null}"#, SpareCredits(balance: nil)),
+        (#"{"has_credits":false,"unlimited":false,"balance":"0"}"#, nil),
+        ("null", nil),
+        ("7", nil),
+    ]) func codexCredits(json: String, credits: SpareCredits?) throws {
+        let usage = try usage(.codex, #"{"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":604800}},"credits":\#(json)}"#)
+        #expect(usage.credits == credits)
+        #expect(usage.windows.count == 1)
+    }
+
     @Test func codexExtraLimitsAndSavedResets() throws {
         let usage = try usage(.codex, """
         {"rate_limit":{"primary_window":{"used_percent":20,"limit_window_seconds":604800}},

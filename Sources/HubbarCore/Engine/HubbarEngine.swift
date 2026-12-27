@@ -69,6 +69,7 @@ public final class HubbarEngine {
         public var quotas: [AccountID: [QuotaWindow]] = [:]
         public var plans: [AccountID: String] = [:]
         public var savedResets: [AccountID: SavedResets] = [:]
+        public var spareCredits: [AccountID: SpareCredits] = [:]
         public var pools: [Pool] = []
         public var machines: [MachineState] = []
         public var credits: [CreditSnapshot] = []
@@ -264,6 +265,7 @@ public final class HubbarEngine {
             quotas: aggregator.quotas,
             plans: aggregator.plans,
             savedResets: aggregator.savedResets,
+            spareCredits: aggregator.spareCredits,
             pools: Pool.resolve(budgets: config.budgets, accounts: accounts, order: config.poolOrder),
             machines: aggregator.machines,
             credits: aggregator.credits,

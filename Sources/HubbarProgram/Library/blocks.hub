@@ -142,10 +142,12 @@ func run_out_chance(budget) {
 func saved_resets(account, clock) {
   let saved = number(account, "saved_resets")
   let expires = number(account, "saved_resets_expire_at")
+  let many = choose { "one" if saved == 1: "1 saved reset" else "more": words("{0} saved resets", saved) }
   choose {
     "none" if fallback(saved, 0) == 0: hidden("no resets are saved")
-    "the first expires" if known(expires): label("{0} saved resets, the first for {duration}", saved, expires - clock, style: "small", tone: "accent")
-    else "they stay": label("{0} saved resets", saved, style: "small", tone: "accent")
+    "one expires" if known(expires) and saved == 1: label("{}, for {duration}", many, expires - clock, style: "small", tone: "accent")
+    "the first expires" if known(expires): label("{}, the first for {duration}", many, expires - clock, style: "small", tone: "accent")
+    else "they stay": label("{}", many, style: "small", tone: "accent")
   }
 }
 

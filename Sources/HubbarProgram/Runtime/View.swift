@@ -13,6 +13,8 @@ public indirect enum View: Hashable, Sendable {
     /// One bar made of all of them, each with its share.
     case parts([Part])
     case button(Button)
+    /// All of the view is the button.
+    case pressable(View, Button)
     /// Without a gap in points it has hubbar's usual one.
     case stack(Axis, [View], gap: Double? = nil, align: Align? = nil)
     /// Fills the room it is given. At the back of `over` that is the room of what lies on it.
@@ -83,6 +85,8 @@ public indirect enum View: Hashable, Sendable {
     /// Every button that can be pressed on this view.
     public var buttons: [Button] {
         if case let .button(button) = self { return [button] }
+        // A button on another would leave it open which of them is pressed.
+        if case let .pressable(_, button) = self { return [button] }
         // What opens beside the pointer is only to read: it goes when the pointer leaves for it.
         if case let .hover(view, _) = self { return view.buttons }
         return inside.flatMap(\.buttons)
@@ -98,7 +102,7 @@ public indirect enum View: Hashable, Sendable {
     public var inside: [View] {
         switch self {
         case let .stack(_, parts, _, _), let .card(parts, _), let .grid(parts, _), let .over(parts), let .fits(parts, _): parts
-        case let .sized(view, _, _), let .padded(view, _): [view]
+        case let .sized(view, _, _), let .padded(view, _), let .pressable(view, _): [view]
         case let .hover(view, detail): [view, detail]
         case .label, .icon, .meter, .chart, .bars, .parts, .button, .shape, .divider, .spacer, .hidden, .trouble: []
         }
@@ -112,7 +116,7 @@ public indirect enum View: Hashable, Sendable {
         case let .bars(parts, _, _, _), let .parts(parts): parts.map { "\($0.name) \(plain($0.value.rounded()))" }.joined(separator: ", ")
         case let .button(button): button.title
         case .stack, .card, .grid, .over: inside.map(\.spoken).filter { !$0.isEmpty }.joined(separator: " ")
-        case let .sized(view, _, _), let .padded(view, _), let .hover(view, _): view.spoken
+        case let .sized(view, _, _), let .padded(view, _), let .hover(view, _), let .pressable(view, _): view.spoken
         case let .fits(views, _): views.first?.spoken ?? ""
         case let .trouble(problem): problem
         case .icon, .chart, .shape, .divider, .spacer, .hidden: ""
@@ -124,7 +128,7 @@ public indirect enum View: Hashable, Sendable {
         switch self {
         case .hidden: true
         case let .stack(_, parts, _, _), let .grid(parts, _), let .over(parts), let .fits(parts, _): parts.allSatisfy(\.isHidden)
-        case let .sized(view, _, _), let .padded(view, _), let .hover(view, _): view.isHidden
+        case let .sized(view, _, _), let .padded(view, _), let .hover(view, _), let .pressable(view, _): view.isHidden
         default: false
         }
     }
@@ -153,6 +157,7 @@ extension View: CustomStringConvertible {
         case let .bars(parts, tone, level, _): "bars of \(parts.count)\(level.map { " against \(plain($0))" } ?? "")\(mark(tone))"
         case let .parts(parts): "parts(\(parts.map { "\($0.name) \(plain($0.value))" }.joined(separator: ", ")))"
         case let .button(button): "<\(button.title)>"
+        case let .pressable(view, _): "<\(view)>"
         case let .stack(axis, parts, gap, align): "\(axis.rawValue)\(gap.map { " \(plain($0)) apart" } ?? "")\(align.map { " by \($0.rawValue)" } ?? "")(\(all(parts)))"
         case let .shape(form, tone): "\(form.rawValue)\(mark(tone))"
         case let .padded(view, points): "\(plain(points)) around(\(view))"

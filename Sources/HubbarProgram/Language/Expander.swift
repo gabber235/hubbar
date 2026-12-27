@@ -118,6 +118,10 @@ struct Expander {
                     }
                     guard options.updateValue(term, forKey: label) == nil else { throw ProgramError("\(name) has \(label): twice") }
                 }
+                // A row is no value of its own, so this one can't be a node like the other words.
+                if name == "pick", plain.count == 2, options.isEmpty, case let .node(key) = plain[0], case let .node(rows) = plain[1], case .rows = me.graph.kind(rows), me.graph.kind(key) == .text {
+                    return .row(key: key, of: rows)
+                }
                 return .node(try Call.apply(name, plain, options: options, to: &me.graph, functions: me.functions.map(\.name)))
             }
         }

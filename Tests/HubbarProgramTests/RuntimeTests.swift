@@ -170,6 +170,36 @@ struct RuntimeTests {
         #expect(simulation.steps.map(\.frame.refused) == ["no \"go\" was on screen", nil, "no \"stop\" was on screen"])
     }
 
+    @Test func `all of a view can be a button, and one inside it is not another`() throws {
+        let simulation = try simulate("""
+        use "std"
+        let page = chosen_or("page", "one", starts: menu_open("x"))
+        show "bar.x" = label("{}", page)
+        show "menu.x" = button(row([label("Two"), button("Inside", press: "inside")]), press: "page", about: "two")
+        let inside = pressed("inside")
+        show "notify.x" = message("inside", "", when: inside)
+        """, """
+        {"at": 0}
+        {"at": 1, "press": {"button": "page", "about": "two"}}
+        {"at": 2, "press": {"button": "inside"}}
+        """)
+        let frames = simulation.steps.map(\.frame)
+        #expect(frames.map { $0["bar.x"]?.spoken } == ["one", "two", "two"])
+        #expect(frames[0]["menu.x"]?.buttons.map(\.press) == ["page"])
+        #expect(frames[0]["menu.x"]?.spoken == "Two Inside")
+        #expect(frames[2].refused == "no \"inside\" was on screen")
+    }
+
+    @Test func `pick takes one entry whole, of rows and of a reply`() throws {
+        #expect(try shown("""
+        let s = source("s", every: 1m)
+        let rows = for name, item in s { give n: number(item, "n"), name: name }
+        let best = pick(highest(rows, "n"), rows)
+        let same = pick(best.name, s)
+        show "bar.x" = label("{} {} {}", best.name, number(same, "n"), choose { "gone" if missing(pick("c", s)): "no c" else "there": "c" })
+        """, #"{"at": 0, "replies": {"s": {"a": {"n": 4}, "b": {"n": 9}}}}"#) == ["[b 9 no c]"])
+    }
+
     @Test func `a request is only told, with what it is about`() throws {
         let lesson = try #require(Lesson.all.first { $0.title == "do something" })
         let frames = try simulate(lesson.program, lesson.recording).steps.filter(\.isRecorded).map(\.frame)

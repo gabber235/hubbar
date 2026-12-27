@@ -28,6 +28,8 @@ public struct SourceSnapshot: Equatable, Sendable {
     public var plans: [AccountID: String]
     /// Accounts whose provider says how many resets they saved.
     public var savedResets: [AccountID: SavedResets]
+    /// Accounts that can go on after their limits with credits of their provider.
+    public var spareCredits: [AccountID: SpareCredits]
     /// Accounts in this source whose usage increased since the previous observation.
     public var activeAccounts: Set<AccountID>
     /// The accounts whose quota was read just now; the other quotas are carried over from before.
@@ -44,6 +46,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         quotas: [AccountID: [QuotaWindow]] = [:],
         plans: [AccountID: String] = [:],
         savedResets: [AccountID: SavedResets] = [:],
+        spareCredits: [AccountID: SpareCredits] = [:],
         activeAccounts: Set<AccountID> = [],
         freshQuotas: Set<AccountID>? = nil,
         machine: MachineState? = nil,
@@ -56,6 +59,7 @@ public struct SourceSnapshot: Equatable, Sendable {
         self.quotas = quotas
         self.plans = plans
         self.savedResets = savedResets
+        self.spareCredits = spareCredits
         self.activeAccounts = activeAccounts
         self.freshQuotas = freshQuotas ?? Set(quotas.keys)
         self.machine = machine
