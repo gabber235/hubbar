@@ -2,7 +2,7 @@ import Foundation
 import HubbarHost
 import HubbarProgram
 import HubbarStage
-import HubbarUI
+@testable import HubbarUI
 import SwiftUI
 import Testing
 
@@ -45,6 +45,33 @@ struct ProgramPressTests {
         try await screen.press(.words("Do it"))
         try await screen.press(.words("Cancel"))
         #expect(answers == [true, false])
+    }
+
+    @Test func `the buttons under a menu stay in reach when what it shows is taller than the screen`() async throws {
+        var gone: [String] = []
+        let controls = ProgramMenu.Controls(openStudio: { gone.append("studio") }, lookInto: { gone.append("look") }, refresh: { gone.append("refresh") }, quit: { gone.append("quit") }, close: {})
+        let tall = HubbarProgram.View.stack(.column, (0 ..< 60).map { .label("line \($0)", style: .body, tone: .normal) }, gap: nil, align: nil)
+        let screen = Screen(ProgramMenu(tall, controls: controls, tallest: 300), size: CGSize(width: 420, height: 300))
+        for name in ["Studio", "Look Into", "Refresh", "Quit"] {
+            #expect(try #require(screen.find(.words(name))).frame.maxY <= 300)
+            try await screen.press(.words(name))
+        }
+        #expect(gone == ["studio", "look", "refresh", "quit"])
+    }
+
+    @Test func `sweeping over a list opens only the part where the pointer comes to rest`() async throws {
+        let state = BesideState(), rows = (0 ..< 8).map { _ in UUID() }
+        func enter(_ row: Int) { state.enter(rows[row], .label("row \(row)", style: .body, tone: .normal), .zero) }
+        enter(0)
+        try await eventually("the first opens") { state.shown?.part == rows[0] }
+        for row in 1 ..< 8 {
+            state.leave()
+            enter(row)
+            #expect(state.shown?.part == rows[0])
+        }
+        try await eventually("the last one opens") { state.shown?.part == rows[7] }
+        state.leave()
+        try await eventually("it closes") { state.shown == nil }
     }
 
     @Test func `columns inside columns stay beside each other`() async throws {

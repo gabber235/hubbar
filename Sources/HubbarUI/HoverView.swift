@@ -190,7 +190,9 @@ final class HoverPanel {
     static let gap: CGFloat = 8
     static let duration = 0.28
 
-    func show(_ view: AnyView, level: CGFloat, beside menu: CGRect, animated: Bool) {
+    /// Gliding to the next row suits panels that look alike. Others are put in place at once, since
+    /// every step of a glide lays the whole panel out again.
+    func show(_ view: AnyView, level: CGFloat, beside menu: CGRect, animated: Bool, glides: Bool = true) {
         host.rootView = AnyView(view
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1)) }
@@ -212,6 +214,8 @@ final class HoverPanel {
             panel.alphaValue = 0
             panel.orderFront(nil)
             animate(animated, duration: 0.15) { self.panel.animator().alphaValue = 1 }
+        } else if !glides {
+            panel.setFrame(frame, display: true)
         } else {
             animate(animated, duration: Self.duration) {
                 self.panel.animator().setFrame(frame, display: true)

@@ -44,8 +44,6 @@ public struct MenuView: View {
     private static let edge = Scale.block
     /// Between two columns: air, a hairline and air.
     private static let columnGap: CGFloat = 33
-    /// What the footer takes under the blocks.
-    private static let footerHeight: CGFloat = 44
 
     private static func contentWidth(_ column: MenuColumn) -> CGFloat {
         max(240, CGFloat(column.width)) - 2 * edge
@@ -78,7 +76,7 @@ public struct MenuView: View {
                             if let picked { reader.scrollTo(picked) }
                         }
                     }
-                    .frame(maxHeight: max(160, maxHeight - Self.footerHeight))
+                    .frame(maxHeight: max(160, maxHeight - MenuFooter.height))
                     .fixedSize(horizontal: false, vertical: true)
                 } else {
                     scrollableBody(cols)
@@ -86,8 +84,7 @@ public struct MenuView: View {
             }
             .hoverPopUpHost(content: content, defaultPanelID: entry.defaultHoverID)
 
-            MenuFooter(content: content, openStudio: { openSettings() }, refresh: refresh, quit: quit)
-                .frame(height: Self.footerHeight)
+            MenuFooter(refreshing: content.refreshing, lastRead: content.clock(content.now), openStudio: { openSettings() }, refresh: refresh, quit: quit)
         }
         .frame(width: paneWidth)
         .environment(\.menuRows, rows)
@@ -311,10 +308,16 @@ private struct NoticeRow: View {
     private var isProblem: Bool { notice.kind == .problem || notice.kind == .history }
 }
 
-/// The menu's own controls, each with its shortcut.
-private struct MenuFooter: View {
-    let content: MenuContent
+/// The controls under every menu, each with its shortcut.
+struct MenuFooter: View {
+    /// What it takes under what the menu shows.
+    static let height: CGFloat = 44
+
+    var refreshing = false
+    var lastRead: String?
     let openStudio: () -> Void
+    /// Opens the program behind the menu, where one is.
+    var lookInto: (() -> Void)?
     let refresh: (() -> Void)?
     let quit: () -> Void
 
@@ -331,16 +334,18 @@ private struct MenuFooter: View {
             .padding(.horizontal, Scale.block - 8)
             Spacer(minLength: 0)
         }
+        .frame(height: Self.height)
     }
 
     private func buttons(hints: Bool) -> some View {
         HStack(spacing: 2) {
             Button(action: openStudio) { label("Studio", hints ? Shortcut.menuStudio.mark : nil) }
                 .help("Change what hubbar shows", .menuStudio)
+            if let lookInto { Button(action: lookInto) { label("Look Into", nil) }.help("See why this menu shows what it does") }
             if let refresh {
-                Button(action: refresh) { label("Refresh", hints ? Shortcut.menuRefresh.mark : nil, busy: content.refreshing) }
-                    .disabled(content.refreshing)
-                    .help("Read every source now. Last read \(content.clock(content.now)).", .menuRefresh)
+                Button(action: refresh) { label("Refresh", hints ? Shortcut.menuRefresh.mark : nil, busy: refreshing) }
+                    .disabled(refreshing)
+                    .help("Read every source now.\(lastRead.map { " Last read \($0)." } ?? "")", .menuRefresh)
             }
             Spacer(minLength: Scale.gap)
             Button(action: quit) { label("Quit", hints ? Shortcut.menuQuit.mark : nil) }
