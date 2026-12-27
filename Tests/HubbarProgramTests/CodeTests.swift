@@ -76,4 +76,43 @@ struct CodeTests {
             }
         }
     }
+
+    @Test("every part that is drawn leads to the value that drew it") func drawn() throws {
+        let programs = [(machinesProgram, Library.examples["machines"] ?? "")]
+        for (program, _) in programs {
+            let graph = try program.compile()
+            let run = try Simulation(graph, Recording(#"{"at": 0, "replies": {"machines": {"atlas": {"cpu_percent": 96, "memory_used_bytes": 50, "memory_total_bytes": 100, "disks": []}}}}"#))
+            let frame = try run.step(at: "end").frame
+            for surface in graph.surfaces {
+                let view = try #require(frame[surface]), drawn = try #require(graph.drawn(surface, in: frame))
+                try same(view, drawn, graph, frame)
+            }
+        }
+    }
+
+    private func same(_ view: View, _ drawn: Drawn, _ graph: Graph, _ frame: Frame) throws {
+        if case let .known(.view(own)) = frame[drawn.node, drawn.path] { #expect(own == view) } else { guard case .trouble = view else { Issue.record("\(view) is not drawn by n\(drawn.node)"); return } }
+        #expect(view.inside.count == drawn.inside.count, "\(view)")
+        for (one, part) in zip(view.inside, drawn.inside) { try same(one, part, graph, frame) }
+    }
+
+    @Test("why a value is what it is: the author's words, then the nearest values") func because() throws {
+        let (graph, frame) = try ran()
+        let label = try #require(graph.drawn("bar.x", in: frame))
+        let because = graph.because(label.node, label.path, in: frame)
+        // The color has no step of its own: the rule that chose it says more.
+        #expect(because.rules.map(\.words) == ["calm"])
+        #expect(because.steps.map(\.name) == ["top"])
+        let top = graph.because(try #require(because.steps.first).node, [], in: frame)
+        #expect(top.steps.map(\.name) == ["load"])
+        #expect(top.steps.map(\.path) == [["Small"]])
+    }
+
+    @Test("lines keep every character, comments too") func lines() throws {
+        let program = ProgramText(name: "test", text: "let a = 1 // why\n\n  show \"bar.x\" = label(\"{}\", a)")
+        let lines = program.lines(of: "test.hub")
+        #expect(lines.map { $0.map(\.text).joined() }.joined(separator: "\n") == program.text)
+        #expect(lines[0].last?.kind == .comment)
+        #expect(lines[0].first?.kind == .keyword)
+    }
 }

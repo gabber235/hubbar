@@ -50,6 +50,12 @@ enum Palette {
     static let tightText = adaptive(light: (0.60, 0.36, 0.00), dark: (0.96, 0.70, 0.29))
     /// Runs out before the reset.
     static let out = adaptive(light: (0.80, 0.25, 0.22), dark: (0.96, 0.45, 0.40))
+    /// What someone is looking into.
+    static let picked = Color.accentColor.opacity(0.24)
+    /// Code: the language's own words, what is called, and text in quotes.
+    static let keyword = adaptive(light: (0.52, 0.22, 0.66), dark: (0.81, 0.61, 0.94))
+    static let call = adaptive(light: (0.11, 0.38, 0.71), dark: (0.53, 0.73, 0.97))
+    static let quoted = adaptive(light: (0.54, 0.29, 0.07), dark: (0.88, 0.66, 0.47))
     /// The empty part of a bar or ring.
     static let track = adaptive(light: .init(0, 0, 0, 0.09), dark: .init(1, 1, 1, 0.13), light: .init(0, 0, 0, 0.3), dark: .init(1, 1, 1, 0.35))
 

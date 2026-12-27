@@ -124,20 +124,6 @@ struct WholeProgramTests {
         """) == ["[5 10 10:00]", "[5 18 18:00]"])
     }
 
-    // MARK: The map
-
-    @Test func `the map leads from what is read to what is shown, always to the right`() throws {
-        let map = try machinesProgram.compile().map
-        let places = Dictionary(uniqueKeysWithValues: map.boxes.map { ($0.id, $0.column) })
-        for box in map.boxes { for need in box.needs { #expect(places[need] ?? 99 < box.column, "\(box.name)") } }
-        #expect(Set(map.boxes.map { "\($0.column) \($0.row)" }).count == map.boxes.count)
-        let bar = try #require(map.boxes.first { $0.name == "bar.machines" })
-        let behind = Set(map.boxes.filter { map.behind(bar.id).contains($0.id) }.map(\.name))
-        #expect(behind.isSuperset(of: ["machines", "memory", "shown", "pin"]))
-        #expect(!behind.contains("menu.machines"))
-        #expect(map.boxes.filter { $0.kind == .source }.map(\.name) == ["machines"])
-    }
-
     // MARK: Adjusting
 
     @Test func `one number changes alone, and nothing else can be written that way`() throws {

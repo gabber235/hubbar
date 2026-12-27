@@ -23,6 +23,7 @@ final class ProgramsWindow {
                 }
             },
             past: { name in try await Self.past(of: store.recorder(name)) },
+            press: { name, button in host.runners[name]?.press(button) },
             adjust: { name, knob, value in
                 guard let program = host.runners[name]?.program else { return }
                 let text = try program.setting(knob, to: value)
@@ -51,9 +52,9 @@ final class ProgramsWindow {
 
     private func make() -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(rootView: ProgramsView(model)))
-        window.title = "hubbar Programs"
+        window.title = "hubbar"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 1180, height: 740))
+        window.setContentSize(NSSize(width: 1320, height: 800))
         window.isReleasedWhenClosed = false
         window.center()
         return window

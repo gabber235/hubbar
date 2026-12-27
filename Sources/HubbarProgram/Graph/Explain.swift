@@ -225,25 +225,25 @@ private struct Telling {
         case let .choose(cases, otherwise): return choice(node, cases, otherwise, path)
         case let .pick(field):
             var found = [reason(node.inputs[0], path)]
-            if case let .known(.text(name)) = frame[node.inputs[0], path], let column = column(field, name, of: node.inputs[1], path) { found.append(reason(column.id, column.path)) }
+            if case let .known(.text(name)) = frame[node.inputs[0], path], let column = graph.column(field, name, of: node.inputs[1], path) { found.append(reason(column.id, column.path)) }
             return found.compactMap(\.self)
         case let .at(field):
             var found = [reason(node.inputs[1], path)]
-            let names = names(in: node.inputs[0], path)
-            if case let .known(.number(place)) = frame[node.inputs[1], path], place >= 0, place < Double(names.count), let column = column(field, names[Int(place)], of: node.inputs[0], path) { found.append(reason(column.id, column.path)) }
+            let names = frame.keys(of: node.inputs[0], path)
+            if case let .known(.number(place)) = frame[node.inputs[1], path], place >= 0, place < Double(names.count), let column = graph.column(field, names[Int(place)], of: node.inputs[0], path) { found.append(reason(column.id, column.path)) }
             return found.compactMap(\.self)
         case let .highest(field):
             // The winner first.
             let winner = frame[id, path].value
-            let names = names(in: node.inputs[0], path)
+            let names = frame.keys(of: node.inputs[0], path)
             return columns(field, names.filter { winner == .text($0) } + names.filter { winner != .text($0) }, of: node.inputs[0], path)
-        case let .reduce(_, field?), let .quantile(_, field): return columns(field, names(in: node.inputs[0], path), of: node.inputs[0], path)
+        case let .reduce(_, field?), let .quantile(_, field): return columns(field, frame.keys(of: node.inputs[0], path), of: node.inputs[0], path)
         case let .rowViews(field, _, _, _), let .chartRows(field), let .bars(field, _, _, _), let .parts(field, _):
-            let names = names(in: node.inputs[0], path)
-            guard let first = names.first, let column = column(field, first, of: node.inputs[0], path) else { return [reason(node.inputs[0], path)].compactMap(\.self) }
+            let names = frame.keys(of: node.inputs[0], path)
+            guard let first = names.first, let column = graph.column(field, first, of: node.inputs[0], path) else { return [reason(node.inputs[0], path)].compactMap(\.self) }
             return [note("one for each of: \(Self.few(names)). Ask for \(graph.names[column.id] ?? "n\(column.id)") with a name")]
         case .collect:
-            let names = names(in: id, path), list = [reason(node.inputs[0], path)].compactMap(\.self)
+            let names = frame.keys(of: id, path), list = [reason(node.inputs[0], path)].compactMap(\.self)
             guard !names.isEmpty else { return list }
             return list + [note("each of its values is worked out for: \(Self.few(names)). Ask for one with a name")]
         case let .source(name, _): return frame.replied[name].map { [note("replied \(duration(frame.at - $0)) before")] } ?? []
@@ -255,31 +255,11 @@ private struct Telling {
 
     private func note(_ words: String) -> Reason { Reason(mark: .note, name: nil, path: [], work: words, value: nil, isRepeat: false) }
 
-    private func names(in rows: NodeID, _ path: EntryPath) -> [String] {
-        if case let .known(.rows(rows)) = frame[rows, path] { rows.map(\.key) } else { [] }
-    }
-
     /// A field of so many rows. More than a person reads is only counted.
     private mutating func columns(_ field: String, _ names: [String], of rows: NodeID, _ path: EntryPath) -> [Reason] {
         let most = 12
-        let found = names.prefix(most).compactMap { column(field, $0, of: rows, path) }.compactMap { reason($0.id, $0.path) }
+        let found = names.prefix(most).compactMap { graph.column(field, $0, of: rows, path) }.compactMap { reason($0.id, $0.path) }
         return found + (names.count > most ? [note("and \(names.count - most) more")] : [])
-    }
-
-    /// The node that gave a field of the row called `name`, and where, looking through sorting and
-    /// filtering.
-    private func column(_ field: String, _ name: String, of rows: NodeID, _ path: EntryPath) -> (id: NodeID, path: EntryPath)? {
-        let node = graph.nodes[rows]
-        switch node.operation {
-        case let .collect(fields):
-            guard let index = fields.firstIndex(of: field) else { return nil }
-            return (node.inputs[index + 1], Array(path.prefix(graph.depth(node.each))) + [name])
-        case let .table(keys, fields):
-            guard let row = keys.firstIndex(of: name), let index = fields.firstIndex(of: field) else { return nil }
-            return (node.inputs[row * fields.count + index], path)
-        case .rank, .only, .limit, .walk, .again: return column(field, name, of: node.inputs[0], path)
-        default: return nil
-        }
     }
 
     private mutating func choice(_ node: Node, _ cases: [String], _ otherwise: String, _ path: EntryPath) -> [Reason] {

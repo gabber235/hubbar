@@ -16,7 +16,7 @@ hubbarctl apply NAME new.hub --base VERSION
 hubbarctl undo NAME
 ```
 
-To look for yourself: press **Look Into** under a program's menu, or right click its item. Studio, Refresh and Quit are there too. The Programs window draws the program as boxes and wires, tells what each value is and which rule gave it, goes back in time through what was recorded, and lets you change one number, time or word without touching the text.
+To look for yourself: press **Look Into** under a program's menu, or right click its item. Studio, Refresh and Quit are there too. The window has what the program shows on the left. Click any part of it to read why it says that: the rule that applied, in the words the author gave it, and the values it comes from. Each of those leads to its line in the code, where every name shows what it holds under the pointer and a click goes to where it was defined, down to what was read. A number or time that is underlined can be changed in place, with undo, and Look back shows all of it as it was at an earlier moment.
 
 `hubbarctl move` writes a studio item as a program. `--apply` runs it in that item's place, and `--back` shows the studio's item again; the item itself stays in the studio either way. It tells what the program shows another way. With `--as NAME` the program gets another name.
 
@@ -108,7 +108,7 @@ A program can't do anything by itself. A button may carry `request("machine.rest
 - **Memory belongs to a name.** What a `for` keeps for an entry goes when its list comes without it, and stays when the list can't be read.
 - **Every program ends.** There is no recursion, and its size, depth and lists are limited.
 - **Nobody's work is written over.** `apply` needs the version you started from, and `undo` refuses when the file was changed by hand since.
-- **Nothing is done without a press and a permission.** Replays, drawings and the Programs window can't do anything at all: they have nothing to do it with.
+- **Nothing is done without a press and a permission.** Replays and drawings can't do anything at all: they have nothing to do it with. The window that looks into a program presses only buttons that ask for nothing, such as the pages of a menu.
 
 When the same program and recording would come to give something else, raise `Recording.Start.semantics`.
 
@@ -117,7 +117,7 @@ When the same program and recording would come to give something else, raise `Re
 One rule is behind most choices here: **the runtime knows no best machine, no right fallback and no dashboard**. Its words are small and general, and everything with an opinion is a function in `Library/*.hub` that anyone can read, copy and change. So:
 
 - **A language of its own**, and no WebAssembly, scripts or packages in a configuration. It is what makes every program end, every decision explainable and every capability something the person gave.
-- **The text is the program.** The Programs window draws it and changes a value in it, and keeps nothing of its own that could drift.
+- **The text is the program.** The window shows it and changes a value in it, and keeps nothing of its own that could drift.
 - **What nobody looked at can't have changed anything.** Whether a menu is open reaches a program only as an event in its recording, `menu_open`.
 - **Only what can have changed is worked out again**, since a program with a forecast takes about 15 ms whole and an ordinary moment under 1 ms. It gives the same as working out all of it.
 
@@ -125,7 +125,7 @@ One rule is behind most choices here: **the runtime knows no best machine, no ri
 | --- | --- |
 | `HubbarProgram` | The language, the graph it builds, working it out, explaining, and the libraries in `Library/*.hub` |
 | `HubbarHost` | Connections, actions, waking, recording, storing, undoing, moving studio items |
-| `HubbarUI/Programs` | Draws a surface, for the app and for pictures alike, and the Programs window |
+| `HubbarUI/Programs` | Draws a surface, for the app and for pictures alike, and the window that looks into a program |
 | `HubbarCLI` | `hubbarctl` |
 | `Hubbar/ProgramItems` | The menu bar items and their menus |
 

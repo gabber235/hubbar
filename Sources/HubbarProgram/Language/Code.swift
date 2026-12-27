@@ -40,6 +40,10 @@ public struct CodeMark: Hashable, Sendable {
     public let definition: Place?
     /// For what is handed to a function: what the caller wrote there.
     public let given: Place?
+
+    public init(place: Place, name: String, kind: Kind, calls: [Place], node: NodeID?, definition: Place? = nil, given: Place? = nil) {
+        (self.place, self.name, self.kind, self.calls, self.node, self.definition, self.given) = (place, name, kind, calls, node, definition, given)
+    }
 }
 
 public extension Graph {
@@ -67,4 +71,56 @@ public extension Graph {
         }
         return cases.count
     }
+}
+
+/// A piece of a line of code, to draw it in color.
+public struct CodeWord: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable { case space, keyword, name, number, text, symbol, comment }
+
+    public let text: String
+    /// From 1.
+    public let column: Int
+    public let kind: Kind
+}
+
+public extension ProgramText {
+    /// A file of the program line by line, every character in one word.
+    func lines(of file: String) -> [[CodeWord]] {
+        guard let source = source(of: file) else { return [] }
+        // A program that can't be read is still shown, without its colors.
+        let found = Dictionary(grouping: (try? tokens(source, file: file)) ?? [], by: \.line)
+        return source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated().map { index, line in
+            var words: [CodeWord] = [], column = 1
+            func add(_ length: Int, _ kind: CodeWord.Kind) {
+                guard length > 0 else { return }
+                words.append(CodeWord(text: String(line.dropFirst(column - 1).prefix(length)), column: column, kind: kind))
+                column += length
+            }
+            for token in found[index + 1] ?? [] where token.length > 0 {
+                add(token.column - column, .space)
+                let kind: CodeWord.Kind = switch token.kind {
+                case let .word(word): Parser.reserved.contains(word) ? .keyword : .name
+                case .number: .number
+                case .text: .text
+                case .symbol, .end: .symbol
+                }
+                add(token.length, kind)
+            }
+            let rest = line.dropFirst(column - 1)
+            let space = rest.prefix(while: \.isWhitespace).count
+            add(space, .space)
+            add(rest.count - space, .comment)
+            return words
+        }
+    }
+}
+
+public extension Word {
+    /// What a word of the language does, for whoever reads a program.
+    static func about(_ name: String) -> Word? { named[name] }
+}
+
+public extension Graph {
+    /// Any word that is worked out by a node, the outermost first.
+    func mark(of node: NodeID) -> CodeMark? { code.filter { $0.node == node }.min { $0.calls.count < $1.calls.count } }
 }
