@@ -53,7 +53,8 @@ extension Connections {
     private func status(of name: String, in part: ConnectionShown.Part) -> ConnectionShown.Part {
         guard part.problem == nil, !part.isWaiting, let last = last[name] else { return part }
         var part = part
-        (part.readAt, part.problem) = (last.problem == nil ? last.at : nil, last.problem)
+        (part.readAt, part.problem) = (last.problem == nil ? last.at : nil, last.problem?.capitalizedFirst)
+        part.says = last.says
         return part
     }
 

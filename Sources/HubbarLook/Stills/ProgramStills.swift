@@ -11,6 +11,10 @@ let programStills: [Still] = [
     Still("programs-hover") { window { $0.look(); $0.follow("enough"); $0.rest(on: "free") } },
     Still("programs-function") { window { $0.chosen = "machines"; $0.read() } },
     Still("programs-broken") { window { $0.chosen = "weather" } },
+    Still("connections") { connections { _ in } },
+    Still("connections-waiting") { connections(waits: true) { _ in } },
+    Still("connections-open") { connections { $0.show("source:machines") } },
+    Still("connections-add") { connections { $0.add("cliProxy") } },
     Still("program-menu") { ProgramMenu(end?["menu.machines"]) },
     Still("program-menu-buttons") { ProgramMenu(end?["menu.machines"], controls: idle) },
     // Taller than the room there is: what it shows scrolls over buttons that stay.
@@ -46,8 +50,16 @@ private extension ProgramsModel {
     }
 }
 
+private func connections(waits: Bool = false, _ prepare: (ConnectionsModel) -> Void) -> AnyView {
+    let connections = Sample.connectionsModel(waits: waits)
+    guard let model = try? Sample.programsModel(connections: connections) else { return AnyView(Text("The sample doesn't build")) }
+    model.isConnecting = true
+    prepare(connections)
+    return AnyView(ProgramsView(model).frame(width: 1320, height: 800))
+}
+
 private func window(_ prepare: (ProgramsModel) -> Void = { _ in }) -> AnyView {
-    guard let model = try? Sample.programsModel() else { return AnyView(Text("The sample doesn't build")) }
+    guard let model = try? Sample.programsModel(connections: Sample.connectionsModel()) else { return AnyView(Text("The sample doesn't build")) }
     prepare(model)
     return AnyView(ProgramsView(model).frame(width: 1320, height: 800))
 }

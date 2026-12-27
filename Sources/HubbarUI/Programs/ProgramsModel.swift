@@ -64,7 +64,10 @@ public final class ProgramsModel {
     @ObservationIgnored private let actions: ProgramsActions
     /// What the pointer rests on in the code.
     public let pointer = CodePointer()
-    public var chosen: String? { didSet { if chosen != oldValue { reset() } } }
+    public var chosen: String? { didSet { isConnecting = false; if chosen != oldValue { reset() } } }
+    /// What programs read, on a page of its own beside them.
+    public let connections: ConnectionsModel?
+    public var isConnecting = false
     /// Where the person went, the last one shown.
     public private(set) var trail: [Stop] = []
     /// The moments of the past, once asked for, and which of them is shown.
@@ -75,7 +78,19 @@ public final class ProgramsModel {
     /// How many adjustments made here can be taken back.
     public private(set) var adjusted = 0
 
-    public init(_ actions: ProgramsActions) { self.actions = actions }
+    public init(_ actions: ProgramsActions, connections: ConnectionsModel? = nil) {
+        self.actions = actions
+        self.connections = connections
+    }
+
+    /// The programs that ask for one of these.
+    func users(of names: [String]) -> [String] { programs.filter { program in names.contains { program.graph?.sources[$0] != nil } }.map(\.name) }
+
+    /// Opens what a word like `source("weather")` reads.
+    public func connect(_ mark: CodeMark) {
+        guard let name = shown?.graph?.connection(of: mark), connections?.show(named: name) == true else { return }
+        isConnecting = true
+    }
 
     public var programs: [ProgramShown] { actions.programs() }
     public var program: ProgramShown? { programs.first { $0.name == chosen } ?? programs.first }

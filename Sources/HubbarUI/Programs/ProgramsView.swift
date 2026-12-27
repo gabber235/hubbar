@@ -12,7 +12,7 @@ public struct ProgramsView: SwiftUI.View {
         VStack(spacing: 0) {
             tabs
             Divider()
-            if let program = model.shown {
+            if model.isConnecting, let connections = model.connections { ConnectionsView(model: connections, users: model.users) } else if let program = model.shown {
                 if program.graph == nil { Broken(program: program) } else {
                     HStack(spacing: 0) {
                         Surfaces(program: program, model: model).frame(width: 510)
@@ -32,33 +32,44 @@ public struct ProgramsView: SwiftUI.View {
         .font(Scale.body)
         .frame(minWidth: 1000, minHeight: 540)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onExitCommand { model.back() }
+        .onExitCommand { if model.isConnecting { model.connections?.close() } else { model.back() } }
     }
 
     private var tabs: some SwiftUI.View {
         HStack(spacing: Scale.line) {
             ForEach(model.programs) { program in
-                let isChosen = program.name == model.program?.name
-                Button { model.chosen = program.name } label: {
-                    HStack(spacing: 6) {
-                        Text(verbatim: program.name.asWords.capitalized).fontWeight(isChosen ? .semibold : .regular)
-                        if program.problem != nil { Circle().fill(Palette.out).frame(width: 6, height: 6) }
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(isChosen ? 0.1 : 0)))
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: program.name + (program.problem == nil ? "" : ", has a problem")))
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
+                tab(program.name.asWords.capitalized, spoken: program.name + (program.problem == nil ? "" : ", has a problem"), isChosen: !model.isConnecting && program.name == model.program?.name) {
+                    if program.problem != nil { Circle().fill(Palette.out).frame(width: 6, height: 6) }
+                } open: { model.chosen = program.name }
+            }
+            if let connections = model.connections {
+                let waiting = connections.waiting.count
+                tab("Connections", spoken: "Connections" + (waiting == 0 ? "" : ", \(waiting) waiting for you"), isChosen: model.isConnecting) {
+                    if waiting > 0 { Text(verbatim: "\(waiting)").font(.system(size: 10, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Palette.tight)) }
+                } open: { model.isConnecting = true }
             }
             Spacer(minLength: 0)
-            if let problem = model.problem ?? model.shown?.problem, model.shown?.graph != nil {
+            if !model.isConnecting, let problem = model.problem ?? model.shown?.problem, model.shown?.graph != nil {
                 Text(verbatim: problem).font(Scale.small).foregroundStyle(Palette.out).lineLimit(2).help(problem).textSelection(.enabled)
             }
-            if model.adjusted > 0 { Button("Undo last") { model.undo() }.controlSize(.small) }
+            if model.adjusted > 0, !model.isConnecting { Button("Undo last") { model.undo() }.controlSize(.small) }
         }
         .padding(.horizontal, Scale.block).padding(.vertical, Scale.gap)
+    }
+
+    private func tab(_ title: String, spoken: String, isChosen: Bool, @ViewBuilder mark: () -> some SwiftUI.View, open: @escaping () -> Void) -> some SwiftUI.View {
+        Button(action: open) {
+            HStack(spacing: 6) {
+                Text(verbatim: title).fontWeight(isChosen ? .semibold : .regular)
+                mark()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(isChosen ? 0.1 : 0)))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: spoken))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     @ViewBuilder private func inside(_ program: ProgramShown) -> some SwiftUI.View {

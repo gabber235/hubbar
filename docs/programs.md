@@ -7,7 +7,7 @@ A program decides what a menu bar item shows, and what opens under it. It is a t
 `hubbarctl` teaches itself. Start with `hubbarctl help`, then `hubbarctl learn`. The loop:
 
 ```sh
-hubbarctl connections                      # what there is to read
+hubbarctl connections                      # what there is to read, and what each still needs
 hubbarctl example machines > new.hub       # or: hubbarctl get NAME > new.hub
 hubbarctl check new.hub                    # builds? what does it ask for, remember, show?
 hubbarctl draw new.hub new.png --on NAME   # on what the app recorded, or on a file you write
@@ -40,7 +40,7 @@ The app looks at the files every two seconds. A changed program takes over with 
 
 A program names what it wants, and hubbar fetches it. The program never sees an address or a key.
 
-- **`machines`**: every machine set up in the studio, by name, as `hubbar-node` answers.
+- **`machines`**: every machine you connected, by name, as `hubbar-node` answers.
 - **`accounts`**: every account of your hubs, with `hub`, `provider`, and `usage` and `resets` exactly as the provider answers. Names of fields hubbar does not know elsewhere are there too.
 - **`budgets`**, **`credits`**, **`usage`** and **`machine-history`**: what hubbar itself worked out and keeps, such as forecasts, spending, the past weeks per account and a machine's last 6 hours. Read from memory and disk, so asking often costs nothing outside.
 - **`work`**: what the agents of T3 Code on this Mac work on. `running` has each agent at work with what it `spent` and what it will probably still use: half the time at most `expected`, 4 times out of 5 at most `careful`. `pieces` has the last 40 threads you worked on in the past two weeks, with their helpers and what they cost in the past three, `providers` the sums, and `rates` what one percent of each limit is worth in dollars. See [What work costs](#what-work-costs).
@@ -54,7 +54,38 @@ A program names what it wants, and hubbar fetches it. The program never sees an 
 }
 ```
 
-A `file` is a JSON file on this Mac, for what a script or another app writes down. `{secret}` is the password of the Keychain item with service `com.seamlezz.hubbar` and account `connection:weather`. For a part of an `each` the account is `connection:sites.blog`.
+A `file` is a JSON file on this Mac, for what a script or another app writes down.
+
+**Fields of its own.** Whoever writes a connection can leave places open, and hubbar asks for them on its Connections page:
+
+```json
+{
+  "weather": {
+    "title": "Weather",
+    "url": "https://api.example.com/now?city={city}",
+    "headers": { "Authorization": "Bearer {key}" },
+    "fields": [
+      { "name": "city", "label": "City", "value": "Utrecht" },
+      { "name": "key", "label": "API key", "secret": true, "help": "https://example.com/keys" }
+    ]
+  }
+}
+```
+
+A field may have `choices`, and `"optional": true`. A field at the very start of the `url` is the whole address; anywhere else it is one part and can't become more. `{secret}` without a field is a key called Key.
+
+**Agents set things up through the running app:**
+
+```sh
+hubbarctl connect weather city=Delft              # fill in a field
+hubbarctl connect --new machine name=forge url=http://forge.example.net:9410
+print-the-key | hubbarctl secret weather key      # keep a key, which nothing can read back
+hubbarctl ask weather                             # ask the person for what is missing, and wait
+```
+
+- **A key is never in a file**, in what `hubbarctl` shows, or in a recording. It goes through a socket only your account can open, and the app puts it into the Keychain.
+- **A key belongs to one address**: the scheme, host and port it was given for. When a file or an agent changes that address, the key stays here until you allow it on the Connections page. An agent that gives a new key along may use that one. The same goes for the keys of [actions](#actions), and a server that redirects elsewhere gets no key along.
+- **This guards against a changed address, not against everything.** A program that runs as you can still ask macOS for your Keychain, and macOS then asks you.
 
 Everything that reads the same address shares one answer, the studio included, so a second program asks nobody a second time.
 
@@ -96,7 +127,7 @@ A program can't do anything by itself. A button may carry `request("machine.rest
 
 - **`programs`** are the only ones that may. **`only`** limits what a program can fill in, and the host of the address is never one of those things.
 - **You are asked first**, in the menu, unless `ask` is `false`. Closing the menu means no.
-- **`{secret}`** is the password of the Keychain item with service `com.seamlezz.hubbar` and account `action:machine.restart`.
+- **`{secret}`** is a key you give on the Connections page, or an agent with `hubbarctl secret action:machine.restart`.
 - **`open`** (an https address) and **`copy`** (text) need no `url`. `refresh` needs no permission.
 - What came of it goes back to the program and into its recording, so a replay shows it without doing it again.
 
@@ -124,7 +155,7 @@ One rule is behind most choices here: **the runtime knows no best machine, no ri
 | Module | What it does |
 | --- | --- |
 | `HubbarProgram` | The language, the graph it builds, working it out, explaining, and the libraries in `Library/*.hub` |
-| `HubbarHost` | Connections, actions, waking, recording, storing, undoing, moving studio items |
+| `HubbarHost` | Connections, their keys, the line to `hubbarctl`, actions, waking, recording, storing, undoing, moving studio items |
 | `HubbarUI/Programs` | Draws a surface, for the app and for pictures alike, and the window that looks into a program |
 | `HubbarCLI` | `hubbarctl` |
 | `Hubbar/ProgramItems` | The menu bar items and their menus |

@@ -124,3 +124,11 @@ public extension Graph {
     /// Any word that is worked out by a node, the outermost first.
     func mark(of node: NodeID) -> CodeMark? { code.filter { $0.node == node }.min { $0.calls.count < $1.calls.count } }
 }
+
+extension Graph {
+    /// The name of the connection a word stands for, as in `source("weather")`.
+    public func connection(of mark: CodeMark) -> String? {
+        guard let node = mark.node, case let .source(name, _) = nodes[node].operation else { return nil }
+        return name
+    }
+}

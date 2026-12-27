@@ -89,6 +89,19 @@ struct ConnectionDeskTests {
         #expect(throws: ConnectionProblem.self) { try bad.request(["k": "evil"]) }
     }
 
+    @Test func `a tile says how much was read, and what went wrong`() async throws {
+        try await withDesk(#"{"notes": {"file": "/nowhere/notes.json"}}"#) { desk, _, _, folder in
+            await desk.read("connection:notes")
+            #expect(desk.part("connection:notes")?.problem == "There is no such file")
+            let notes = folder.appending(path: "notes.json")
+            try Data(#"{"at": 1, "open_notes": [1, 2, 3], "old": [1]}"#.utf8).write(to: notes)
+            try Data("{\"notes\": {\"file\": \"\(notes.path)\"}}".utf8).write(to: folder.appending(path: "connections.json"))
+            await desk.read("connection:notes")
+            #expect(desk.part("connection:notes")?.says == "3 open notes")
+            #expect(desk.part("connection:notes")?.problem == nil)
+        }
+    }
+
     @Test func `a key written in the file is refused`() async throws {
         try await withDesk(#"{"w": {"url": "https://w.test/?k={key}", "fields": [{"name": "key", "secret": true, "value": "oops"}]}}"#) { desk, _, _, _ in
             #expect(desk.part("connection:w")?.problem?.contains("hubbarctl secret w key") == true)

@@ -67,7 +67,7 @@ public actor Connections {
     /// Read from the Keychain once, and again after a key was refused, each with where it may go.
     private var known: [String: (key: String, address: KeyAddress?)] = [:]
     /// How the last read of each went, and of each part of one that has several.
-    private(set) var last: [String: (at: Date, problem: String?)] = [:]
+    private(set) var last: [String: (at: Date, problem: String?, says: String?)] = [:]
 
     /// `own` is what hubbar works out itself, which only the app has.
     public init(config: ConfigStore = ConfigStore(), secrets: any SecretStore = LoginKeychain(), replies: SharedReplies = SharedReplies(), own: OwnSources? = nil) {
@@ -107,15 +107,22 @@ public actor Connections {
             return .reply(reply)
         } catch {
             let words = ConnectionProblem(error).words
-            last[name] = (Date(), words)
+            last[name] = (Date(), words, nil)
             return .failure(words)
         }
     }
 
     private func note(_ name: String, _ reply: JSON) {
-        last[name] = (Date(), nil)
+        last[name] = (Date(), nil, Self.says(reply))
         guard case let .object(parts) = reply else { return }
-        for (part, value) in parts { if case let .failed(words) = value { last["\(name).\(part)"] = (Date(), words) } else { last["\(name).\(part)"] = (Date(), nil) } }
+        for (part, value) in parts { if case let .failed(words) = value { last["\(name).\(part)"] = (Date(), words, nil) } else { last["\(name).\(part)"] = (Date(), nil, Self.says(value)) } }
+    }
+
+    /// A reply in a few words: its longest list, counted.
+    private static func says(_ reply: JSON) -> String? {
+        guard case let .object(fields) = reply else { return nil }
+        let lists = fields.compactMap { name, value in if case let .list(items) = value, !items.isEmpty { (name: name, count: items.count) } else { nil } }
+        return lists.max { ($0.count, $1.name) < ($1.count, $0.name) }.map { "\($0.count) \($0.name.replacing("_", with: " "))" }
     }
 
     /// Reads every key from the Keychain again, after one changed.
