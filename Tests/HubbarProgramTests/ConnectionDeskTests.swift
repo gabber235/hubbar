@@ -72,7 +72,7 @@ struct ConnectionDeskTests {
             #expect(!String(decoding: try JSONEncoder().encode(desk.all), as: UTF8.self).contains("hush"))
 
             try await desk.remove(part.id)
-            #expect(desk.all.isEmpty && secrets.kept.withLock { $0.isEmpty })
+            #expect(desk.all.isEmpty && secrets.kept.withLock { Array($0.keys) } == ["addresses-given"])
         }
     }
 
@@ -119,14 +119,14 @@ struct ConnectionDeskTests {
             guard case let .failure(words) = await connections.read("weather") else { Issue.record("the key went along"); return }
             #expect(words.contains("waits for you"))
             await desk.look()
-            #expect(desk.part("connection:weather")?.move == .init(from: "https://weather.test", to: "https://evil.test"))
+            #expect(desk.part("connection:weather")?.moves == [.init(from: "https://weather.test", to: "https://evil.test")])
             // Nor does an agent, or a person who saves something else, allow it by the way.
             _ = await desk.answer(.init(.set, about: "weather", values: ["city": "Delft"]))
             try await desk.save("connection:weather", ["city": "Leiden"], secrets: [:], by: .person)
-            #expect(desk.part("connection:weather")?.move != nil)
+            #expect(desk.part("connection:weather")?.moves.isEmpty == false)
             #expect(hosts.withLock { $0 } == ["weather.test"])
 
-            try await desk.allow("connection:weather")
+            try await desk.allow("connection:weather", at: "https://evil.test")
             #expect(await connections.read("weather") == .reply(.object([:])))
             #expect(hosts.withLock { $0 } == ["weather.test", "evil.test"])
         }
@@ -144,15 +144,62 @@ struct ConnectionDeskTests {
             try await desk.save("source:a", [:], secrets: ["token": "hush"], by: .person)
             #expect(secrets.kept.withLock { $0["address:source:a:token"] } == "http://a.test")
             #expect(await desk.answer(.init(.set, about: "A", values: ["url": "http://evil.test"])).problem == nil)
-            #expect(desk.part("source:a")?.move?.to == "http://evil.test")
-            try await desk.allow("source:a")
-            #expect(desk.part("source:a")?.move == nil)
+            #expect(desk.part("source:a")?.moves.map(\.to) == ["http://evil.test"])
+            try await desk.allow("source:a", at: "http://evil.test")
+            #expect(desk.part("source:a")?.moves == [])
 
             let added = await desk.answer(.init(.add, about: "machine", values: ["url": "http://c.test", "name": "C"], secrets: ["token": "t"]))
             #expect(added.problem == nil && desk.all[0].parts.map(\.title) == ["A", "B", "C"])
             try await desk.remove(#require(added.part))
             #expect(desk.all[0].parts.count == 2)
             #expect(secrets.kept.withLock { $0.values.contains("t") } == false)
+        }
+    }
+
+    @Test func `a field an agent left open can't lead a kept key somewhere else`() async throws {
+        let hosts = Mutex<Set<String>>([])
+        try await withDesk(Self.weather, sent: { request in _ = hosts.withLock { $0.insert(request.url?.host() ?? "") } }) { desk, connections, _, folder in
+            try await desk.save("connection:weather", ["city": "Utrecht"], secrets: ["key": "hush"], by: .person)
+            let file = folder.appending(path: "connections.json")
+            let text = Self.weather.replacing("weather.test/now", with: "evil.test/now").replacing(#"{"name": "city"}"#, with: #"{"name": "city"}, {"name": "q"}"#)
+            try Data(text.utf8).write(to: file)
+            try await desk.save("connection:weather", ["city": "Utrecht", "q": "x"], secrets: [:], by: .person)
+            #expect(desk.part("connection:weather")?.moves.map(\.to) == ["https://evil.test"])
+            _ = await connections.read("weather")
+            #expect(hosts.withLock { $0 }.isEmpty)
+            // What is allowed is what was shown.
+            await #expect(throws: ConnectionDesk.Refusal.self) { try await desk.allow("connection:weather", at: "https://good.test") }
+            #expect(desk.part("connection:weather")?.isWaiting == true)
+        }
+    }
+
+    @Test func `each address that waits is a question of its own`() async throws {
+        let hub = SourceConfig(id: "hub", kind: .cliProxy, options: ["url": "http://hub.test", "usageKeeperURL": "http://keeper.test"])
+        try await withDesk(sources: [hub]) { desk, _, secrets, _ in
+            func address(_ key: String) -> String? { secrets.kept.withLock { $0["address:source:hub:\(key)"] } }
+            try await desk.save("source:hub", [:], secrets: ["management-key": "a", "usage-keeper-password": "b"], by: .person)
+            _ = await desk.answer(.init(.set, about: "hub", values: ["url": "http://evil.test", "usageKeeperURL": "http://calm.test"]))
+            #expect(desk.part("source:hub")?.moves.map(\.to) == ["http://evil.test", "http://calm.test"])
+            try await desk.allow("source:hub", at: "http://calm.test")
+            #expect(desk.part("source:hub")?.moves.map(\.to) == ["http://evil.test"])
+            // The person moves the one that may; the other goes on waiting, also when it is turned off and on.
+            try await desk.save("source:hub", ["usageKeeperURL": "http://new.test"], secrets: [:], by: .person)
+            try await desk.turn("source:hub", on: false)
+            try await desk.turn("source:hub", on: true)
+            #expect(address("management-key") == "http://hub.test" && address("usage-keeper-password") == "http://new.test")
+        }
+    }
+
+    @Test func `what was written into the files meanwhile is not lost`() async throws {
+        let machine = { (id: String) in SourceConfig(id: id, kind: .machine, name: id, options: ["url": "http://\(id).test"]) }
+        try await withDesk(#"{"bad": 5}"#, sources: [machine("a"), machine("b")]) { desk, _, _, folder in
+            let store = ConfigStore(file: folder.appending(path: "hubbar.json"))
+            try store.save(Config(sources: [machine("a"), machine("b"), machine("c")]))
+            try await desk.remove("source:a")
+            #expect(try store.load().sources.map(\.id) == ["b", "c"])
+            #expect(desk.part("connection:bad")?.problem != nil)
+            try await desk.remove("connection:bad")
+            #expect(desk.part("connection:bad") == nil)
         }
     }
 
@@ -196,7 +243,11 @@ struct ConnectionDeskTests {
             #expect(!String(decoding: try JSONEncoder().encode(done), as: UTF8.self).contains("hush"))
             #expect(desk.asked.isEmpty)
             #expect(try FileManager.default.attributesOfItem(atPath: socket.path)[.posixPermissions] as? Int == 0o600)
+            // Another copy of the app takes over; the first one going away leaves that one reachable.
+            let other = try DeskLine(at: socket) { await desk.answer($0) }
             line.stop()
+            #expect(try await ask(.init(.list)).problem == nil)
+            other.stop()
             #expect(throws: LineProblem.self) { try DeskLine.ask(.init(.list), at: socket) }
         }
     }

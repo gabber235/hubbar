@@ -49,8 +49,8 @@ public struct BoundKeys: Sendable {
         guard own == wanted else { throw KeyMoved(from: own, to: wanted) }
     }
 
-    /// Whether there is a key at all, and whether it may go to `url`.
-    public func has(_ item: KeychainItem) throws -> Bool { try store.read(item)?.isEmpty == false }
+    /// Whether there is a key at all, without reading it.
+    public func has(_ item: KeychainItem) throws -> Bool { try store.has(item) }
 
     /// Keeps a key for one address. The key goes first: until its address follows, it goes nowhere new.
     public func write(_ key: String, to item: KeychainItem, for url: URL) throws {
@@ -58,6 +58,12 @@ public struct BoundKeys: Sendable {
         try store.write(key, to: item)
         guard try store.read(item) == key else { throw SecretError.notKept(key: "key") }
         try allow(item, at: url)
+    }
+
+    /// Whether the key may go to `url` now.
+    public func mayGo(_ item: KeychainItem, to url: URL) throws -> Bool {
+        do { try check(item, for: url) } catch is KeyMoved { return false }
+        return true
     }
 
     public func allow(_ item: KeychainItem, at url: URL) throws {

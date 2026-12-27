@@ -44,7 +44,7 @@ extension Connections {
             part.place = KeyAddress(url)?.description
             for field in call.fields {
                 guard let item = field.key, try keys.has(item) else { continue }
-                do { try keys.check(item, for: url) } catch let moved as KeyMoved { part.move = .init(moved) }
+                do { try keys.check(item, for: url) } catch let moved as KeyMoved { if !part.moves.contains(.init(moved)) { part.moves.append(.init(moved)) } }
             }
         } catch { part.problem = ConnectionProblem(error).words }
         return status(of: name, in: part)
@@ -81,7 +81,8 @@ extension Connections {
         }
         for field in secrets.keys where one.allFields.first(where: { $0.name == field })?.isSecret != true { throw ConnectionProblem("has no key \"\(field)\"\(Self.known(one))") }
 
-        let before = Self.address(one, name)
+        let following = who == .person ? Self.address(one, name).map { before in Self.kept(one, name).filter { (try? keys.mayGo($0, to: before)) == true } } ?? [] : []
+        let before = Self.address(one, name).flatMap(KeyAddress.init)
         if !values.isEmpty {
             try edit { document in
                 Self.change(&document, path[...]) { entry in
@@ -98,31 +99,39 @@ extension Connections {
         let url = try secrets.isEmpty ? try? call.address() : call.address()
         guard let url else { return }
         for (field, key) in secrets { try keys.write(key, to: WrittenConnection.item(field, of: name), for: url) }
-        // Saving something else is no answer to an address that waits for one.
-        if who == .person, KeyAddress(url) != before { try allow(call, at: url) }
+        // A person who changes the address means the keys to go along that could go to the old one. Saving
+        // something else is no answer for a key that waits.
+        if KeyAddress(url) != before { for item in following { try keys.allow(item, at: url) } }
     }
 
-    private static func address(_ one: WrittenConnection, _ name: String) -> KeyAddress? {
+    private static func kept(_ one: WrittenConnection, _ name: String) -> [KeychainItem] { one.allFields.filter(\.isSecret).map { WrittenConnection.item($0.name, of: name) } }
+
+    private static func address(_ one: WrittenConnection, _ name: String) -> URL? {
         guard case let .http(call)? = try? one.connection(name) else { return nil }
-        return (try? call.address()).flatMap(KeyAddress.init)
+        return try? call.address()
     }
 
     private static func known(_ one: WrittenConnection) -> String { one.allFields.isEmpty ? ". It has none to fill in" : ". There is: \(one.allFields.map(\.name).joined(separator: " "))" }
 
-    /// Lets every key of a connection go to where it asks now. Only the person can say so.
-    func allow(_ id: String) throws {
+    /// Lets the keys of a connection go to `address`, if that is still where it asks. Only the person can
+    /// say so.
+    func allow(_ id: String, at address: String) throws {
         guard case let .http(call) = try find(id).one.connection(String(id.dropFirst(Self.prefix.count))) else { return }
-        try allow(call, at: call.address())
-        forget()
-    }
-
-    private func allow(_ call: Call, at url: URL) throws {
+        let url = try call.address()
+        guard KeyAddress(url)?.description == address else { throw ConnectionProblem.changed }
         for case let item? in call.fields.map(\.key) where try keys.has(item) { try keys.allow(item, at: url) }
+        forget()
     }
 
     /// Takes a connection out of the file, and its keys out of the Keychain.
     func remove(_ id: String) throws {
-        let (path, one) = try find(id), name = String(id.dropFirst(Self.prefix.count))
+        let name = String(id.dropFirst(Self.prefix.count))
+        // One that is written wrong can go too. What keys it had can't be told.
+        guard let (path, one) = try? find(id) else {
+            guard try document()[name] != nil else { throw ConnectionProblem("there is no such connection") }
+            try edit { $0[name] = nil }
+            return forget()
+        }
         try edit { document in
             if path.count == 1 { document[path[0]] = nil } else { Self.change(&document, path.dropLast()) { $0[path[path.count - 1]] = nil } }
         }

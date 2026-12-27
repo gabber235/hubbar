@@ -85,6 +85,8 @@ public final class DeskLine: Sendable {
 
     private let source: any DispatchSourceRead
     private let file: URL
+    /// Tells its own socket from one another copy of the app put there since.
+    private let made: ino_t
 
     /// Listens until it goes away.
     public init(at file: URL = DeskLine.usual, answer: @escaping @Sendable (DeskRequest) async -> DeskAnswer) throws {
@@ -107,6 +109,7 @@ public final class DeskLine: Sendable {
         source.resume()
         self.source = source
         self.file = file
+        made = Self.number(of: file)
     }
 
     deinit { stop() }
@@ -114,7 +117,12 @@ public final class DeskLine: Sendable {
     public func stop() {
         guard !source.isCancelled else { return }
         source.cancel()
-        unlink(file.path)
+        if Self.number(of: file) == made { unlink(file.path) }
+    }
+
+    private static func number(of file: URL) -> ino_t {
+        var about = stat()
+        return lstat(file.path, &about) == 0 ? about.st_ino : 0
     }
 
     private static func serve(_ caller: Int32, _ answer: @escaping @Sendable (DeskRequest) async -> DeskAnswer) {

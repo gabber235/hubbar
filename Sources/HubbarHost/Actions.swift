@@ -145,7 +145,7 @@ public actor Actions {
             if !part.fields[0].isSet { part.missing = ["Key"] }
             if let url = Self.address(of: grant) {
                 part.place = KeyAddress(url)?.description
-                if part.missing.isEmpty { do { try keys.check(Self.item(name), for: url) } catch let moved as KeyMoved { part.move = .init(moved) } }
+                if part.missing.isEmpty { do { try keys.check(Self.item(name), for: url) } catch let moved as KeyMoved { part.moves = [.init(moved)] } }
             } else { part.problem = "actions.json: its url needs a fixed address" }
             return ConnectionShown(id: Self.prefix + name, title: name, names: [], parts: [part])
         }
@@ -156,7 +156,10 @@ public actor Actions {
         try keys.write(key, to: Self.item(String(id.dropFirst(Self.prefix.count))), for: url)
     }
 
-    func allow(_ id: String) throws { if let url = try address(id) { try keys.allow(Self.item(String(id.dropFirst(Self.prefix.count))), at: url) } }
+    func allow(_ id: String, at address: String) throws {
+        guard let url = try self.address(id), KeyAddress(url)?.description == address else { throw ConnectionProblem.changed }
+        try keys.allow(Self.item(String(id.dropFirst(Self.prefix.count))), at: url)
+    }
 
     private func address(_ id: String) throws -> URL? { try grants()[String(id.dropFirst(Self.prefix.count))].flatMap(Self.address) }
 

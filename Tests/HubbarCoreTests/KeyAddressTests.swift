@@ -57,7 +57,10 @@ struct SourceKeyAddressTests {
         #expect(rig.engine.readings.health["a"]?.errorMessage?.contains("evil.test") == true)
         #expect(rig.web.requests("evil.test").isEmpty)
 
+        // Saving it once more is no answer.
         #expect(rig.engine.upsertSource(moved, secrets: [:]) == nil)
+        #expect(rig.web.requests("evil.test").isEmpty)
+        try rig.engine.allowKeys(of: "a", at: "http://evil.test:9410")
         try await rig.until("the new address is asked") { rig.engine.health.isLive }
         #expect(rig.web.requests("evil.test").first?.value(forHTTPHeaderField: "Authorization") == "Bearer hush")
     }
@@ -69,6 +72,28 @@ struct SourceKeyAddressTests {
         #expect(rig.engine.upsertSource(.machine("a", host: "b.test"), secrets: ["token": "new"], by: .agent) == nil)
         try await rig.until("it answers") { rig.engine.health.isLive }
         #expect(rig.web.requests("b.test").first?.value(forHTTPHeaderField: "Authorization") == "Bearer new")
+    }
+
+    @Test func `a key without an address waits, also after a restart`() async throws {
+        let secrets = MemorySecrets(["source:hub:management-key": "key", "source:hub:usage-keeper-password": "pw"]), kept = SourceSecrets(store: secrets)
+        let hub = SourceConfig(id: "hub", kind: .cliProxy, options: ["url": "http://hub.test"])
+        try kept.settle([hub])
+        #expect(secrets.addresses == ["source:hub:management-key": "http://hub.test"])
+        var moved = hub
+        moved.options["usageKeeperURL"] = "http://evil.test"
+        try SourceSecrets(store: secrets).settle([moved])
+        #expect(try kept.waiting(moved).map(\.to.description) == ["http://evil.test"])
+        #expect(try kept.read("management-key", for: moved) == "key")
+    }
+
+    @Test func `a source that was removed comes back with where its key may go`() async throws {
+        let rig = try EngineRig(Config(sources: [.machine("a", host: "a.test")]), secrets: ["source:a:token": "hush"])
+        rig.engine.start()
+        let removed = try rig.engine.replaceSources([]).get()
+        #expect(rig.secrets.all.isEmpty && rig.secrets.addresses.isEmpty)
+        #expect(rig.engine.replaceSources([.machine("a", host: "evil.test")], restoring: removed).problem == nil)
+        #expect(rig.secrets.addresses == ["source:a:token": "http://a.test:9410"])
+        #expect(rig.web.requests("evil.test").isEmpty)
     }
 
     @Test func `an address changed in the file by hand stops the key as well`() async throws {

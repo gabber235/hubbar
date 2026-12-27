@@ -168,17 +168,14 @@ public final class HubbarEngine {
     /// Gives keys from before they had an address the one in use. Tried until the Keychain lets it, and
     /// with the config as it was, so no change can bring an address of its own along.
     private func settle(_ config: Config) {
-        guard !isSettled, !config.sources.isEmpty else { return }
-        do {
-            for source in config.sources { try dependencies.secrets.settle(source) }
-            isSettled = true
-        } catch {}
+        guard !isSettled else { return }
+        isSettled = (try? dependencies.secrets.settle(config.sources)) != nil
     }
 
     /// Takes over `config`. Only sources that differ, or are named in `changed`, start anew; the
     /// others go on with all they know.
     private func apply(_ config: Config, changed: Set<String> = []) {
-        settle(self.config)
+        if !self.config.sources.isEmpty { settle(self.config) }
         self.config = config
         openHistory()
         let wanted = Dictionary(config.sources.filter(\.enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -343,8 +340,8 @@ public final class HubbarEngine {
     /// Saves a source, new or changed, with the secrets typed for it, and starts reading it anew.
     /// Returns why it could not, or nil.
     ///
-    /// A person who changes an address means the saved keys to go there too. An agent can only have
-    /// a key go there that it gives along; the others wait for the person.
+    /// A person who changes an address means the saved key to go there too, if it could go to the old
+    /// one. An agent can only have a key go there that it gives along; the others wait for the person.
     public func upsertSource(_ source: SourceConfig, secrets: [String: String], by who: Editor = .person) -> String? {
         do {
             let old = try dependencies.config.load()
@@ -355,13 +352,13 @@ public final class HubbarEngine {
                 config.sources.append(source)
             }
             let typed = secrets.filter { !$0.value.isEmpty }
+            let following = who == .agent ? [] : old.sources.first { $0.id == source.id }.map { dependencies.secrets.following(from: $0, to: source) } ?? []
             // Without a new key the Keychain is not needed, so a locked one stops no other edit.
             try save(config, over: old, secretsOf: typed.isEmpty ? [] : [source.id]) { _ in
                 for (key, value) in typed { try dependencies.secrets.write(value, key, of: source.id) }
             } after: { _ in
-                let keys = SourceKinds.adapter(for: source.kind)?.declaration.secrets.map(\.key) ?? []
-                // A locked Keychain stops no edit that brings no key: then the key itself can't go anywhere either.
-                do { try dependencies.secrets.allow(keys.filter { typed[$0] != nil || who == .person }, for: source) } catch { if !typed.isEmpty { throw error } }
+                // A locked Keychain stops no edit that brings no key: its keys then wait for the person.
+                do { try dependencies.secrets.allow(Array(typed.keys) + following, for: source) } catch { if !typed.isEmpty { throw error } }
             }
             configProblem = nil
             apply(config, changed: [source.id])
@@ -370,6 +367,20 @@ public final class HubbarEngine {
         } catch {
             return "Could not save the source: \(error.localizedDescription)"
         }
+    }
+
+    /// Lets the keys of a source go to `address`, if that is where it sends them now.
+    public func allowKeys(of id: String, at address: String) throws {
+        reload()
+        guard let source = config.sources.first(where: { $0.id == id }) else { return }
+        try dependencies.secrets.allow(SourceKinds.adapter(for: source.kind)?.declaration.secrets.map(\.key) ?? [], for: source, at: address)
+        apply(config, changed: [id])
+    }
+
+    /// Takes over what was changed in the file by hand. One that can't be read changes nothing.
+    public func reload() {
+        guard configProblem == nil, let config = try? dependencies.config.load(), config != self.config else { return }
+        apply(config)
     }
 
     /// Replaces every source at once, in the order given. The secrets of a source that goes leave the
@@ -386,7 +397,6 @@ public final class HubbarEngine {
             let had = try save(config, over: old, secretsOf: gone.union(returning.keys)) { change in
                 for (id, secrets) in returning { try change.set(secrets, of: id) }
             } after: { change in
-                for source in sources { if let back = returning[source.id] { try dependencies.secrets.allow(back.keys, for: source) } }
                 for id in gone { try change.set([:], of: id) }
             }
             configProblem = nil
@@ -425,9 +435,12 @@ public final class HubbarEngine {
     }
 
     /// Tries a source once as the person has it in an editor, with the secrets typed there or the saved
-    /// ones. They ask for that address themselves.
+    /// ones. An address they typed they ask for themselves; one that was saved needs to be allowed.
     public func testSource(_ source: SourceConfig, secrets typed: [String: String]) async -> SourceCheck {
-        let saved = SourceKinds.adapter(for: source.kind)?.declaration.secrets.reduce(into: [:]) { $0[$1.key] = try? dependencies.secrets.read($1.key, of: source.id) } ?? [:]
+        let saved = SourceKinds.adapter(for: source.kind)?.declaration.secrets.reduce(into: [String: String]()) { found, secret in
+            let isSaved = config.sources.contains { SourceSecrets.address(of: secret.key, in: $0) == SourceSecrets.address(of: secret.key, in: source) && $0.id == source.id }
+            found[secret.key] = isSaved ? try? dependencies.secrets.read(secret.key, for: source) : try? dependencies.secrets.read(secret.key, of: source.id)
+        } ?? [:]
         let secrets = saved.merging(typed.filter { !$0.value.isEmpty }) { _, typed in typed }
         return await SourceCheck.run(source, secrets: secrets, access: access(history: nil), now: dependencies.clock.now())
     }

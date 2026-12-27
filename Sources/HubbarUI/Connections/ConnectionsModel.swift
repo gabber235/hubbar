@@ -12,7 +12,7 @@ public struct ConnectionsActions {
     let look: () async -> Void
     let save: (_ part: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void
     let add: (_ kind: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void
-    let allow: (_ part: String) async throws -> Void
+    let allow: (_ part: String, _ address: String) async throws -> Void
     let remove: (_ part: String) async throws -> Void
     let turn: (_ part: String, _ on: Bool) async throws -> Void
     let read: (_ part: String) async -> Void
@@ -21,7 +21,7 @@ public struct ConnectionsActions {
         all: @escaping () -> [ConnectionShown], problem: @escaping () -> String? = { nil }, kinds: [ConnectionKind], look: @escaping () async -> Void,
         save: @escaping (_ part: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void,
         add: @escaping (_ kind: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void,
-        allow: @escaping (_ part: String) async throws -> Void, remove: @escaping (_ part: String) async throws -> Void,
+        allow: @escaping (_ part: String, _ address: String) async throws -> Void, remove: @escaping (_ part: String) async throws -> Void,
         turn: @escaping (_ part: String, _ on: Bool) async throws -> Void, read: @escaping (_ part: String) async -> Void
     ) {
         self.all = all
@@ -128,7 +128,7 @@ public final class ConnectionsModel {
         }
     }
 
-    func allow(_ id: String) async { await perform(id) { [self] in try await actions.allow(id) } }
+    func allow(_ id: String, at address: String) async { await perform(id) { [self] in try await actions.allow(id, address) } }
     func turn(_ id: String, on: Bool) async { await perform(id) { [self] in try await actions.turn(id, on) } }
     func read(_ id: String) async { await perform(id) { [self] in await actions.read(id) } }
 

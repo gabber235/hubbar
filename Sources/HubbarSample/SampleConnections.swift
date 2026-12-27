@@ -12,7 +12,7 @@ public extension Sample {
             all: { desk.all }, kinds: SampleDesk.kinds, look: {},
             save: { desk.save($0, $1, $2) },
             add: { kind, values, _ in desk.add(kind, values) },
-            allow: { id in desk.change(id) { $0.move = nil } },
+            allow: { id, address in desk.change(id) { $0.moves.removeAll { $0.to == address } } },
             remove: { id in desk.remove(id) },
             turn: { id, on in desk.change(id) { $0.isOn = on } },
             read: { _ in }
@@ -41,7 +41,7 @@ private final class SampleDesk {
             return part
         }
         var forge = part("source:forge", "Forge", "Forge", Self.machine("Forge", "http://forge.test:9410", hasToken: true))
-        if waits { (forge.move, forge.readAt) = (.init(from: "http://forge.test:9410", to: "https://forge.example.net"), nil) }
+        if waits { (forge.moves, forge.readAt) = ([.init(from: "http://forge.test:9410", to: "https://forge.example.net")], nil) }
         var tides = part("connection:tides", "Tides", nil, place: "https://tides.test")
         (tides.problem, tides.readAt) = ("Took too long to answer", nil)
         all = [

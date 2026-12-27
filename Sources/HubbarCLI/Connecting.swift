@@ -47,7 +47,7 @@ private func told(_ one: ConnectionShown) -> String {
 }
 
 private func told(_ part: ConnectionShown.Part) -> String {
-    let state = if !part.isOn { "turned off" } else if !part.missing.isEmpty { "NEEDS \(part.missing.joined(separator: ", "))" } else if let move = part.move { "WAITS until the person allows \(move.to)" }
+    let state = if !part.isOn { "turned off" } else if !part.missing.isEmpty { "NEEDS \(part.missing.joined(separator: ", "))" } else if !part.moves.isEmpty { "WAITS until the person allows \(part.moves.map(\.to).joined(separator: " and "))" }
         else if let problem = part.problem { "FAILS \(problem)" } else if let at = part.readAt { "read \(ageWords(since: at, now: Date()))" } else { "not read yet" }
     return (["  \(part.name)\(part.title == part.name ? "" : " (\(part.title))"): \(state)\(part.place.map { ", \($0)" } ?? "")"] + part.fields.map { field in
         "    \(field.id)\(field.input == .secret ? ": \(field.isSet ? "a key is kept" : "no key")" : " = \(field.value)")\(field.choices.isEmpty ? "" : ", one of \(field.choices.map(\.value).joined(separator: " "))")"

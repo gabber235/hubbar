@@ -44,6 +44,7 @@ public final class ConnectionDesk {
 
     /// Looks at the files, the Keychain and what was read last.
     public func look() async {
+        engine.reload()
         var found = sources(), problems: [String] = []
         do { found += try await connections.shown() } catch { problems.append(ConnectionProblem(error).words) }
         do { found += try await actions.shown() } catch { problems.append(ConnectionProblem(error).words) }
@@ -73,11 +74,11 @@ public final class ConnectionDesk {
         var part = Part(id: Self.source + source.id, title: source.displayName)
         part.canTurnOff = true
         part.isOn = source.enabled
-        part.fields = Self.fields(of: declaration, in: source) { [keys] in (try? keys.read($0, of: source.id))?.isEmpty == false }
+        part.fields = Self.fields(of: declaration, in: source) { [keys] in (try? keys.has($0, of: source.id)) == true }
         part.missing = part.fields.filter { $0.isRequired && !$0.isSet }.map(\.label)
         guard source.enabled, part.missing.isEmpty else { return part }
-        for secret in declaration.secrets { do { _ = try keys.read(secret.key, for: source) } catch let moved as KeyMoved { part.move = .init(moved) } catch {} }
-        guard part.move == nil else { return part }
+        for moved in (try? keys.waiting(source)) ?? [] where !part.moves.contains(.init(moved)) { part.moves.append(.init(moved)) }
+        guard part.moves.isEmpty else { return part }
         let readings = engine.readings
         part.problem = readings.health[source.id]?.errorMessage
         part.readAt = readings.lastSeen[source.id]
@@ -164,9 +165,7 @@ public final class ConnectionDesk {
             }
         }
         for key in secrets.keys where !declaration.secrets.contains(where: { $0.key == key }) { throw Refusal("There is no key \"\(key)\"\(declaration.secrets.isEmpty ? "" : ". There is: \(declaration.secrets.map(\.key).joined(separator: " "))")") }
-        // Saving something else is no answer to an address that waits for one.
-        let isMoved = declaration.secrets.contains { declaration.address(of: $0, in: old) != declaration.address(of: $0, in: source) }
-        if let problem = engine.upsertSource(source, secrets: secrets, by: isMoved ? who : .agent) { throw Refusal(problem) }
+        if let problem = engine.upsertSource(source, secrets: secrets, by: who) { throw Refusal(problem) }
     }
 
     private static func problem(with value: String, for setting: SourceDeclaration.Setting) -> String? {
@@ -180,11 +179,11 @@ public final class ConnectionDesk {
         }
     }
 
-    /// Lets the keys of a part go to the address it has now. For the person only.
-    public func allow(_ part: String) async throws {
-        if part.hasPrefix(Self.source) {
-            if let problem = engine.upsertSource(try source(part), secrets: [:], by: .person) { throw Refusal(problem) }
-        } else { try await told { if part.hasPrefix("action:") { try await actions.allow(part) } else { try await connections.allow(part) } } }
+    /// Lets the keys of a part go to the address the person was shown. For the person only.
+    public func allow(_ part: String, at address: String) async throws {
+        try await told {
+            if part.hasPrefix(Self.source) { try engine.allowKeys(of: String(part.dropFirst(Self.source.count)), at: address) } else if part.hasPrefix("action:") { try await actions.allow(part, at: address) } else { try await connections.allow(part, at: address) }
+        }
         await connections.forget()
         await look()
     }
@@ -218,12 +217,14 @@ public final class ConnectionDesk {
         guard let part = part(id) else { throw Refusal("There is no such connection.") }
         guard part.isWaiting else { return }
         guard asked.insert(id).inserted else { return }
-        tell?(part.move == nil ? "\(part.title) needs \(part.missing.count == 1 ? part.missing[0].lowercased() : "a few things")" : "\(part.title) has a new address", "Open hubbar and go to Connections.")
+        tell?(part.moves.isEmpty ? "\(part.title) needs \(part.missing.count == 1 ? part.missing[0].lowercased() : "a few things")" : "\(part.title) has a new address", "Open hubbar and go to Connections.")
     }
 
     public func part(_ id: String) -> Part? { all.lazy.flatMap(\.parts).first { $0.id == id } }
 
     private func source(_ part: String) throws -> SourceConfig {
+        // As the file has it, so nothing written there meanwhile is lost.
+        engine.reload()
         guard let source = engine.config.sources.first(where: { Self.source + $0.id == part }) else { throw Refusal("There is no such connection.") }
         return source
     }

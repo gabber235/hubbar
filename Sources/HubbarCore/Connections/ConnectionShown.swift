@@ -26,8 +26,8 @@ public struct ConnectionShown: Codable, Equatable, Identifiable, Sendable {
         public var fields: [Field]
         /// The labels of what has to be filled in before it can be read.
         public var missing: [String] = []
-        /// Set when a key waits for the person to allow its address.
-        public var move: Move?
+        /// The addresses keys wait to be allowed for. Each is a question of its own.
+        public var moves: [Move] = []
         public var problem: String?
         /// What it answered, in a few words.
         public var says: String?
@@ -44,10 +44,10 @@ public struct ConnectionShown: Codable, Equatable, Identifiable, Sendable {
         }
 
         /// Whether it waits for something to be filled in or allowed.
-        public var isWaiting: Bool { isOn && (!missing.isEmpty || move != nil) }
+        public var isWaiting: Bool { isOn && (!missing.isEmpty || !moves.isEmpty) }
     }
 
-    public struct Move: Codable, Equatable, Sendable {
+    public struct Move: Codable, Hashable, Sendable {
         /// Nil when the key was never sent anywhere.
         public var from: String?
         public var to: String

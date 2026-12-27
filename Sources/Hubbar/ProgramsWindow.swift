@@ -40,7 +40,7 @@ final class ProgramsWindow {
             look: { await desk.look() },
             save: { try await desk.save($0, $1, secrets: $2, by: .person) },
             add: { try await desk.add(.init(rawValue: $0), $1, secrets: $2, by: .person) },
-            allow: { try await desk.allow($0) },
+            allow: { try await desk.allow($0, at: $1) },
             remove: { try await desk.remove($0) },
             turn: { try await desk.turn($0, on: $1) },
             read: { await desk.read($0) }

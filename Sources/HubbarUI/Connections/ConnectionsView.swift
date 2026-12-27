@@ -155,7 +155,9 @@ private struct WaitingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let move = part.move { moved(move) } else {
+            ForEach(part.moves, id: \.self) { move in moved(move) }
+            if !part.moves.isEmpty, let trouble = model.troubles[part.id] { Trouble(trouble) }
+            if !part.missing.isEmpty {
                 HStack(alignment: .top, spacing: 30) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(verbatim: "\(part.title) needs \(part.missing.count == 1 ? part.missing[0].inSentence : "a few things")").font(Scale.number)
@@ -190,8 +192,7 @@ private struct WaitingCard: View {
             GridRow { Text(move.from == nil ? "It would go to" : "It would now go to").foregroundStyle(Palette.caption); Text(verbatim: move.to).fontWeight(.semibold).textSelection(.enabled) }
         }
         Text("If you or your agent didn't change this, don't allow it. Until you do, the key stays here.").foregroundStyle(Palette.caption)
-        if let trouble = model.troubles[part.id] { Trouble(trouble) }
-        Button("Send the key there") { Task { await model.allow(part.id) } }.disabled(model.busy.contains(part.id))
+        Button("Send the key there") { Task { await model.allow(part.id, at: move.to) } }.disabled(model.busy.contains(part.id))
     }
 }
 

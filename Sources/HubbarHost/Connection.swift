@@ -34,6 +34,8 @@ struct ConnectionProblem: Error {
 
     init(_ words: String) { self.words = words }
 
+    static let changed = ConnectionProblem("the address changed just now. Look at it again")
+
     init(_ error: any Error) {
         words = switch error {
         case let error as ConnectionProblem: error.words
