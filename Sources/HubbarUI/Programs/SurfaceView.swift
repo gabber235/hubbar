@@ -94,7 +94,7 @@ private struct Part: SwiftUI.View {
             ViewThatFits(in: .horizontal) { ForEach(Array(views.enumerated()), id: \.offset) { part($0.element, isInRow: isInRow).fixedSize(horizontal: place == .bar, vertical: false) } }
                 .frame(maxWidth: within.map { CGFloat($0) }, alignment: .leading)
                 .fixedSize(horizontal: place == .bar && within == nil, vertical: false)
-        case let .hover(view, detail): part(view, isInRow: isInRow).modifier(OpensBeside(detail: detail, isOn: place == .menu))
+        case let .hover(view, detail): part(view, isInRow: isInRow).modifier(OpensBeside(detail: detail, isOn: place == .menu, lights: { if case .pressable = view { false } else { true } }()))
         case .divider: Divider()
         case .spacer: Spacer(minLength: 0)
         case .hidden: EmptyView()
@@ -188,13 +188,17 @@ private struct Shares: SwiftUI.View {
 final class BesideState {
     static let openDelay = Duration.milliseconds(120)
     static let closeDelay = Duration.milliseconds(150)
+    /// How long the pointer rests on another part before the panel follows, so a sweep over a list
+    /// draws only where it ends.
+    static let settleDelay = Duration.milliseconds(50)
 
     private(set) var shown: (part: UUID, detail: HubbarProgram.View, frame: CGRect)?
     @ObservationIgnored private var pending: Task<Void, Never>?
 
     func enter(_ part: UUID, _ detail: HubbarProgram.View, _ frame: CGRect) {
         pending?.cancel()
-        if shown != nil { shown = (part, detail, frame) } else { wait(Self.openDelay) { $0.shown = (part, detail, frame) } }
+        if shown?.part == part { return }
+        wait(shown == nil ? Self.openDelay : Self.settleDelay) { $0.shown = (part, detail, frame) }
     }
 
     func leave() {
@@ -223,6 +227,8 @@ extension EnvironmentValues {
 private struct OpensBeside: ViewModifier {
     let detail: HubbarProgram.View
     let isOn: Bool
+    /// Whether it lights up while its detail is open. What can be pressed does so already.
+    let lights: Bool
     @Environment(\.beside) private var beside
     @State private var part = UUID()
     @State private var frame: CGRect = .zero
@@ -230,6 +236,7 @@ private struct OpensBeside: ViewModifier {
     func body(content: Content) -> some SwiftUI.View {
         if isOn, let beside, !detail.isHidden {
             content
+                .background { if lights { Lit(part: part, beside: beside) } }
                 .contentShape(Rectangle())
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(hoverHostSpace)) } action: { frame = $0 }
                 .onHover { $0 ? beside.enter(part, detail, frame) : beside.leave() }
@@ -239,6 +246,20 @@ private struct OpensBeside: ViewModifier {
     }
 }
 
+/// A view of its own, as is the anchor below, so that only these are worked out again when the
+/// pointer moves on, and not the menu.
+private struct Lit: SwiftUI.View {
+    let part: UUID
+    let beside: BesideState
+    var body: some SwiftUI.View { RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(beside.shown?.part == part ? 0.06 : 0)).padding(-5) }
+}
+
+private struct Beside: SwiftUI.View {
+    let state: BesideState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some SwiftUI.View { BesideAnchor(shown: state.shown, animates: !reduceMotion) }
+}
+
 /// What opens beside a menu, as the panel and a picture show it.
 struct BesideView: SwiftUI.View {
     let detail: HubbarProgram.View
@@ -246,15 +267,16 @@ struct BesideView: SwiftUI.View {
 }
 
 private struct BesideAnchor: NSViewRepresentable {
-    let detail: HubbarProgram.View?
-    let anchor: CGRect
+    let shown: (part: UUID, detail: HubbarProgram.View, frame: CGRect)?
     let animates: Bool
 
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
 
     func updateNSView(_ view: AnchorView, context: Context) {
-        guard let detail, let window = view.window else { return view.panel.hide(animated: animates) }
-        view.panel.show(AnyView(BesideView(detail: detail)), level: window.convertToScreen(view.convert(anchor, to: nil)).midY, beside: window.frame, animated: animates)
+        guard let shown, let window = view.window else { return view.panel.hide(animated: animates) }
+        // Another part's detail starts afresh. Kept, its texts would roll from what the last one said.
+        let detail = AnyView(BesideView(detail: shown.detail).id(shown.part))
+        view.panel.show(detail, level: window.convertToScreen(view.convert(shown.frame, to: nil)).midY, beside: window.frame, animated: animates, glides: false)
     }
 
     static func dismantleNSView(_ view: AnchorView, coordinator: ()) { view.panel.hide(animated: false) }
@@ -367,19 +389,60 @@ public struct ProgramMenu: SwiftUI.View {
     private let question: ProgramQuestion?
     private let answer: (Bool) -> Void
     private let press: (HubbarProgram.View.Button) -> Void
+    private let controls: Controls?
+    private let tallest: CGFloat?
     @State private var beside = BesideState()
     @Environment(\.isPicture) private var isPicture
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(_ view: HubbarProgram.View?, problem: String? = nil, question: ProgramQuestion? = nil, answer: @escaping (Bool) -> Void = { _ in }, press: @escaping (HubbarProgram.View.Button) -> Void = { _ in }) {
+    /// What the buttons under a menu do. Without them there are none, as in a picture of only the menu.
+    public struct Controls {
+        let openStudio: () -> Void, lookInto: () -> Void, refresh: () -> Void, quit: () -> Void, close: () -> Void
+
+        public init(openStudio: @escaping () -> Void, lookInto: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void, close: @escaping () -> Void) {
+            self.openStudio = openStudio
+            self.lookInto = lookInto
+            self.refresh = refresh
+            self.quit = quit
+            self.close = close
+        }
+    }
+
+    public init(_ view: HubbarProgram.View?, problem: String? = nil, question: ProgramQuestion? = nil, controls: Controls? = nil, tallest: CGFloat? = nil, answer: @escaping (Bool) -> Void = { _ in }, press: @escaping (HubbarProgram.View.Button) -> Void = { _ in }) {
         self.view = view
         self.problem = problem
         self.question = question
+        self.controls = controls
+        self.tallest = tallest
         self.answer = answer
         self.press = press
     }
 
     public var body: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Only what the program shows scrolls, so the buttons can always be reached.
+            if let tallest {
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
+                .frame(maxHeight: tallest - (controls == nil ? 0 : MenuFooter.height))
+            } else { content }
+            if let controls { MenuFooter(openStudio: controls.openStudio, lookInto: controls.lookInto, refresh: controls.refresh, quit: controls.quit) }
+        }
+        .background { if let controls, !isPicture { ShortcutKeys(place: .menu) { pressed($0, controls) } } }
+    }
+
+    private func pressed(_ shortcut: Shortcut, _ controls: Controls) {
+        switch shortcut {
+        case .menuStudio: controls.openStudio()
+        case .menuRefresh: controls.refresh()
+        case .menuQuit: controls.quit()
+        case .menuClose: controls.close()
+        default: break
+        }
+    }
+
+    private var content: some SwiftUI.View {
         VStack(alignment: .leading, spacing: Scale.gap + 4) {
             if let problem { SurfaceView(.trouble(problem), in: .menu) }
             if let question { ask(question) }
@@ -389,7 +452,7 @@ public struct ProgramMenu: SwiftUI.View {
         .frame(minWidth: 260, alignment: .leading)
         .coordinateSpace(.named(hoverHostSpace))
         .environment(\.beside, beside)
-        .background { if !isPicture { BesideAnchor(detail: beside.shown?.detail, anchor: beside.shown?.frame ?? .zero, animates: !reduceMotion) } }
+        .background { if !isPicture { Beside(state: beside) } }
     }
 
     private func ask(_ question: ProgramQuestion) -> some SwiftUI.View {

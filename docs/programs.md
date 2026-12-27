@@ -16,7 +16,7 @@ hubbarctl apply NAME new.hub --base VERSION
 hubbarctl undo NAME
 ```
 
-To look for yourself: right click a program's item and choose **Look Into**. The Programs window draws the program as boxes and wires, tells what each value is and which rule gave it, goes back in time through what was recorded, and lets you change one number, time or word without touching the text.
+To look for yourself: press **Look Into** under a program's menu, or right click its item. Studio, Refresh and Quit are there too. The Programs window draws the program as boxes and wires, tells what each value is and which rule gave it, goes back in time through what was recorded, and lets you change one number, time or word without touching the text.
 
 `hubbarctl move` writes a studio item as a program. `--apply` runs it in that item's place, and `--back` shows the studio's item again; the item itself stays in the studio either way. It tells what the program shows another way. With `--as NAME` the program gets another name.
 

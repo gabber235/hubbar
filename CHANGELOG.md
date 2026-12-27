@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/gabber235/hubbar/compare/v1.0.0...v1.1.0) (2026-12-27)
+
+
+### Features
+
+* buttons under a program's menu, and a hover card that keeps up with the pointer ([#72](https://github.com/gabber235/hubbar/issues/72)) ([3b9d35e](https://github.com/gabber235/hubbar/commit/3b9d35e87b8dd87467bb37a55265b5a6d5c05267))
+
 ## [1.0.0](https://github.com/gabber235/hubbar/compare/v0.6.1...v1.0.0) (2026-12-27)
 
 
