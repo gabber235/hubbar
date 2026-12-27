@@ -6,7 +6,7 @@ struct OpenAICosts: CreditProviderReader {
     func read(_ api: CreditAPI, now: Date) async throws -> CreditReport {
         guard let key = api.key else { return CreditReport() }
         let buckets: [Bucket] = try await api.buckets(
-            (api.customURL ?? URL(string: "https://api.openai.com")!).appending(path: "v1/organization/costs"),
+            (api.customURL ?? CreditProvider.openAI.address!).appending(path: "v1/organization/costs"),
             query: [
                 URLQueryItem(name: "start_time", value: String(Int(now.addingTimeInterval(-30 * 86_400).timeIntervalSince1970))),
                 URLQueryItem(name: "bucket_width", value: "1d"),

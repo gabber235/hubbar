@@ -61,6 +61,9 @@ public final class HubbarEngine {
         }
     }
 
+    /// Who asks for a change.
+    public enum Editor: Sendable { case person, agent }
+
     /// What the sources say now, put together once per change.
     public struct Readings: Equatable, Sendable {
         /// In the person's order, then busiest first.
@@ -111,6 +114,7 @@ public final class HubbarEngine {
     @ObservationIgnored private(set) var evaluationReport: PredictionEvaluation.Report?
     @ObservationIgnored private let forecast = ForecastRunner()
     @ObservationIgnored private var heldAlerts: Set<String>
+    @ObservationIgnored private var isSettled = false
 
     public init(_ dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -154,15 +158,27 @@ public final class HubbarEngine {
                 }
             }
             configProblem = nil
+            settle(config)
             apply(config)
         } catch {
             configProblem = String(describing: error)
         }
     }
 
+    /// Gives keys from before they had an address the one in use. Tried until the Keychain lets it, and
+    /// with the config as it was, so no change can bring an address of its own along.
+    private func settle(_ config: Config) {
+        guard !isSettled, !config.sources.isEmpty else { return }
+        do {
+            for source in config.sources { try dependencies.secrets.settle(source) }
+            isSettled = true
+        } catch {}
+    }
+
     /// Takes over `config`. Only sources that differ, or are named in `changed`, start anew; the
     /// others go on with all they know.
     private func apply(_ config: Config, changed: Set<String> = []) {
+        settle(self.config)
         self.config = config
         openHistory()
         let wanted = Dictionary(config.sources.filter(\.enabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -204,6 +220,10 @@ public final class HubbarEngine {
         do {
             secrets = try savedSecrets(of: source, kind: kind)
         } catch {
+            if let moved = error as? KeyMoved {
+                aggregator.setHealth(.failed(moved.localizedDescription), for: source.id)
+                return
+            }
             aggregator.setHealth(.failed("Can't read the key from the Keychain: \(error.localizedDescription)"), for: source.id)
             return
         }
@@ -322,7 +342,10 @@ public final class HubbarEngine {
 
     /// Saves a source, new or changed, with the secrets typed for it, and starts reading it anew.
     /// Returns why it could not, or nil.
-    public func upsertSource(_ source: SourceConfig, secrets: [String: String]) -> String? {
+    ///
+    /// A person who changes an address means the saved keys to go there too. An agent can only have
+    /// a key go there that it gives along; the others wait for the person.
+    public func upsertSource(_ source: SourceConfig, secrets: [String: String], by who: Editor = .person) -> String? {
         do {
             let old = try dependencies.config.load()
             var config = old
@@ -335,6 +358,10 @@ public final class HubbarEngine {
             // Without a new key the Keychain is not needed, so a locked one stops no other edit.
             try save(config, over: old, secretsOf: typed.isEmpty ? [] : [source.id]) { _ in
                 for (key, value) in typed { try dependencies.secrets.write(value, key, of: source.id) }
+            } after: { _ in
+                let keys = SourceKinds.adapter(for: source.kind)?.declaration.secrets.map(\.key) ?? []
+                // A locked Keychain stops no edit that brings no key: then the key itself can't go anywhere either.
+                do { try dependencies.secrets.allow(keys.filter { typed[$0] != nil || who == .person }, for: source) } catch { if !typed.isEmpty { throw error } }
             }
             configProblem = nil
             apply(config, changed: [source.id])
@@ -359,6 +386,7 @@ public final class HubbarEngine {
             let had = try save(config, over: old, secretsOf: gone.union(returning.keys)) { change in
                 for (id, secrets) in returning { try change.set(secrets, of: id) }
             } after: { change in
+                for source in sources { if let back = returning[source.id] { try dependencies.secrets.allow(back.keys, for: source) } }
                 for id in gone { try change.set([:], of: id) }
             }
             configProblem = nil
@@ -396,9 +424,10 @@ public final class HubbarEngine {
         }
     }
 
-    /// Tries a source once as an editor holds it, with the secrets typed there or the saved ones.
+    /// Tries a source once as the person has it in an editor, with the secrets typed there or the saved
+    /// ones. They ask for that address themselves.
     public func testSource(_ source: SourceConfig, secrets typed: [String: String]) async -> SourceCheck {
-        let saved = SourceKinds.adapter(for: source.kind).flatMap { try? savedSecrets(of: source, kind: $0) } ?? [:]
+        let saved = SourceKinds.adapter(for: source.kind)?.declaration.secrets.reduce(into: [:]) { $0[$1.key] = try? dependencies.secrets.read($1.key, of: source.id) } ?? [:]
         let secrets = saved.merging(typed.filter { !$0.value.isEmpty }) { _, typed in typed }
         return await SourceCheck.run(source, secrets: secrets, access: access(history: nil), now: dependencies.clock.now())
     }
@@ -425,7 +454,7 @@ public final class HubbarEngine {
     private func savedSecrets(of source: SourceConfig, kind: any SourceAdapter.Type) throws -> [String: String] {
         var secrets: [String: String] = [:]
         for secret in kind.declaration.secrets {
-            secrets[secret.key] = try dependencies.secrets.read(secret.key, of: source.id)
+            secrets[secret.key] = try dependencies.secrets.read(secret.key, for: source)
         }
         return secrets
     }

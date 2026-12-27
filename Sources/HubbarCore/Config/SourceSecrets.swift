@@ -30,9 +30,11 @@ public enum SecretError: Error, LocalizedError {
 /// items of their own; those are still read, and moved so that one good copy exists at all times.
 public struct SourceSecrets: Sendable {
     private let store: any SecretStore
+    private let bound: BoundKeys
 
     public init(store: any SecretStore) {
         self.store = store
+        bound = BoundKeys(store: store)
     }
 
     public static func item(_ key: String, of sourceID: String) -> KeychainItem {
@@ -48,6 +50,34 @@ public struct SourceSecrets: Sendable {
     public func read(_ key: String, of sourceID: String) throws -> String? {
         if let secret = try store.read(Self.item(key, of: sourceID)) { return secret }
         return try Self.oldItem(key, of: sourceID).flatMap(store.read)
+    }
+
+    /// The secret as it may be sent for `source` as it is now: nil when there is none, or nobody to
+    /// send it to. Throws `KeyMoved` when the address changed since the key was given.
+    public func read(_ key: String, for source: SourceConfig) throws -> String? {
+        guard let url = Self.address(of: key, in: source), let secret = try read(key, of: source.id) else { return nil }
+        try bound.check(Self.item(key, of: source.id), for: url)
+        return secret
+    }
+
+    static func address(of key: String, in source: SourceConfig) -> URL? {
+        guard let declaration = SourceKinds.adapter(for: source.kind)?.declaration, let secret = declaration.secrets.first(where: { $0.key == key }) else { return nil }
+        return declaration.address(of: secret, in: source)
+    }
+
+    /// Keys from before they had an address get the one `source` has now.
+    public func settle(_ source: SourceConfig) throws {
+        for secret in SourceKinds.adapter(for: source.kind)?.declaration.secrets ?? [] where try bound.address(of: Self.item(secret.key, of: source.id)) == nil {
+            try allow([secret.key], for: source)
+        }
+    }
+
+    /// Lets these secrets of `source` go to the addresses it has now.
+    public func allow(_ keys: some Sequence<String>, for source: SourceConfig) throws {
+        for key in keys {
+            guard let url = Self.address(of: key, in: source), KeyAddress(url) != nil, try read(key, of: source.id) != nil else { continue }
+            try bound.allow(Self.item(key, of: source.id), at: url)
+        }
     }
 
     /// Saves a secret and checks that it was kept, before an old item of the same secret goes.
@@ -82,7 +112,7 @@ public struct SourceSecrets: Sendable {
     }
 
     public func delete(_ key: String, of sourceID: String) throws {
-        try store.delete(Self.item(key, of: sourceID))
+        try bound.delete(Self.item(key, of: sourceID))
         if let old = Self.oldItem(key, of: sourceID) { try store.delete(old) }
     }
 }

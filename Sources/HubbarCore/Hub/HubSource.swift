@@ -12,7 +12,7 @@ public actor HubSource: SourceAdapter {
         ],
         secrets: [
             .init(key: "management-key", words: "management key", required: true),
-            .init(key: "usage-keeper-password", words: "Usage Keeper password"),
+            .init(key: "usage-keeper-password", words: "Usage Keeper password", sentTo: "usageKeeperURL"),
         ],
         pace: .init(standard: 15)
     )

@@ -73,6 +73,8 @@ public struct SourceDeclaration: Sendable {
         /// What it is called inside a sentence: "management key".
         public var words: String
         public var required = false
+        /// The setting that holds the address it is sent to.
+        var sentTo = "url"
     }
 
     public struct Pace: Sendable, Equatable {
@@ -91,6 +93,13 @@ public struct SourceDeclaration: Sendable {
     /// The secret that opens the source comes first.
     public var secrets: [Secret]
     public var pace: Pace
+    /// Who a source asks without an address of its own.
+    var usualAddress: @Sendable (SourceConfig) -> URL? = { _ in nil }
+
+    /// Where `secret` is sent, or nil when nobody is asked with it.
+    func address(of secret: Secret, in source: SourceConfig) -> URL? {
+        source.options[secret.sentTo].flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? (secret.sentTo == "url" ? usualAddress(source) : nil)
+    }
 
     /// How long to wait between two reads of `source`.
     public func interval(for source: SourceConfig) -> TimeInterval {

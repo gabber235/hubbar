@@ -4,7 +4,7 @@ import Foundation
 struct OpenRouterCredits: CreditProviderReader {
     func read(_ api: CreditAPI, now: Date) async throws -> CreditReport {
         guard let key = api.key else { throw HubError.unauthorized }
-        let base = api.customURL ?? URL(string: "https://openrouter.ai/api/v1")!
+        let base = api.customURL ?? CreditProvider.openRouter.address!
         let headers = CreditAPI.bearer(key)
         let credits: Credits = try await api.get(base.appending(path: "credits"), headers: headers)
         // The balance is the point; without the key's use only the burn is missing.

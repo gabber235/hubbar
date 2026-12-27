@@ -16,7 +16,8 @@ public struct CreditSource: SourceAdapter {
             .init(key: "url", label: "API Base URL", input: .url),
         ],
         secrets: [.init(key: "token", words: "API key")],
-        pace: .init(standard: 300, fastest: 60)
+        pace: .init(standard: 300, fastest: 60),
+        usualAddress: { CreditProvider(rawValue: $0.options["provider"] ?? $0.id).address }
     )
 
     private let client: CreditClient
