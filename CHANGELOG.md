@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0](https://github.com/gabber235/hubbar/compare/v0.6.1...v1.0.0) (2026-12-27)
+
+
+### Features
+
+* menu bar items from programs in hubbar's own language ([#69](https://github.com/gabber235/hubbar/issues/69)) ([20a0e0e](https://github.com/gabber235/hubbar/commit/20a0e0e0f9050305394ba169438e93c49aaa89f3))
+* show how far your budgets go, and your machines, GitHub and cluster in one item ([#71](https://github.com/gabber235/hubbar/issues/71)) ([994155e](https://github.com/gabber235/hubbar/commit/994155ee49a4d02c8777e078b6e2d1ff25e651b1))
+
 ## [0.6.1](https://github.com/gabber235/hubbar/compare/v0.6.0...v0.6.1) (2026-12-24)
 
 
