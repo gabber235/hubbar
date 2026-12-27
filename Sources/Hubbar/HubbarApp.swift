@@ -29,8 +29,9 @@ struct HubbarApp: App {
         Window("hubbar Studio", id: MenuView.settingsWindow) {
             SettingsView(model: model)
         }
-        // The look window is the delegate's own: SwiftUI would bring this one to the front.
-        .defaultLaunchBehavior(Self.look ? .suppressed : .automatic)
+        // Only opened from a menu. On its own SwiftUI opens it at every login, where it goes on drawing
+        // behind everything else.
+        .defaultLaunchBehavior(.suppressed)
         .windowToolbarStyle(.unified)
         .windowResizability(.contentMinSize)
     }

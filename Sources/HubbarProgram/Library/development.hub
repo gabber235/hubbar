@@ -1,0 +1,311 @@
+// Your machines, your pull requests with their checks, and your cluster behind one menu bar item. The
+// bar has your machines, until something happens elsewhere: a check fails, a pull request can be
+// merged, a pod goes down. The menu opens on the page the bar was about, and has a tab for each.
+//
+// "github" and "kubernetes" are files that a script of yours writes; docs/programs.md has their form.
+use "std"
+use "blocks"
+
+let machines = source("machines", every: 10s)
+let past = source("machine-history", every: 5m)
+let github = source("github", every: 30s)
+let cluster = source("kubernetes", every: 30s)
+let clock = now(every: 1m)
+
+// ---- What there is to know ----
+
+let readings = for name, machine in machines {
+  let memory = memory_share(machine)
+  let recent = history("memory", memory, over: 30m, every: 30s)
+  let pressure = choose { "memory is nearly full" if memory >= 88: 60 else "memory is fine": 0 }
+  give cpu: number(machine, "cpu_percent"), memory: memory, disk: fullest_disk(machine), score: average(recent) + pressure
+}
+
+// One word for a pull request, and how much it asks of you. `news` is only there for a while.
+func pull_facts(pull, clock) {
+  choose {
+    "a check failed" if text(pull, "checks.state") == "failed": "failed"
+    "it conflicts" if flag(pull, "conflict"): "conflict"
+    "changes were asked for" if text(pull, "review") == "changes_requested": "changes"
+    "checks run" if text(pull, "checks.state") == "running": "running"
+    "nothing holds it" if flag(pull, "ready"): "ready"
+    "it is a draft" if flag(pull, "draft"): "draft"
+    else "it waits": "waits"
+  }
+}
+
+func weight(state) {
+  choose {
+    "ready" if state == "ready": 5
+    "failed" if state == "failed": 4
+    "changes" if state == "changes": 3
+    "conflict" if state == "conflict": 2
+    "running" if state == "running": 1
+    else "nothing to do": 0
+  }
+}
+
+func since(time, clock) { fallback(clock - time, 99999999) }
+
+// Checks named apart, or how many of them.
+func failed_checks(checks) {
+  let names = for place, entry in list(checks, "failed") { give name: text(entry, "") }
+  choose {
+    "none by name" if fallback(count(names), 0) == 0: "failed"
+    "one" if count(names) == 1: words("{} failed", at(names, 0, "name"))
+    else "several": words("{} checks failed", count(names))
+  }
+}
+
+let pulls = for key, pull in list(github, "pulls") {
+  let state = pull_facts(pull, clock)
+  let fresh = since(number(pull, "checks.ended"), clock) < 20m
+  give state: state, order: weight(state) * 10000000000 + number(pull, "updated"), needs_you: weight(state) >= 2, running: state == "running", ready: state == "ready", failed: state == "failed",
+    news: choose { "just failed" if fresh and state == "failed": 90 "just became ready" if fresh and state == "ready": 60 else "nothing new": 0 },
+    title: text(pull, "title"), repo: text(pull, "repo"), number: number(pull, "number"), url: text(pull, "url"), at: number(pull, "updated"),
+    says: choose {
+      "failed" if state == "failed": failed_checks(pick("checks", pull))
+      "conflict" if state == "conflict": "conflicts"
+      "changes" if state == "changes": "changes asked"
+      "running" if state == "running": words("{} of {} checks", number(pull, "checks.done"), number(pull, "checks.total"))
+      "ready" if state == "ready": "ready to merge"
+      "draft" if state == "draft": "draft"
+      else "waits": "waits for review"
+    }
+}
+
+let branches = for key, branch in list(github, "branches") {
+  let state = text(branch, "checks.state")
+  let ended = number(branch, "checks.ended")
+  give failed: state == "failed", running: state == "running", passed: state == "passed", at: ended, repo: text(branch, "repo"), title: fallback(text(branch, "message"), "main"), url: text(branch, "url"),
+    news: choose { "just failed" if state == "failed" and since(ended, clock) < 20m: 95 else "nothing new": 0 },
+    says: choose {
+      "failed" if state == "failed": failed_checks(pick("checks", branch))
+      "running" if state == "running": words("{} of {} checks", number(branch, "checks.done"), number(branch, "checks.total"))
+      else "passed": "passes"
+    }
+}
+
+let asked = for key, pull in list(github, "asked") {
+  give news: choose { "just asked" if since(number(pull, "updated"), clock) < 20m: 70 else "a while ago": 0 },
+    at: number(pull, "updated"), title: text(pull, "title"), repo: text(pull, "repo"), url: text(pull, "url")
+}
+
+let nodes = for name, node in list(cluster, "nodes") {
+  give cpu: number(node, "cpu"), memory: number(node, "memory"), disk: number(node, "disk"), down: not flag(node, "ready"), used: number(node, "memory_used"), total: number(node, "memory_total")
+}
+// A pod that starts is no trouble yet, and one that restarted is told for an hour.
+let pods = for key, pod in list(cluster, "unwell") {
+  let ready = flag(pod, "ready")
+  give trouble: not ready and since(number(pod, "since"), clock) > 2m, name: text(pod, "name"), namespace: text(pod, "namespace"), at: number(pod, "since"),
+    says: choose { "it says why" if known(text(pod, "why")): text(pod, "why") "it runs again" if ready: "restarted" else "it does not say": "not ready" }
+}
+// Whole pods are missing here, which no pod can tell.
+let short = for key, workload in list(cluster, "workloads") {
+  give at: number(workload, "since"), name: text(workload, "name"), namespace: text(workload, "namespace"), says: words("{} of {} up", number(workload, "ready"), number(workload, "wanted"))
+}
+let flux = for key, one in list(cluster, "flux") {
+  let ready = flag(one, "ready")
+  give ready: ready, trouble: not ready and not flag(one, "busy") and not flag(one, "paused"), paused: flag(one, "paused"), at: number(one, "since"), name: text(one, "name"), says: fallback(text(one, "why"), "applied")
+}
+let certificates = for key, one in list(cluster, "certificates") {
+  let left = number(one, "until") - clock
+  give trouble: fallback(left < 14d, false), name: text(one, "name"), says: words("ends in {duration}", left)
+}
+let troubles = fallback(count(short), 0) + fallback(count(only(pods, "trouble")), 0) + fallback(count(only(flux, "trouble")), 0) + fallback(count(only(certificates, "trouble")), 0) + fallback(count(only(nodes, "down")), 0)
+
+// ---- The menu bar ----
+
+let pin = pinned("machine", machines)
+let machine = attention("machine", readings, hold: 10s, gain: 2, pin: pin)
+let news = most([fallback(most(pulls, "news"), 0), fallback(most(branches, "news"), 0), fallback(most(asked, "news"), 0)])
+
+func news_face(symbol, name, says, tone) { row([icon(symbol, tone: tone), label("{}", name, style: "strong"), label("{}", says, tone: tone)]) }
+
+let github_face = choose {
+  "a main branch failed" if fallback(most(branches, "news"), 0) == news: news_face("xmark.octagon.fill", pick(highest(branches, "news"), branches, "repo"), "main failed", "critical")
+  "you were asked" if fallback(most(asked, "news"), 0) == news: news_face("eye", pick(highest(asked, "news"), asked, "repo"), "review asked", "accent")
+  else "a pull request": news_face(
+    choose { "failed" if news == 90: "xmark.circle.fill" else "ready": "checkmark.circle.fill" },
+    words("{} #{}", pick(highest(pulls, "news"), pulls, "repo"), pick(highest(pulls, "news"), pulls, "number")),
+    pick(highest(pulls, "news"), pulls, "says"),
+    choose { "failed" if news == 90: "critical" else "ready": "accent" }
+  )
+}
+let cluster_face = news_face("shippingbox.fill", "Cluster", choose {
+  "a node is down" if fallback(count(only(nodes, "down")), 0) > 0: "node down"
+  "one thing" if troubles == 1: "1 problem"
+  else "several": words("{} problems", troubles)
+}, "critical")
+
+let machine_face = choose {
+  "can't be read" if failed(machines): label("Machines ?", tone: "warning")
+  "not read yet" if missing(machines): label("Machines", tone: "quiet")
+  "none can be read" if machine == "": label("Machines ?", tone: "warning")
+  else "the shown one": row([
+    label("{}", machine, style: "strong"),
+    bar_stat("cpu", pick(machine, readings, "cpu"), 80, 95),
+    bar_stat("memorychip", pick(machine, readings, "memory"), 80, 90),
+    bar_stat("internaldrive", pick(machine, readings, "disk"), 85, 95)
+  ])
+}
+
+// Machines always have a turn; the others only while something is going on there.
+let subjects = table {
+  "machines" give score: 10, wanted: true, face: machine_face
+  "github" give score: news, wanted: news > 0, face: github_face
+  "cluster" give score: 80, wanted: troubles > 0, face: cluster_face
+}
+let subject = attention("bar", only(subjects, "wanted"), hold: 15s, gain: 1)
+show "bar.development" = pick(subject, subjects, "face")
+
+// ---- The menu's pages ----
+
+let is_open = menu_open("development")
+let was_open = previous("open", starting: false)
+keep "open" = is_open
+let page = chosen_or("page", subject, starts: is_open and not was_open)
+
+// "12m", "5h" or "3d": close enough for a list.
+func age(at, clock) {
+  let passed = clock - at
+  choose { "days" if passed >= 1d: words("{0}d", floor(passed / 1d)) "hours" if passed >= 1h: words("{0}h", floor(passed / 1h)) else "minutes": words("{0}m", floor(most([0, passed]) / 1m)) }
+}
+
+func line(symbol, tone, name, title, says, at, clock, brief = "failed") {
+  row([
+    sized(icon(symbol, tone: tone), width: 14), sized(label("{}", name, style: "small", tone: "quiet"), width: 84), label("{}", title), spacer(),
+    fits([label("{}", says, style: "small", tone: tone), label("{}", brief, style: "small", tone: tone)], within: 130),
+    when_reported(at, sized(row([spacer(), note(age(at, clock))]), width: 28))
+  ])
+}
+
+func look(state) {
+  choose { "failed" if state == "failed": "xmark.circle.fill" "ready" if state == "ready": "checkmark.circle.fill" "running" if state == "running": "clock" "conflict" if state == "conflict": "arrow.triangle.branch" "changes" if state == "changes": "text.bubble" else "nothing": "circle" }
+}
+func color_of(state) {
+  choose { "failed" if state == "failed": "critical" "ready" if state == "ready": "accent" "conflict" if state == "conflict" or state == "changes": "warning" else "nothing": "quiet" }
+}
+
+// When a feed stopped, what it said last and why.
+func freshness(feed, clock) {
+  let age = clock - number(feed, "at")
+  choose {
+    "never read" if missing(age): label("Not read yet: {}", fallback(text(feed, "problem"), "its script has not run"), style: "small", tone: "warning")
+    "old" if age > 5m: label("From {duration} ago: {}", age, fallback(text(feed, "problem"), "its script stopped"), style: "small", tone: "warning")
+    else "fresh": hidden("just read")
+  }
+}
+
+let cards = for name, one in machines {
+  let trail = for index, step in list(pick(name, past), "") { give cpu: number(step, "cpu"), memory: number(step, "memory") }
+  let busiest = processes(one)
+  give card: card([
+    row([label("{}", name, style: "strong"), spacer(), choose {
+      "pinned" if name == pin: button("Release", press: "unpin", about: name)
+      else "not pinned": button("Pin", press: "pin", about: name)
+    }]),
+    choose {
+      "can't be read" if failed(number(one, "cpu_percent")): label("{}", reason(number(one, "cpu_percent")), style: "small", tone: "warning")
+      else "read": column([
+        hover(processor(one, chart(trail, "cpu")), busiest),
+        memory_line(one, chart(trail, "memory")),
+        disks(one), network(one), choose { "none at work" if fallback(count(list(one, "t3_threads")), 0) == 0: hidden("no threads are at work") else "some": threads(one) }
+      ], gap: 12)
+    }
+  ], active: name == pin)
+}
+let machines_page = choose {
+  "can't be read" if failed(machines): label("The machines can't be read", tone: "warning")
+  "not read yet" if missing(machines): label("Reading the machines", tone: "quiet")
+  "there are none" if count(cards) == 0: label("No machines are set up", tone: "quiet")
+  "two fit" if count(cards) <= 2: sized(views(cards, "card", as: "columns"), width: 520)
+  else "side by side": views(cards, "card", as: "columns")
+}
+
+let pull_rows = for key, one in sorted(pulls, "order") {
+  give needs_you: one.needs_you, running: one.running, view: button(line(look(one.state), color_of(one.state), one.repo, one.title, one.says, one.at, clock), press: "open", about: key, asks: request("open", url: one.url))
+}
+let asked_rows = for key, one in sorted(asked, "at") {
+  give view: button(line("eye", "accent", one.repo, one.title, "asks you", one.at, clock), press: "open", about: key, asks: request("open", url: one.url))
+}
+let broken_rows = for key, one in only(branches, "failed") {
+  give view: button(line("xmark.octagon.fill", "critical", one.repo, one.title, one.says, one.at, clock), press: "branch", about: key, asks: request("open", url: one.url))
+}
+let running_rows = for key, one in only(branches, "running") {
+  give view: button(line("clock", "quiet", one.repo, one.title, one.says, one.at, clock), press: "branch", about: key, asks: request("open", url: one.url))
+}
+
+func section(title, says, rows, most) {
+  choose {
+    "nothing" if fallback(count(rows), 0) == 0: hidden("there are none")
+    else "some": column([row([label("{}", title, style: "strong"), spacer(), note(says)]), views(top(rows, most), "view", gap: 7)], gap: 7)
+  }
+}
+
+let mine = only(pull_rows, "needs_you")
+let github_page = choose {
+  "can't be read" if failed(github): label("GitHub can't be read: {}", reason(github), tone: "warning")
+  else "read": column([
+    freshness(github, clock),
+    section("Asked of you", "", asked_rows, 5),
+    section("Your pull requests", words("{} ready, {} failing, {} open", count(only(pulls, "ready")), count(only(pulls, "failed")), count(pulls)), mine, 9),
+    section("Checks at work", "", only(pull_rows, "running"), 4),
+    section("Main branches", words("{} of {} pass", count(only(branches, "passed")), count(branches)), broken_rows, 6),
+    section("Main at work", "", running_rows, 4)
+  ], gap: 16)
+}
+
+let pod_rows = for key, one in only(pods, "trouble") { give view: line("xmark.circle.fill", "critical", one.namespace, one.name, one.says, one.at, clock) }
+let short_rows = for key, one in short { give view: line("square.stack.3d.up.slash", "critical", one.namespace, one.name, one.says, one.at, clock) }
+let flux_rows = for key, one in only(flux, "trouble") { give view: column([line("arrow.triangle.2.circlepath", "critical", "Flux", one.name, "not applied", one.at, clock), note(one.says)], gap: 2) }
+let certificate_rows = for key, one in only(certificates, "trouble") { give view: row([sized(icon("lock", tone: "warning"), width: 14), label("{}", one.name), spacer(), label("{}", one.says, style: "small", tone: "warning")]) }
+let restarted = for key, one in list(cluster, "restarted") {
+  give at: number(one, "at"), view: line("arrow.clockwise", "quiet", text(one, "namespace"), text(one, "name"), fallback(text(one, "ended_by"), ""), number(one, "at"), clock)
+}
+let volumes = for key, one in list(cluster, "volumes") {
+  let used = number(one, "used")
+  give used: used, view: row([sized(label("{}", text(one, "name"), style: "small"), width: 150), gauge(used, tone: alarm(used, 80, 92)), sized(row([spacer(), note(words("{bytes} free", number(one, "free")))]), width: 90)])
+}
+let spaces = for name, one in list(cluster, "namespaces") { give memory: number(one, "memory") }
+
+let node_rows = for name, node in nodes {
+  give view: column([
+    row([label("{}", name, style: "strong"), choose { "down" if node.down: label("not ready", style: "small", tone: "critical") else "up": hidden("ready") }, spacer(), note(words("{bytes} of {bytes} memory", node.used, node.total))]),
+    grid([
+      block("CPU", words("{0}%", node.cpu), gauge(node.cpu, tone: alarm(node.cpu, 80, 95)), tone: alarm(node.cpu, 80, 95)),
+      block("Memory", words("{0}%", node.memory), gauge(node.memory, tone: alarm(node.memory, 90, 97)), tone: alarm(node.memory, 90, 97)),
+      block("Disk", words("{0}%", node.disk), gauge(node.disk, tone: alarm(node.disk, 80, 90)), tone: alarm(node.disk, 80, 90))
+    ], across: 3)
+  ])
+}
+
+let cluster_page = choose {
+  "can't be read" if failed(cluster): label("The cluster can't be read: {}", reason(cluster), tone: "warning")
+  else "read": column([
+    freshness(cluster, clock),
+    views(node_rows, "view", gap: 12),
+    choose {
+      "all is well" if troubles == 0: row([icon("checkmark.circle.fill", tone: "accent"), label("{} of {} pods ready, {} of {} Flux parts applied", number(cluster, "pods.ready"), number(cluster, "pods.total"), count(only(flux, "ready")), count(flux))])
+      else "not all": column([label("{}", choose { "one" if troubles == 1: "1 problem" else "several": words("{} problems", troubles) }, style: "strong", tone: "critical"), views(pod_rows, "view", gap: 7), views(short_rows, "view", gap: 7), views(flux_rows, "view", gap: 7), views(certificate_rows, "view", gap: 7)], gap: 7)
+    },
+    section("Restarted today", "", sorted(restarted, "at"), 4),
+    section("Fullest volumes", "", sorted(volumes, "used"), 4),
+    column([label("Memory by namespace", style: "strong"), parts(top(sorted(spaces, "memory"), 5), "memory")], gap: 7)
+  ], gap: 16)
+}
+
+func tab(name, title, symbol, says, tone, page) {
+  let inside = padded(sized(row([spacer(), icon(symbol, tone: tone), label("{}", title), when_reported(says, label("{}", says, style: "small", tone: tone)), spacer()]), width: 150), 5)
+  choose { "this page" if page == name: over([shape("plate", tone: "quiet"), inside]) else "another": button(inside, press: "page", about: name) }
+}
+
+let waiting_for_you = fallback(count(asked), 0) + fallback(count(only(pulls, "ready")), 0) + fallback(count(only(pulls, "failed")), 0)
+show "menu.development" = column([
+  row([
+    tab("machines", "Machines", "desktopcomputer", "", "quiet", page), spacer(),
+    tab("github", "GitHub", "arrow.triangle.pull", choose { "some" if waiting_for_you > 0: words("{}", waiting_for_you) else "none": "" }, choose { "failing" if fallback(count(only(pulls, "failed")), 0) + fallback(count(only(branches, "failed")), 0) > 0: "critical" else "fine": "quiet" }, page), spacer(),
+    tab("cluster", "Cluster", "shippingbox", choose { "some" if troubles > 0: words("{}", troubles) else "none": "" }, choose { "trouble" if troubles > 0: "critical" else "fine": "quiet" }, page)
+  ]),
+  choose { "github" if page == "github": sized(github_page, width: 520) "cluster" if page == "cluster": sized(cluster_page, width: 520) else "machines": machines_page }
+], gap: 14)

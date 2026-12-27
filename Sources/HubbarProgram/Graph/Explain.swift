@@ -95,6 +95,7 @@ extension Graph {
         case .count: "count(\(inputs[0]))"
         case let .highest(field): "highest(\(inputs[0]), \(quoted(field)))"
         case let .pick(field): "pick(\(all), \(quoted(field)))"
+        case .entry: "pick(\(all))"
         case let .rank(field, highestFirst): "sorted(\(inputs[0]), \(quoted(field)), first: \(quoted(highestFirst ? "highest" : "lowest")))"
         case let .only(field): "only(\(inputs[0]), \(quoted(field)))"
         case let .limit(count): "top(\(inputs[0]), \(count))"

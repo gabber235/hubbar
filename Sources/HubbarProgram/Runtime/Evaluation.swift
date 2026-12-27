@@ -247,7 +247,11 @@ struct Evaluation {
 
     private func item(_ list: Reading, _ path: EntryPath) -> Reading {
         guard case let .known(.entries(entries)) = list, let entry = entries.first(where: { $0.key == path.last }) else { return .failed("no entry") }
-        return switch entry.item {
+        return Self.reading(of: entry)
+    }
+
+    private static func reading(of entry: Entry) -> Reading {
+        switch entry.item {
         case .null: .missing("\(entry.key) is not reported")
         case let .failed(problem): .failed("\(entry.key): \(problem)")
         case let item: .known(.reply(item))
@@ -375,6 +379,7 @@ struct Evaluation {
         case let (.read(path, kind), .reply(reply)?, _): return Self.read(path, as: kind, from: reply)
         case let (.has, .text(name)?, .entries(entries)?): return .known(.flag(entries.contains { $0.key == name }))
         case let (.has, .text(name)?, .rows(rows)?): return .known(.flag(rows.contains { $0.key == name }))
+        case let (.entry, .text(name)?, .entries(entries)?): return entries.first { $0.key == name }.map(Self.reading) ?? .missing("nothing is called \"\(name)\"")
         case let (.count, .entries(entries)?, _): return .known(.number(Double(entries.count)))
         case let (.count, .rows(rows)?, _): return .known(.number(Double(rows.count)))
         case let (.count, .series(samples)?, _): return .known(.number(Double(samples.count)))
@@ -424,7 +429,8 @@ struct Evaluation {
         case let (.message, .text(title)?, .text(body)?):
             guard values.count > 2, case let .flag(isDue) = values[2] else { return .failed("a message needs when:") }
             return .known(.message(Message(title: title, body: body, isDue: isDue)))
-        case let (.button(press, about, asks), .text(title)?, _): return Self.button(title, press, about: about, asks: asks, values.dropFirst())
+        case let (.button(press, about, asks), .text(title)?, _): return .known(.view(.button(Self.button(title, press, about: about, asks: asks, values.dropFirst()))))
+        case let (.button(press, about, asks), .view(face)?, _): return .known(.view(.pressable(face, Self.button(face.spoken, press, about: about, asks: asks, values.dropFirst()))))
         case let (.request(action, names), _, _):
             let texts = values.compactMap { if case let .text(text) = $0 { text } else { nil } }
             return .known(.request(Request(action: action, arguments: Dictionary(uniqueKeysWithValues: zip(names, texts)))))
@@ -471,12 +477,12 @@ struct Evaluation {
         return view(tone)
     }
 
-    private static func button(_ title: String, _ press: String, about: Bool, asks: Bool, _ rest: ArraySlice<Value>) -> Reading {
+    private static func button(_ title: String, _ press: String, about: Bool, asks: Bool, _ rest: ArraySlice<Value>) -> View.Button {
         var rest = rest
         var subject: String?, request: Request?
         if about, case let .text(text)? = rest.popFirst() { subject = text }
         if asks, case let .request(asked)? = rest.popFirst() { request = asked }
-        return .known(.view(.button(View.Button(title: title, press: press, about: subject, asks: request))))
+        return View.Button(title: title, press: press, about: subject, asks: request)
     }
 
     private static func compare(_ comparison: Operation.Comparison, _ a: Value, _ b: Value) -> Reading {

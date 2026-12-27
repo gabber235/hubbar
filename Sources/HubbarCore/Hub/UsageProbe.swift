@@ -8,11 +8,14 @@ public struct AccountUsage: Hashable, Sendable {
     public var plan: String?
     /// Nil when the provider does not say.
     public var savedResets: SavedResets?
+    /// Nil when the account has none.
+    public var credits: SpareCredits?
 
-    public init(windows: [QuotaWindow], plan: String? = nil, savedResets: SavedResets? = nil) {
+    public init(windows: [QuotaWindow], plan: String? = nil, savedResets: SavedResets? = nil, credits: SpareCredits? = nil) {
         self.windows = windows
         self.plan = plan
         self.savedResets = savedResets
+        self.credits = credits
     }
 }
 
@@ -64,7 +67,8 @@ public struct UsageProbe: Sendable, Equatable {
             return AccountUsage(
                 windows: Self.oneOfEach((usage.rateLimit?.windows(.everything) ?? []) + extra),
                 plan: usage.planType.map(Self.planName),
-                savedResets: usage.savedResets?.count.map { SavedResets(count: $0) }
+                savedResets: usage.savedResets?.count.map { SavedResets(count: $0) },
+                credits: usage.credits?.spare
             )
         case .antigravity, .other:
             return AccountUsage(windows: [])
@@ -190,12 +194,14 @@ private struct CodexUsageWire: Decodable {
     let planType: String?
     let additional: Tolerant<Additional>?
     let savedResets: Saved?
+    let credits: Credits?
 
     enum CodingKeys: String, CodingKey {
         case rateLimit = "rate_limit"
         case planType = "plan_type"
         case additional = "additional_rate_limits"
         case savedResets = "rate_limit_reset_credits"
+        case credits
     }
 
     init(from decoder: any Decoder) throws {
@@ -204,6 +210,25 @@ private struct CodexUsageWire: Decodable {
         planType = container.tolerant(.planType)
         additional = container.tolerant(.additional)
         savedResets = container.tolerant(.savedResets)
+        credits = container.tolerant(.credits)
+    }
+
+    struct Credits: Decodable {
+        let has: Bool?
+        let unlimited: Bool?
+        /// Written as a text, such as "120.5".
+        let balance: String?
+
+        enum CodingKeys: String, CodingKey {
+            case has = "has_credits"
+            case unlimited, balance
+        }
+
+        var spare: SpareCredits? {
+            if unlimited == true { return SpareCredits(balance: nil) }
+            guard has == true, let balance = balance.flatMap(Double.init) else { return nil }
+            return SpareCredits(balance: balance)
+        }
     }
 
     struct Saved: Decodable {

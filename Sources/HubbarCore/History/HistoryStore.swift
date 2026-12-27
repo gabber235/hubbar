@@ -156,6 +156,27 @@ public struct HistoryStore: Sendable {
         }
     }
 
+    /// What each request cost and nothing else about it: weeks of them are read often.
+    public func charges(from start: Date, to end: Date) throws -> [Charge] {
+        try db.read { db in
+            var known: [String: (Provider, ListPrice)] = [:], charges: [Charge] = []
+            let rows = try Row.fetchCursor(db, sql: """
+                SELECT timestamp, model, input, output, cacheRead, cacheWrite
+                FROM event WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp
+                """, arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970])
+            while let row = try rows.next() {
+                let model: String = row[1]
+                let (provider, price) = known[model] ?? (Provider(model: model), ListPrice.of(model: model))
+                known[model] = (provider, price)
+                charges.append(Charge(
+                    at: Date(timeIntervalSince1970: row[0]), provider: provider,
+                    dollars: price.dollars(TokenCounts(input: row[2], output: row[3], cacheRead: row[4], cacheWrite: row[5]))
+                ))
+            }
+            return charges
+        }
+    }
+
     /// List price dollars spent per hour and account, for hours that saw any use.
     public func hourly(from start: Date, to end: Date) throws -> [HourUsage] {
         let rows = try db.read { db in

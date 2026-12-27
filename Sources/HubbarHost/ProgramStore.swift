@@ -30,6 +30,15 @@ public struct ProgramStore: Sendable {
         return files.filter { $0.pathExtension == "hub" && Self.isName($0.deletingPathExtension().lastPathComponent) }.map { $0.deletingPathExtension().lastPathComponent }.sorted()
     }
 
+    /// Differs when a program or library was written, came or went. Far cheaper to ask than reading them.
+    func stamp() -> [String: Date] {
+        [folder, folder.appending(path: "lib")].reduce(into: [:]) { stamp, folder in
+            for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                stamp[file.path] = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            }
+        }
+    }
+
     public func file(_ name: String) -> URL { folder.appending(path: "\(name).hub") }
 
     /// The program's text as it is now, or nil when there is none.

@@ -72,6 +72,8 @@ enum Operation: Hashable, Sendable {
     case highest(String)
     /// Inputs: a name, then rows.
     case pick(String)
+    /// The part of a reply with a name. Inputs: the name, then the entries.
+    case entry
     /// Inputs: rows, then a place counted from 0.
     case at(String)
     /// Rows by a field, highest or lowest first. Those not known come last, in their old order.

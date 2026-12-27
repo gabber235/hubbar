@@ -43,7 +43,7 @@ public actor UsageKeeperClient {
         return (try store.insert(events), events)
     }
 
-    static let source = "keeper:"
+    public static let source = "keeper:"
 
     /// The widest day range Usage Keeper accepts, ending today. Usage Keeper refuses a range that
     /// ends in the future by its own clock, so days are counted in the Mac's time zone, which is the

@@ -24,6 +24,7 @@ public struct OwnSources: Sendable {
         (name: "budgets", about: "your budgets from the studio: used, resets, accounts, spending and forecast"),
         (name: "credits", about: "your prepaid balances: what is left, spent and burnt a day"),
         (name: "usage", about: "per account the last 8 weeks, each day with the percent of its limit used in each of 24 hours"),
+        (name: "work", about: "what your agents work on: what runs and will probably still use, and what each piece of the past two weeks cost"),
         (name: "machine-history", about: "per machine the last 6 hours of cpu and memory, in steps of 5 minutes"),
     ]
 
@@ -32,10 +33,12 @@ public struct OwnSources: Sendable {
 
     private let now: @MainActor @Sendable () -> Now?
     private let history: @MainActor @Sendable () -> HistoryStore?
+    private let threads: T3Threads
     private let calendar: Calendar
 
-    public init(calendar: Calendar = .autoupdatingCurrent, now: @escaping @MainActor @Sendable () -> Now?, history: @escaping @MainActor @Sendable () -> HistoryStore?) {
+    public init(calendar: Calendar = .autoupdatingCurrent, threads: T3Threads = T3Threads(), now: @escaping @MainActor @Sendable () -> Now?, history: @escaping @MainActor @Sendable () -> HistoryStore?) {
         self.calendar = calendar
+        self.threads = threads
         self.now = now
         self.history = history
     }
@@ -48,7 +51,7 @@ public struct OwnSources: Sendable {
         case "machine-history": return Self.machines(now)
         default:
             guard let history = await history() else { throw ConnectionProblem("hubbar's history can't be opened") }
-            return try usage(now, history)
+            return try name == "work" ? work(now, history) : usage(now, history)
         }
     }
 
@@ -87,7 +90,7 @@ public struct OwnSources: Sendable {
     }
 
     private static func account(_ account: Account, _ now: Now) -> JSON {
-        let resets = now.readings.savedResets[account.id]
+        let resets = now.readings.savedResets[account.id], credits = now.readings.spareCredits[account.id]
         return object([
             "provider": .text(account.provider.displayName),
             "plan": now.readings.plans[account.id].map(JSON.text),
@@ -95,6 +98,8 @@ public struct OwnSources: Sendable {
             "limits": limits(now.readings.quotas[account.id] ?? []),
             "saved_resets": resets.map { .number(Double($0.count)) },
             "saved_resets_expire_at": resets?.soonestExpiry.map(time),
+            "credits": credits.flatMap(\.balance).map(JSON.number),
+            "credits_unlimited": credits.map { .flag($0.balance == nil) },
         ])
     }
 
@@ -114,7 +119,7 @@ public struct OwnSources: Sendable {
             "runs_out_at": outlook.runsOutAt.map(time),
             "spare": .number(outlook.spare),
             "used_today": .number(outlook.usedToday),
-            "days": .list(outlook.days.map { .object(["start": time($0.start), "usual": .number($0.usualPercent)]) }),
+            "days": .list(outlook.days.map { object(["start": time($0.start), "usual": .number($0.usualPercent), "wanted": $0.wantedPercent.map(JSON.number)]) }),
         ])
     }
 
@@ -193,6 +198,69 @@ public struct OwnSources: Sendable {
             }
             return (labels[account.id] ?? account.label, .object(["limit": .text(main.kind.label), "days": .list(days)]))
         }))
+    }
+
+    // MARK: Work
+
+    /// How far back runs are looked at, to learn what they cost, and how long a piece of work is told.
+    private static let learnedDays = 21.0, toldDays = 14.0
+    private static let mostPieces = 40
+    /// Less than this is a question asked in passing, not a piece of work.
+    private static let leastDollars = 0.05
+
+    private func work(_ now: Now, _ store: HistoryStore) throws -> JSON {
+        let since = now.at.addingTimeInterval(-Self.learnedDays * 86_400), runs: [WorkRun]
+        do { runs = try threads.runs(since: since) } catch {
+            throw ConnectionProblem(error == .notHere ? "T3 Code keeps no threads on this Mac" : "T3 Code's threads can't be read")
+        }
+        let ledger = try WorkLedger(runs: runs, charges: store.charges(from: since, to: now.at), now: now.at)
+        func dollars(_ remaining: WorkLedger.Remaining?) -> [String: JSON?] { ["expected": remaining.map { .number($0.expected) }, "careful": remaining.map { .number($0.careful) }] }
+        let providers = Set(ledger.elsewhere.keys).union(ledger.running.map(\.run.provider))
+        let told = ledger.pieces.filter { ($0.last >= now.at.addingTimeInterval(-Self.toldDays * 86_400) && $0.dollars.values.reduce(0, +) >= Self.leastDollars) || $0.isRunning }
+        return try .object([
+            "providers": .object(Dictionary(providers.map { provider in
+                let mine = ledger.running.filter { $0.run.provider == provider }
+                return (provider.displayName, Self.object([
+                    "running": .number(Double(mine.count)),
+                    // So many of them went on for longer than hubbar can compare with.
+                    "untold": .number(Double(mine.count { $0.remaining == nil })),
+                    "elsewhere": ledger.elsewhere[provider].map { .number($0 * 100) },
+                ].merging(dollars(ledger.together[provider])) { first, _ in first }))
+            }, uniquingKeysWith: { first, _ in first })),
+            "running": .list(ledger.running.map { one in
+                Self.object([
+                    "piece": .text(one.run.piece), "title": .text(one.run.title), "project": one.run.project.map(JSON.text), "provider": .text(one.run.provider.displayName),
+                    "since": Self.time(one.run.start), "spent": .number(one.spent), "helper": .flag(one.run.thread != one.run.piece),
+                ].merging(dollars(one.remaining)) { first, _ in first })
+            }),
+            "pieces": .list(told.prefix(Self.mostPieces).map { piece in
+                Self.object([
+                    "id": .text(piece.id), "title": .text(piece.title), "project": piece.project.map(JSON.text), "start": Self.time(piece.start), "last": Self.time(piece.last),
+                    "running": .flag(piece.isRunning), "runs": .number(Double(piece.runs)), "helpers": .number(Double(piece.helpers)), "worked": .number(piece.worked.rounded()),
+                    "dollars": .object(Dictionary(piece.dollars.map { ($0.key.displayName, .number($0.value)) }, uniquingKeysWith: { first, _ in first })),
+                ])
+            }),
+            "rates": .object(rates(now, store)),
+        ])
+    }
+
+    /// Per budget what one percent of each of its limits is worth in dollars, as far as that is known.
+    private func rates(_ now: Now, _ store: HistoryStore) throws -> [String: JSON] {
+        guard let start = try store.span(of: UsageKeeperClient.source)?.lowerBound else { return [:] }
+        let led = now.readings.pools.filter(\.leadsItsBudget)
+        return try Dictionary(uniqueKeysWithValues: zip(uniqueNames(led.map { ($0.name, $0.id) }), led).map { name, pool in
+            var rates: [String: Double] = [:], unknown: Set<String> = []
+            for account in pool.accounts {
+                let samples = try store.quotaSamples(account: account)
+                for window in now.readings.quotas[account] ?? [] where window.scope == .everything {
+                    let same = samples.filter { $0.window.kind == window.kind }
+                    if let rate = Calibration.dollarsPerPercent(samples: same, historyStart: start, spent: { (try? store.dollars(account: account, from: $0, to: $1)) ?? 0 }) {
+                        rates[window.kind.label, default: 0] += rate
+                    } else { unknown.insert(window.kind.label) }
+                }
+            }
+            return (name, .object(rates.filter { !unknown.contains($0.key) }.mapValues(JSON.number)))
+        })
     }
 
     // MARK: Writing it down

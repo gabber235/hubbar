@@ -65,10 +65,14 @@ public struct DayOutlook: Hashable, Sendable {
     public var start: Date
     /// For today, only the part still ahead.
     public var usualPercent: Double
+    /// What usual demand asks for that day, also once the pool is empty. Nil after
+    /// its first reset, and for a pool while one before it has room.
+    public var wantedPercent: Double?
 
-    public init(start: Date, usualPercent: Double) {
+    public init(start: Date, usualPercent: Double, wantedPercent: Double? = nil) {
         self.start = start
         self.usualPercent = usualPercent
+        self.wantedPercent = wantedPercent
     }
 }
 

@@ -193,7 +193,8 @@ public struct Word: Sendable {
         Word("highest", "highest(rows, \"score\")", "The name of the row with the highest known score; the first wins a tie.") { call in
             try call.add(.highest(call.field(.number).name), [call.node(0)], .text, count: 2)
         },
-        Word("pick", "pick(name, rows, \"memory\")", "A field of the row with that name.") { call in
+        Word("pick", "pick(name, rows, \"memory\")", "A field of the row with that name. Without a field all of it: let one = pick(name, rows), then one.memory. Of a reply it is the part with that name, to read on from.") { call in
+            if call.arguments.count == 2 { return try call.add(.entry, [call.node(0, .text), call.graph.collection(call.node(1))], .reply, count: 2) }
             let field = try call.field(rows: 1)
             return try call.add(.pick(field.name), [call.node(0, .text), call.node(1)], field.kind, count: 3)
         },
@@ -276,10 +277,12 @@ public struct Word: Sendable {
             let axis = try call.choice("as", View.Axis.allCases.map(\.rawValue)).flatMap(View.Axis.init) ?? .column
             return try call.add(.rowViews(call.field(.view).name, axis, gap: call.points("gap", atLeast: 0), align: call.align()), [call.node(0)], .view, count: 2)
         },
-        Word("button", "button(\"Pin\", press: \"pin\", about: name, asks: request(...))", "A button. pressed(\"pin\") is true in the moment it is pressed.", options: ["press", "about", "asks"]) { call in
+        Word("button", "button(\"Pin\", press: \"pin\", about: name, asks: request(...))", "A button. pressed(\"pin\") is true in the moment it is pressed. With a view in place of the text, all of that view can be pressed.", options: ["press", "about", "asks"]) { call in
             guard case let .text(press)? = try call.option("press") else { throw ProgramError("button needs press: with a name", word: "button") }
             let about = try call.optionNode("about", .text), asks = try call.optionNode("asks", .request)
-            let inputs = [try call.node(0, .text), about, asks].compactMap(\.self)
+            let face = try call.node(0)
+            guard [.text, .view].contains(call.graph.kind(face)) else { throw ProgramError("button takes a text or a view", word: "button") }
+            let inputs = [face, about, asks].compactMap(\.self)
             return try call.add(.button(press: press, about: about != nil, asks: asks != nil), inputs, .view, count: 1)
         },
         Word("request", "request(\"machine.restart\", machine: name)", "Asks for something to be done outside, for a button's asks:. Only a press does it, and only when the person allowed this program that action; `hubbarctl actions` lists them. Follow it with waiting and answer.", options: nil) { call in

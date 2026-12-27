@@ -18,6 +18,7 @@ public final class ProgramHost {
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private let outside: Outside
     /// The text of each that was last tried, with why it did not build.
+    @ObservationIgnored private var stamp: [String: Date]?
     @ObservationIgnored private var seen: [String: (program: ProgramText, problem: String?)] = [:]
     @ObservationIgnored private var recorders: [String: Recorder] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -63,6 +64,10 @@ public final class ProgramHost {
 
     private func follow() async {
         defer { standIn() }
+        // Taken before reading, so what changes in the meantime is seen the next time.
+        let now = store.stamp()
+        guard now != stamp else { return }
+        stamp = now
         let names = store.names()
         for gone in Set(seen.keys).union(problems.keys).subtracting(names) {
             runners.removeValue(forKey: gone)?.stop()

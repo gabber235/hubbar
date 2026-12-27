@@ -99,6 +99,7 @@ public struct Outlook: Sendable {
                     let lastReset = budgets.map(\.resetsAt).max()!
                     outlook.days = outlook.days.filter { $0.start < lastReset }
                     let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
+                    tellDemand(of: futures, to: index, in: selfMembers.map(\.accounts), now: now, telling: &outlook)
                     var usedToday = 0.0
                     for budget in budgets {
                         let samples = try store.quotaSamples(account: budget.id)
@@ -121,6 +122,7 @@ public struct Outlook: Sendable {
                     let lastReset = budgets.filter(\.resets).map(\.resetsAt).max() ?? plays[play].horizon
                     outlook.days = outlook.days.filter { $0.start < lastReset }
                     let perPercent = budgets.reduce(0) { $0 + $1.dollarsPerPercent }
+                    tellDemand(of: plays[play].demand, to: index, in: plays[play].chain.map(\.accounts), now: now, telling: &outlook)
                     let spentToday = try budgets.reduce(0) { $0 + (try creditsToday[$1.id] ?? store.dollars(account: $1.id, from: today, to: now)) }
                     outlook.usedToday = perPercent > 0 ? spentToday / perPercent : 0
                     outlooks[outlook.pool] = outlook
@@ -128,6 +130,22 @@ public struct Outlook: Sendable {
             }
         }
         return outlooks
+    }
+
+    /// Adds to each day ahead what it usually asks for, whether the pool still has that or not, up
+    /// to its first reset. A pool further down the chain is asked only until one before it has room.
+    private func tellDemand(of futures: DemandPaths, to member: Int, in chain: [[AccountBudget]], now: Date, telling outlook: inout PoolOutlook) {
+        let perPercent = chain[member].reduce(0) { $0 + $1.dollarsPerPercent }
+        guard perPercent > 0, !futures.paths.isEmpty, let reset = chain[member].filter(\.resets).map(\.resetsAt).min() else { return }
+        let roomAgain = chain[..<member].joined().map { max($0.usedPercent >= 100 ? $0.resetsAt : now, $0.blockedUntil ?? now) }.min() ?? .distantFuture
+        guard roomAgain > now else { return }
+        var asked: [Date: Double] = [:]
+        for (index, slot) in futures.slots.enumerated() where slot < min(reset, roomAgain) {
+            asked[calendar.startOfDay(for: slot), default: 0] += futures.paths.reduce(0) { $0 + $1[index] } / Double(futures.paths.count)
+        }
+        for index in outlook.days.indices where outlook.days[index].start < reset {
+            outlook.days[index].wantedPercent = (asked[calendar.startOfDay(for: outlook.days[index].start)] ?? 0) / perPercent
+        }
     }
 
     /// The chains, by index, in groups that play out together: chains that end in one credits
