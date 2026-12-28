@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0](https://github.com/gabber235/hubbar/compare/v1.1.0...v1.2.0) (2026-12-28)
+
+
+### Features
+
+* a Connections page, custom fields, and keys that agents can hand over ([#76](https://github.com/gabber235/hubbar/issues/76)) ([480891e](https://github.com/gabber235/hubbar/commit/480891e1231b927f625293778c41a2b00dd60824))
+* click any part of a menu to see why, and follow it down through the code ([#75](https://github.com/gabber235/hubbar/issues/75)) ([99f6ca6](https://github.com/gabber235/hubbar/commit/99f6ca606286159945c8f50dc8e13a2434b58b94))
+* one window for everything, and budgets on the tile they come from ([#79](https://github.com/gabber235/hubbar/issues/79)) ([b255049](https://github.com/gabber235/hubbar/commit/b2550498ef3d41fbad7de51f1814d5e13c1d77f0))
+
 ## [1.1.0](https://github.com/gabber235/hubbar/compare/v1.0.0...v1.1.0) (2026-12-27)
 
 
