@@ -62,17 +62,6 @@ in
       echo "build/look/stills"
     '';
 
-    # Plays the named plays, or all of them, with real events in a window behind every other one.
-    play.exec = ''
-      swift run -q HubbarLook play "$@"
-    '';
-
-    # The same, filmed into build/look/films.
-    film.exec = ''
-      cd "${config.devenv.root}"
-      swift run -q HubbarLook studio build/look/films "$@"
-    '';
-
     # Runs the structural Swift rules (sgconfig.yml), each tried on its own test first, and writes
     # what they find to the folder given. Not Fearlezz's own [rule.*]: those run outside this
     # shell, where CI has no ast-grep.

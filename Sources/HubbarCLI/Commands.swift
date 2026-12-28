@@ -29,7 +29,7 @@ whatever uses them, so nothing turns into 0 by itself. Ask with known, missing a
 Nothing here has a side effect. A button may carry a request, which hubbar does only when the person
 allowed this program that action and pressed; see: hubbarctl actions.
 
-Libraries: std has the helpers, blocks draws what the studio's blocks do, forecast plays the days
+Libraries: std has the helpers, blocks draws whole parts of a menu, forecast plays the days
 ahead. Read one with: hubbarctl example blocks. Your own go in ~/.config/hubbar/programs/lib/NAME.hub.
 
 A recording has one moment as JSON per line:
@@ -273,25 +273,3 @@ A button then asks for it with: button("Restart", press: "restart", about: name,
 You are asked before it is done, unless ask is false. {secret} comes from the Keychain item with service
 com.seamlezz.hubbar and account action:machine.restart. "open" (url:) and "copy" (text:) need no url.
 """
-
-/// Writes an item of the studio as a program, and lets the one stand in for the other.
-func move(_ wanted: [String], apply: Bool, back: Bool, as other: String?) throws {
-    let all = LayoutMove.all(try LayoutStore().load(), try ConfigStore().load().sources), instead = try shelf.store.instead()
-    guard let name = wanted.first else {
-        return say(all.map { "\($0.name)\(instead[$0.item].map { ", which the program \($0) stands in for" } ?? "")" }.joined(separator: "\n"))
-    }
-    guard let move = all.first(where: { $0.name == name || $0.item == name }) else { throw ProgramError("the studio has no item \"\(name)\". There is: \(all.map(\.name).joined(separator: " "))") }
-    if back {
-        try shelf.store.setInstead(nil, of: move.item)
-        return say("the studio's \(move.name) shows itself again\(instead[move.item].map { ". The program \($0) stays, too" } ?? "")")
-    }
-    _ = try ProgramText(name: move.name, text: move.text).compile()
-    if apply {
-        let name = other ?? move.name, known = try shelf.store.text(name)
-        if let known, known != move.text { throw ProgramError("there is another program \"\(name)\" already. Give this one another name with --as NAME") }
-        if known == nil { try shelf.store.apply(move.text, to: name, base: nil) }
-        try shelf.store.setInstead(name, of: move.item)
-        say("the program \(name) now stands in for the studio's item. To go back: hubbarctl move \(move.name) --back")
-    } else { say(move.text) }
-    for left in Set(move.leftOut).sorted() { note("not the same: \(left)") }
-}

@@ -4,8 +4,7 @@ import HubbarProgram
 import HubbarUI
 import SwiftUI
 
-/// The menu bar items of the person's programs, beside those of the layout. Without programs there
-/// are none, and nothing else of hubbar changes.
+/// The menu bar items of the person's programs.
 @MainActor
 final class ProgramItems: NSObject, NSPopoverDelegate {
     private struct ID: Hashable { let program: String, item: String }
@@ -19,18 +18,16 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
 
     private let host: ProgramHost
     private let lookInto: (String) -> Void
-    private let openStudio: () -> Void
     private let refresh: () -> Void
     private var items: [ID: Item] = [:]
     private var watching: Task<Void, Never>?
     private var appearance: NSKeyValueObservation?
     private var outsideClicks: Any?
 
-    init(host: ProgramHost, lookInto: @escaping (String) -> Void, openStudio: @escaping () -> Void, refresh: @escaping () -> Void) {
+    init(host: ProgramHost, lookInto: @escaping (String) -> Void, refresh: @escaping () -> Void) {
         self.host = host
         self.refresh = refresh
         self.lookInto = lookInto
-        self.openStudio = openStudio
         super.init()
     }
 
@@ -108,11 +105,16 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true { showActions(id, item) } else { toggle(id, item, sender) }
     }
 
-    /// Opens or closes the menu of the program that shows itself in place of an item of the studio.
-    func toggle(standingInFor item: String) {
-        guard let program = host.replaced[item], let name = host.runners[program]?.graph.items.first else { return }
-        let id = ID(program: program, item: name)
-        if let item = items[id], let button = item.status.button { toggle(id, item, button) }
+    /// Opens or closes the menu of the first item there is.
+    func toggleFirst() {
+        let shown = items.filter { $0.value.status.isVisible }.min { ($0.key.program, $0.key.item) < ($1.key.program, $1.key.item) }
+        if let (id, item) = shown, let button = item.status.button { toggle(id, item, button) }
+    }
+
+    /// Reads all that any program reads, now.
+    func readAll() {
+        for runner in host.runners.values { runner.refresh() }
+        refresh()
     }
 
     private func toggle(_ id: ID, _ item: Item, _ sender: NSStatusBarButton) {
@@ -128,15 +130,12 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
     }
 
     private func controls(_ id: ID) -> ProgramMenu.Controls {
-        // Going somewhere else closes the menu first, as the studio's menus do.
-        func leaving(_ go: @escaping () -> Void) -> () -> Void {
-            { [weak self] in
+        .init(
+            lookInto: { [weak self] in
+                // Going somewhere else closes the menu first.
                 self?.closeAll()
-                go()
-            }
-        }
-        return .init(
-            openStudio: leaving(openStudio), lookInto: leaving { [lookInto] in lookInto(id.program) }, refresh: { [weak self] in self?.readNow(id) },
+                self?.lookInto(id.program)
+            }, refresh: { [weak self] in self?.readNow(id) },
             quit: { NSApp.terminate(nil) }, close: { [weak self] in self?.closeAll() }
         )
     }
@@ -149,7 +148,7 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
     private func showActions(_ id: ID, _ item: Item) {
         closeAll()
         let menu = MenuBarItemMenu.make(
-            "Look into \(id.program)", symbol: "magnifyingglass", own: { [lookInto] in lookInto(id.program) }, openStudio: openStudio,
+            "Look into \(id.program)", lookInto: { [lookInto] in lookInto(id.program) },
             refresh: { [weak self] in self?.readNow(id) }, quit: { NSApp.terminate(nil) }
         )
         // Set only while it is open, so a plain click still opens the program's own menu.
@@ -160,7 +159,7 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
 
     private func closeAll() { for item in items.values where item.popover.isShown { item.popover.performClose(nil) } }
 
-    // As for the layout's items: a transient popover misses clicks outside while hubbar isn't active.
+    // A transient popover misses clicks outside while hubbar isn't active.
     func popoverWillShow(_ notification: Notification) {
         guard outsideClicks == nil else { return }
         outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in Task { @MainActor in self?.closeAll() } }

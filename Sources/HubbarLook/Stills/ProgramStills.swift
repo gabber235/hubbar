@@ -14,6 +14,7 @@ let programStills: [Still] = [
     Still("connections") { connections { _ in } },
     Still("connections-waiting") { connections(waits: true) { _ in } },
     Still("connections-open") { connections { $0.show("source:machines") } },
+    Still("connections-budgets") { connections { $0.show("source:hub") } },
     Still("connections-add") { connections { $0.add("cliProxy") } },
     Still("program-menu") { ProgramMenu(end?["menu.machines"]) },
     Still("program-menu-buttons") { ProgramMenu(end?["menu.machines"], controls: idle) },
@@ -26,7 +27,7 @@ let programStills: [Still] = [
     Still("program-cluster") { ProgramMenu(last(Sample.developmentProgram, Sample.developmentRecording(page: "cluster"))?["menu.development"]) },
 ]
 
-private let idle = ProgramMenu.Controls(openStudio: {}, lookInto: {}, refresh: {}, quit: {}, close: {})
+private let idle = ProgramMenu.Controls(lookInto: {}, refresh: {}, quit: {}, close: {})
 
 private func last(_ program: ProgramText, _ recording: Recording) -> Frame? { try? Simulation(program.compile(), recording).steps.last?.frame }
 

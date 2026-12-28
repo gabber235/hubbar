@@ -16,13 +16,16 @@ public struct ConnectionsActions {
     let remove: (_ part: String) async throws -> Void
     let turn: (_ part: String, _ on: Bool) async throws -> Void
     let read: (_ part: String) async -> Void
+    let budgets: () -> BudgetsShown
+    let setBudgets: ([Config.Budget]) throws -> Void
 
     public init(
         all: @escaping () -> [ConnectionShown], problem: @escaping () -> String? = { nil }, kinds: [ConnectionKind], look: @escaping () async -> Void,
         save: @escaping (_ part: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void,
         add: @escaping (_ kind: String, _ values: [String: String], _ secrets: [String: String]) async throws -> Void,
         allow: @escaping (_ part: String, _ address: String) async throws -> Void, remove: @escaping (_ part: String) async throws -> Void,
-        turn: @escaping (_ part: String, _ on: Bool) async throws -> Void, read: @escaping (_ part: String) async -> Void
+        turn: @escaping (_ part: String, _ on: Bool) async throws -> Void, read: @escaping (_ part: String) async -> Void,
+        budgets: @escaping () -> BudgetsShown, setBudgets: @escaping ([Config.Budget]) throws -> Void
     ) {
         self.all = all
         self.problem = problem
@@ -34,6 +37,8 @@ public struct ConnectionsActions {
         self.remove = remove
         self.turn = turn
         self.read = read
+        self.budgets = budgets
+        self.setBudgets = setBudgets
     }
 }
 
@@ -107,6 +112,35 @@ public final class ConnectionsModel {
     /// Whether all that is needed is filled in or typed.
     func isComplete(_ fields: [ConnectionShown.Field], of id: String) -> Bool {
         fields.allSatisfy { field in !field.isRequired || (field.input == .secret ? field.isSet && !isReplacing(field, of: id) : false) || !text(field, of: id).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    // MARK: Budgets
+
+    var budgets: BudgetsShown { actions.budgets() }
+    private(set) var budgetTrouble: String?
+    /// The budgets before and after each change made here.
+    private var budgetChanges: [(before: [Config.Budget], after: [Config.Budget])] = []
+    /// Not when something else changed them since: that would be lost.
+    var canUndoBudgets: Bool { budgetChanges.last?.after == budgets.budgets }
+
+    /// Budgets are saved as they are changed, since each change is whole and can be taken back.
+    func changeBudgets(_ change: ([Config.Budget]) -> [Config.Budget]) {
+        let old = budgets.budgets, new = change(old)
+        guard new != old else { return }
+        if put(new) { budgetChanges.append((old, budgets.budgets)) }
+    }
+
+    func undoBudgets() { if canUndoBudgets, let last = budgetChanges.last, put(last.before) { budgetChanges.removeLast() } }
+
+    private func put(_ budgets: [Config.Budget]) -> Bool {
+        do {
+            try actions.setBudgets(budgets)
+            budgetTrouble = nil
+            return true
+        } catch {
+            budgetTrouble = error.localizedDescription
+            return false
+        }
     }
 
     // MARK: Doing

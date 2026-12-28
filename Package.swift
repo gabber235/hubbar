@@ -28,19 +28,19 @@ let package = Package(
         // Fixed sample data on a pinned clock, for the look tool and the app's `--look` launch.
         .target(name: "HubbarSample", dependencies: ["HubbarCore", "HubbarProgram", "HubbarUI"]),
         // A stage to try the views on without disturbing anyone: a quiet window, its elements to read
-        // and press, and the studio over sample state. The tests, the plays and the films share it.
+        // and press. The tests and the films share it.
         .target(name: "HubbarStage", dependencies: ["HubbarCore", "HubbarUI", "HubbarSample"]),
         // The menu bar app.
         .executableTarget(name: "Hubbar", dependencies: ["HubbarCore", "HubbarHost", "HubbarUI", "HubbarSample"]),
         // The command line for programs: learn, check, replay, explain, draw, apply and undo.
         .executableTarget(name: "HubbarCLI", dependencies: ["HubbarCore", "HubbarProgram", "HubbarHost", "HubbarUI"], swiftSettings: [.defaultIsolation(MainActor.self)]),
-        // Draws the stills, plays real pointer and key events into the studio, and films both.
+        // Draws the stills and the films.
         .executableTarget(
             name: "HubbarLook",
             dependencies: ["HubbarCore", "HubbarProgram", "HubbarUI", "HubbarSample", "HubbarStage"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
-        // Logic without views: parsing, forecasts, config, history, the layout document.
+        // Logic without views: parsing, forecasts, config, history.
         .testTarget(
             name: "HubbarCoreTests",
             dependencies: ["HubbarCore"],

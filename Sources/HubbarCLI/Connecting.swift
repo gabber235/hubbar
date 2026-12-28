@@ -104,3 +104,18 @@ func ask(_ name: String, wait: Double) async throws -> Int32 {
     note("not answered yet. Ask again later, or look with: hubbarctl connections")
     return 1
 }
+
+/// Tells the budgets, or changes them to what a file says. Either the list or all that was told is fine.
+func budgets(_ file: String?) throws {
+    struct Told: Decodable { let budgets: [Config.Budget] }
+    var request = DeskRequest(.budgets)
+    if let file {
+        let data = try Data(contentsOf: URL(filePath: file))
+        do { request.budgets = try (try? JSONDecoder().decode(Told.self, from: data).budgets) ?? JSONDecoder().decode([Config.Budget].self, from: data) } catch {
+            throw LineSaid(description: "\(file) holds no budgets. See how they are written with: hubbarctl budgets")
+        }
+    }
+    let answer = try DeskLine.ask(request)
+    if let problem = answer.problem { throw LineSaid(description: problem) }
+    if let budgets = answer.budgets { try sayJSON(budgets) }
+}

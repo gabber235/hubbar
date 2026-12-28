@@ -10,10 +10,6 @@ public final class ProgramHost {
     public private(set) var runners: [String: ProgramRunner] = [:]
     /// What is wrong with a program's file, by program.
     public private(set) var problems: [String: String] = [:]
-    /// The studio's items that a program stands in for, with its name. Only one that runs does, so a broken program
-    /// never leaves the person with nothing.
-    public private(set) var replaced: [String: String] = [:]
-
     @ObservationIgnored private let store: ProgramStore
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private let outside: Outside
@@ -63,7 +59,6 @@ public final class ProgramHost {
     }
 
     private func follow() async {
-        defer { standIn() }
         // Taken before reading, so what changes in the meantime is seen the next time.
         let now = store.stamp()
         guard now != stamp else { return }
@@ -100,11 +95,4 @@ public final class ProgramHost {
     }
 
     private func tell(_ problem: String?, of name: String) { if problems[name] != problem { problems[name] = problem } }
-
-    private func standIn() {
-        // One that can't be read changes nothing: the move command says what is wrong with it.
-        guard let instead = try? store.instead() else { return }
-        let now = instead.filter { runners[$0.value].map { $0.problem == nil && !$0.graph.items.isEmpty } == true }
-        if replaced != now { replaced = now }
-    }
 }

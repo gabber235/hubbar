@@ -1,4 +1,4 @@
-// What the studio's blocks show, as functions to put together, change and copy from. Each takes one
+// Whole parts of a menu, as functions to put together, change and copy from. Each takes one
 // entry of a source: a budget or account of "budgets", a machine of "machines", a balance of "credits".
 use "std"
 
@@ -156,7 +156,7 @@ func resets(budget, clock) {
   when_reported(at, block("Resets", words("{weekday} {clock}", at, at), note(words("in {duration}", at - clock))))
 }
 
-// Orders budgets as the studio does: the one in use first, then your own order. The row with the
+// Orders budgets: the one in use first, then your own order. The row with the
 // highest is the one a menu bar follows.
 func in_use_first(budget) {
   choose { "in use" if flag(budget, "in_use"): 1000 else "waiting": 0 } - number(budget, "place")

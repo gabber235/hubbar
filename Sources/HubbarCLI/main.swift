@@ -33,13 +33,11 @@ Set up what is read. The running app does it, and puts keys into the Keychain
   secret NAME [FIELD]        keeps the key that comes in through a pipe. Nothing can read it back
   ask NAME [--wait SECONDS]  asks the person to fill in what is missing, and waits for it
   learn connections          how to write one of your own, with its own fields
+  budgets [FILE.json]        which accounts count together, as JSON; with FILE, what they become
 Change what runs
   apply NAME FILE.hub [--base VERSION]   tells what changes on the recording, then changes it
   undo NAME                  takes the last apply back
   adjust NAME [LINE:COLUMN VALUE]   its numbers, times and texts, and changing just one of them
-  move [ITEM]                an item of the studio written as a program; without ITEM, which there are
-    --apply [--as NAME]      runs it in place of that item, which stays in the studio
-    --back                   shows the studio's item again
 
 PROGRAM is the name of one that is there, or a .hub file.
 --on FILE or NAME   the recording to use. Without it: what the app recorded of the program of that name.
@@ -122,9 +120,10 @@ func run(_ command: String, _ typed: [String]) async throws -> Int32 {
     case "adjust":
         var given = try arguments()
         try adjust(given.next("the name of a program"), given.rest())
-    case "move":
-        var given = try arguments(["as"], ["apply", "back"])
-        try move(given.rest(), apply: given.has("apply"), back: given.has("back"), as: given["as"])
+    case "budgets":
+        var given = try arguments()
+        let file = given.rest().first
+        try budgets(file)
     case "shape":
         var given = try arguments()
         let source = try given.next("the name of a source")

@@ -276,47 +276,6 @@ public enum StepRenumbering {
     }
 }
 
-public extension Layout {
-    /// The layout with blocks about a pool following that pool to its new id.
-    func remappingPools(_ map: [String: String]) -> Layout {
-        guard !map.isEmpty else { return self }
-        func remap(_ blocks: [Block]) -> [Block] {
-            blocks.map { block in
-                var block = block
-                if case let .one(.budget, id) = block.subject, let moved = map[id] { block.subject = .pool(moved) }
-                return block
-            }
-        }
-        var layout = self
-        for index in layout.items.indices {
-            layout.items[index].menuBar = remap(layout.items[index].menuBar)
-            for column in layout.items[index].columns.indices {
-                layout.items[index].columns[column].blocks = remap(layout.items[index].columns[column].blocks)
-            }
-        }
-        for index in layout.hoverPanels.indices {
-            layout.hoverPanels[index].blocks = remap(layout.hoverPanels[index].blocks)
-        }
-        return layout
-    }
-}
-
-public extension StudioDocument {
-    /// The document with these budgets, and the layout following them in the same undo step:
-    /// blocks follow the steps they renumber, and a budget that goes takes its card's saved
-    /// position with it. A budget named after an account keeps it, since that account's own pool
-    /// card comes back in its place.
-    func with(budgets next: [Config.Budget], world: StudioWorld) -> StudioDocument {
-        var layout = layout.remappingPools(StepRenumbering.map(from: budgets, to: next))
-        let accounts = Set(world.accounts.map(\.id.rawValue))
-        let gone = Set(budgets.map(\.id)).subtracting(next.map(\.id)).subtracting(accounts)
-        for id in gone {
-            layout.canvas[.pool(id)] = nil
-        }
-        return StudioDocument(budgets: next, layout: layout, sources: sources)
-    }
-}
-
 public extension [String] {
     /// Pool ids following the steps they renumber; two that land on one pool keep the first.
     func remappingPools(_ map: [String: String]) -> [String] {

@@ -1,6 +1,6 @@
 # Programs
 
-A program decides what a menu bar item shows, and what opens under it. It is a text file in hubbar's own small language, mostly written by an AI agent and always open to inspection. Programs run beside the studio's items, and can take their place. Without any, hubbar is what it was.
+A program decides what a menu bar item shows, and what opens under it. It is a text file in hubbar's own small language, mostly written by an AI agent and always open to inspection. Every item is one. A new hubbar starts with the `usage` example.
 
 ## For an agent
 
@@ -16,9 +16,7 @@ hubbarctl apply NAME new.hub --base VERSION
 hubbarctl undo NAME
 ```
 
-To look for yourself: press **Look Into** under a program's menu, or right click its item. Studio, Refresh and Quit are there too. The window has what the program shows on the left. Click any part of it to read why it says that: the rule that applied, in the words the author gave it, and the values it comes from. Each of those leads to its line in the code, where every name shows what it holds under the pointer and a click goes to where it was defined, down to what was read. A number or time that is underlined can be changed in place, with undo, and Look back shows all of it as it was at an earlier moment.
-
-`hubbarctl move` writes a studio item as a program. `--apply` runs it in that item's place, and `--back` shows the studio's item again; the item itself stays in the studio either way. It tells what the program shows another way. With `--as NAME` the program gets another name.
+To look for yourself: press **Look Into** under a program's menu, or right click its item. Refresh and Quit are there too. The window has what the program shows on the left. Click any part of it to read why it says that: the rule that applied, in the words the author gave it, and the values it comes from. Each of those leads to its line in the code, where every name shows what it holds under the pointer and a click goes to where it was defined, down to what was read. A number or time that is underlined can be changed in place, with undo, and Look back shows all of it as it was at an earlier moment.
 
 The app contains it, at `Hubbar.app/Contents/Helpers/hubbarctl`. `hubbarctl` never opens a window, takes focus or performs an action. To practise away from what runs, set `HUBBAR_PROGRAMS` and `HUBBAR_PROGRAM_DATA` to other folders.
 
@@ -42,7 +40,7 @@ A program names what it wants, and hubbar fetches it. The program never sees an 
 
 - **`machines`**: every machine you connected, by name, as `hubbar-node` answers.
 - **`accounts`**: every account of your hubs, with `hub`, `provider`, and `usage` and `resets` exactly as the provider answers. Names of fields hubbar does not know elsewhere are there too.
-- **`budgets`**, **`credits`**, **`usage`** and **`machine-history`**: what hubbar itself worked out and keeps, such as forecasts, spending, the past weeks per account and a machine's last 6 hours. Read from memory and disk, so asking often costs nothing outside.
+- **`budgets`**, **`credits`**, **`usage`** and **`machine-history`**: what hubbar itself worked out and keeps, such as forecasts, spending, the past weeks per account and a machine's last 6 hours. Read from memory and disk, so asking often costs nothing outside. Which accounts make up a budget is set on the CLI Proxy tile under Connections, or with `hubbarctl budgets FILE.json`.
 - **`work`**: what the agents of T3 Code on this Mac work on. `running` has each agent at work with what it `spent` and what it will probably still use: half the time at most `expected`, 4 times out of 5 at most `careful`. `pieces` has the last 40 threads you worked on in the past two weeks, with their helpers and what they cost in the past three, `providers` the sums, and `rates` what one percent of each limit is worth in dollars. See [What work costs](#what-work-costs).
 - **Your own**, in `connections.json`:
 
@@ -87,7 +85,7 @@ hubbarctl ask weather                             # ask the person for what is m
 - **A key belongs to one address**: the scheme, host and port it was given for. When a file or an agent changes that address, the key stays here until you allow it on the Connections page. An agent that gives a new key along may use that one. The same goes for the keys of [actions](#actions), and a server that redirects elsewhere gets no key along.
 - **This guards against a changed address, not against everything.** A program that runs as you can still ask macOS for your Keychain, and macOS then asks you.
 
-Everything that reads the same address shares one answer, the studio included, so a second program asks nobody a second time.
+Everything that reads the same address shares one answer, so a second program asks nobody a second time.
 
 ## What work costs
 
@@ -155,7 +153,7 @@ One rule is behind most choices here: **the runtime knows no best machine, no ri
 | Module | What it does |
 | --- | --- |
 | `HubbarProgram` | The language, the graph it builds, working it out, explaining, and the libraries in `Library/*.hub` |
-| `HubbarHost` | Connections, their keys, the line to `hubbarctl`, actions, waking, recording, storing, undoing, moving studio items |
+| `HubbarHost` | Connections, their keys, the line to `hubbarctl`, actions, waking, recording, storing, undoing |
 | `HubbarUI/Programs` | Draws a surface, for the app and for pictures alike, and the window that looks into a program |
 | `HubbarCLI` | `hubbarctl` |
 | `Hubbar/ProgramItems` | The menu bar items and their menus |
@@ -163,5 +161,4 @@ One rule is behind most choices here: **the runtime knows no best machine, no ri
 ## Open
 
 - **Actions without a press**, such as a restart when a disk is full. Nobody decided that a program may do this.
-- **The studio's items as programs from the start**, so there is one way to describe an item instead of two. `hubbarctl move` is the bridge until then.
 - **Grids where one view spans several columns**, and menus that unfold with a movement instead of at once.

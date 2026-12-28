@@ -38,7 +38,7 @@ extension SourceConfig {
 
 /// Something that wants the person's attention now: a budget that may run out before its reset,
 /// or a machine that stayed busy too long.
-public struct StudioAlert: Hashable, Sendable, Identifiable {
+public struct Alert: Hashable, Sendable, Identifiable {
     public enum Subject: Hashable, Sendable {
         case budget(String)
         case machine(String)
@@ -80,18 +80,18 @@ public enum AlertWatch {
         machines: [MachineState],
         now: Date,
         held: Set<String> = []
-    ) -> [StudioAlert] {
+    ) -> [Alert] {
         budgetAlerts(budgets, outlooks: outlooks, held: held) + machineAlerts(sources, machines: machines, now: now, held: held)
     }
 
     /// The alerts to tell the person about: those that were not on before. Returns them with the
     /// ids to hold for the next look.
-    public static func fresh(_ current: [StudioAlert], held: Set<String>) -> (tell: [StudioAlert], held: Set<String>) {
+    public static func fresh(_ current: [Alert], held: Set<String>) -> (tell: [Alert], held: Set<String>) {
         (current.filter { !held.contains($0.id) }, Set(current.map(\.id)))
     }
 
-    private static func budgetAlerts(_ budgets: [Config.Budget], outlooks: [String: PoolOutlook], held: Set<String>) -> [StudioAlert] {
-        var alerts: [StudioAlert] = []
+    private static func budgetAlerts(_ budgets: [Config.Budget], outlooks: [String: PoolOutlook], held: Set<String>) -> [Alert] {
+        var alerts: [Alert] = []
         for budget in budgets where budget.shownAlert.enabled {
             // A budget that hands over to another runs out into it; that budget has its own alert.
             guard let last = budget.steps.indices.last, budget.steps[last].holdsRoom else { continue }
@@ -99,20 +99,20 @@ public enum AlertWatch {
             let title = "\(budget.name) may run out before the reset"
             guard let outlook = outlooks[Pool.stepID(budget: budget.id, index: last)] else {
                 if held.contains(id) {
-                    alerts.append(StudioAlert(id: id, subject: .budget(budget.id), title: title, detail: "Still checking the forecast."))
+                    alerts.append(Alert(id: id, subject: .budget(budget.id), title: title, detail: "Still checking the forecast."))
                 }
                 continue
             }
             let bar = budget.shownAlert.chance - (held.contains(id) ? budgetEase : 0)
             guard outlook.runOutChance > 0, outlook.runOutChance >= bar else { continue }
             let percent = Int((outlook.runOutChance * 100).rounded())
-            alerts.append(StudioAlert(id: id, subject: .budget(budget.id), title: title, detail: "\(percent)% likely, if the rest goes like usual days."))
+            alerts.append(Alert(id: id, subject: .budget(budget.id), title: title, detail: "\(percent)% likely, if the rest goes like usual days."))
         }
         return alerts
     }
 
-    private static func machineAlerts(_ sources: [SourceConfig], machines: [MachineState], now: Date, held: Set<String>) -> [StudioAlert] {
-        var alerts: [StudioAlert] = []
+    private static func machineAlerts(_ sources: [SourceConfig], machines: [MachineState], now: Date, held: Set<String>) -> [Alert] {
+        var alerts: [Alert] = []
         for source in sources where source.kind == .machine {
             let machine = machines.first { $0.id == source.id }
             let name = machine?.name ?? source.displayName
@@ -123,7 +123,7 @@ public enum AlertWatch {
             for watch in watched {
                 guard let bar = watch.bar else { continue }
                 let id = "machine:\(source.id):\(watch.key)"
-                let alert = StudioAlert(
+                let alert = Alert(
                     id: id,
                     subject: .machine(source.id),
                     title: "\(name) is busy",
@@ -151,16 +151,16 @@ public enum AlertWatch {
 
     /// A disk fills slowly and stays full, so its alert looks at the disk now rather than at the
     /// last ten minutes.
-    private static func diskAlert(_ source: SourceConfig, machine: MachineState?, name: String, held: Set<String>) -> StudioAlert? {
+    private static func diskAlert(_ source: SourceConfig, machine: MachineState?, name: String, held: Set<String>) -> Alert? {
         guard let bar = source.alertDisk else { return nil }
         let id = "machine:\(source.id):disk"
         guard let machine else {
-            return held.contains(id) ? StudioAlert(id: id, subject: .machine(source.id), title: "\(name) is running out of disk", detail: "Still checking its disks.") : nil
+            return held.contains(id) ? Alert(id: id, subject: .machine(source.id), title: "\(name) is running out of disk", detail: "Still checking its disks.") : nil
         }
         guard let disk = machine.snapshot.fullestDisk,
               disk.usedPercent >= bar - (held.contains(id) ? diskEase : 0) else { return nil }
         let free = ByteCountFormatter.string(fromByteCount: Int64(disk.availableBytes), countStyle: .file)
-        return StudioAlert(
+        return Alert(
             id: id,
             subject: .machine(source.id),
             title: "\(name) is running out of disk",

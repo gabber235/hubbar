@@ -10,11 +10,11 @@ struct SourceProblemTests {
 
     @Test func errorsAreToldInPlainWords() {
         let said = { (error: any Error) in SourceProblem.describe(error, source: hub) }
-        #expect(said(HubError.unauthorized) == "The hub refused the management key. Paste it again in the editor.")
-        #expect(SourceProblem.describe(HubError.unauthorized, source: node) == "Hubbar-node refused the token. Paste it again in the editor.")
+        #expect(said(HubError.unauthorized) == "The hub refused the management key. Paste it again under Connections.")
+        #expect(SourceProblem.describe(HubError.unauthorized, source: node) == "Hubbar-node refused the token. Paste it again under Connections.")
         #expect(said(HubError.provider(status: 400, message: "Quota gone")) == "Quota gone")
         #expect(said(HubError.upstream(status: 502)).contains("error 502"))
-        #expect(said(HubError.http(status: 401)) == "hub.test refused the key. Paste it again in the editor.")
+        #expect(said(HubError.http(status: 401)) == "hub.test refused the key. Paste it again under Connections.")
         #expect(said(HubError.http(status: 404)) == "hub.test answered, but not as the hub. Check the address and port.")
         #expect(said(HubError.http(status: 429)).contains("slow down"))
         #expect(said(HubError.http(status: 503)).contains("error 503"))
@@ -39,7 +39,7 @@ struct SourceProblemTests {
         #expect(SourceProblem.describe(URLError(.timedOut), source: cli).hasPrefix("Antigravity took too long"))
         #expect(SourceProblem.describe(HubError.malformed("x"), source: cli).hasSuffix("points at the Antigravity CLI."))
         #expect(SourceProblem.describe(HubError.malformed("x"), source: SourceConfig(id: "x", kind: .init(rawValue: "other"))).hasSuffix("points at the source."))
-        #expect(SourceProblem.describe(HubError.unauthorized, source: SourceConfig(id: "c", kind: .cloudCredits)) == "The provider refused the API key. Paste it again in the editor.")
+        #expect(SourceProblem.describe(HubError.unauthorized, source: SourceConfig(id: "c", kind: .cloudCredits)) == "The provider refused the API key. Paste it again under Connections.")
     }
 
     @Test func agesAreShort() {
@@ -65,10 +65,10 @@ struct SourceProblemTests {
         let hubOK = await check(hub, ["management-key": "key"])
         #expect(hubOK.ok)
         #expect(hubOK.words.hasPrefix("Connected. ") && hubOK.words.contains(" account"))
-        #expect(await check(hub, ["management-key": ""]) == SourceCheck(ok: false, words: "No management key yet. Paste it in the editor."))
+        #expect(await check(hub, ["management-key": ""]) == SourceCheck(ok: false, words: "No management key yet. Paste it under Connections."))
         #expect(await check(SourceConfig(id: "hub", kind: .cliProxy), ["management-key": "key"]).words.contains("address is missing"))
         let denied = SourceConfig(id: "hub", kind: .cliProxy, options: ["url": "http://denied.test"])
-        #expect(await check(denied, ["management-key": "key"]) == SourceCheck(ok: false, words: "The hub refused the management key. Paste it again in the editor."))
+        #expect(await check(denied, ["management-key": "key"]) == SourceCheck(ok: false, words: "The hub refused the management key. Paste it again under Connections."))
 
         #expect(await check(node) == SourceCheck(ok: true, words: "Connected to build-01: 8 cores, 1 disk."))
         let down = SourceConfig(id: "m", kind: .machine, options: ["url": "http://down.test:9410"])

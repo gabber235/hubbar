@@ -271,6 +271,9 @@ extension EnvironmentValues {
     @Entry var isPicture = false
 }
 
+/// The space a part's place in the menu is measured in.
+private let hoverHostSpace = "programMenu"
+
 private struct OpensBeside: ViewModifier {
     let detail: HubbarProgram.View
     let isOn: Bool
@@ -443,10 +446,9 @@ public struct ProgramMenu: SwiftUI.View {
 
     /// What the buttons under a menu do. Without them there are none, as in a picture of only the menu.
     public struct Controls {
-        let openStudio: () -> Void, lookInto: () -> Void, refresh: () -> Void, quit: () -> Void, close: () -> Void
+        let lookInto: () -> Void, refresh: () -> Void, quit: () -> Void, close: () -> Void
 
-        public init(openStudio: @escaping () -> Void, lookInto: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void, close: @escaping () -> Void) {
-            self.openStudio = openStudio
+        public init(lookInto: @escaping () -> Void, refresh: @escaping () -> Void, quit: @escaping () -> Void, close: @escaping () -> Void) {
             self.lookInto = lookInto
             self.refresh = refresh
             self.quit = quit
@@ -474,18 +476,17 @@ public struct ProgramMenu: SwiftUI.View {
                 }
                 .frame(maxHeight: tallest - (controls == nil ? 0 : MenuFooter.height))
             } else { content }
-            if let controls { MenuFooter(openStudio: controls.openStudio, lookInto: controls.lookInto, refresh: controls.refresh, quit: controls.quit) }
+            if let controls { MenuFooter(lookInto: controls.lookInto, refresh: controls.refresh, quit: controls.quit) }
         }
-        .background { if let controls, !isPicture { ShortcutKeys(place: .menu) { pressed($0, controls) } } }
+        .background { if let controls, !isPicture { MenuKeys { pressed($0, controls) } } }
     }
 
-    private func pressed(_ shortcut: Shortcut, _ controls: Controls) {
-        switch shortcut {
-        case .menuStudio: controls.openStudio()
-        case .menuRefresh: controls.refresh()
-        case .menuQuit: controls.quit()
-        case .menuClose: controls.close()
-        default: break
+    private func pressed(_ key: MenuKey, _ controls: Controls) {
+        switch key {
+        case .lookInto: controls.lookInto()
+        case .refresh: controls.refresh()
+        case .quit: controls.quit()
+        case .close: controls.close()
         }
     }
 

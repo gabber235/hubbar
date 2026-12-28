@@ -251,4 +251,21 @@ struct ConnectionDeskTests {
             #expect(throws: LineProblem.self) { try DeskLine.ask(.init(.list), at: socket) }
         }
     }
+
+    @Test func `an agent changes the budgets and their order, and ones that can't work change nothing`() async throws {
+        try await withDesk { desk, _, _, _ in
+            let one = Config.Budget(id: "one", name: "One", steps: [.accounts(["a"])]), two = Config.Budget(id: "two", name: "Two", steps: [.accounts(["b"]), .credits("prepaid")])
+            var request = DeskRequest(.budgets)
+            request.budgets = [one, two]
+            #expect(await desk.answer(request).budgets?.budgets == [one, two])
+            request.budgets = [two, one]
+            #expect(await desk.answer(request).problem == nil)
+            #expect(await desk.answer(DeskRequest(.budgets)).budgets?.budgets == [two, one])
+            request.budgets = [one, Config.Budget(id: "two", name: "Two", steps: [])]
+            #expect(await desk.answer(request).problem?.contains("no accounts") == true)
+            request.budgets = [one, one]
+            #expect(await desk.answer(request).problem?.contains("same id") == true)
+            #expect(desk.budgets.budgets == [two, one])
+        }
+    }
 }

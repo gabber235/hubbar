@@ -44,16 +44,16 @@ extension KeyChord {
 }
 
 extension Screen {
-    /// Sends one key to the studio or menu in the window: to its shortcuts first, as the app's event
+    /// Sends one key to the menu in the window: to its own keys first, as the app's event
     /// monitor does, and to whatever has the keyboard when it is none.
     func send(_ event: NSEvent) throws {
-        guard let view = window.contentView?.descendant(ShortcutKeysView.self) else { throw StageError("nothing here takes keys") }
+        guard let view = window.contentView?.descendant(MenuKeysView.self) else { throw StageError("nothing here takes keys") }
         if let left = view.handle(event) { window.sendEvent(left) }
     }
 
     /// Clicks a spot in the window, as a pointer would: whatever lies on top there takes it.
     /// Never in text: a text view on macOS 26 waits inside the press for a release from the app's
-    /// queue, which a test does not run. Such a click goes in a play (`TypingPlay`).
+    /// queue, which a test does not run.
     func click(_ point: CGPoint) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
@@ -66,9 +66,9 @@ extension Screen {
 
     func send(_ chord: KeyChord) throws { try send(chord.event(in: window)) }
 
-    /// Sends the keys of a shortcut and waits for what they change to be drawn.
-    func press(_ shortcut: Shortcut) async throws {
-        try send(shortcut.chords[0])
+    /// Sends a key of the menu and waits for what it changes to be drawn.
+    func press(_ key: MenuKey) async throws {
+        try send(key.chord)
         try await settle()
     }
 }

@@ -4,7 +4,7 @@ import HubbarProgram
 import HubbarUI
 import SwiftUI
 
-/// The one window that looks into the programs that run. It reads what runs already and what was
+/// hubbar's one window, which looks into the programs that run and what they read. It reads what runs already and what was
 /// recorded, so opening it asks nothing of the network.
 @MainActor
 final class ProgramsWindow {
@@ -14,7 +14,7 @@ final class ProgramsWindow {
     private let model: ProgramsModel
     private var window: NSWindow?
 
-    init(host: ProgramHost, desk: ConnectionDesk, store: ProgramStore = ProgramStore()) {
+    init(host: ProgramHost, desk: ConnectionDesk, shortcuts: AnywhereShortcuts, store: ProgramStore) {
         model = ProgramsModel(ProgramsActions(
             programs: {
                 Set(host.runners.keys).union(host.problems.keys).sorted().map { name in
@@ -43,8 +43,9 @@ final class ProgramsWindow {
             allow: { try await desk.allow($0, at: $1) },
             remove: { try await desk.remove($0) },
             turn: { try await desk.turn($0, on: $1) },
-            read: { await desk.read($0) }
-        )))
+            read: { await desk.read($0) },
+            budgets: { desk.budgets }, setBudgets: { try desk.setBudgets($0) }
+        )), shortcuts: shortcuts)
     }
 
     /// Opens on what waits for the person.

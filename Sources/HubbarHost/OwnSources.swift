@@ -3,7 +3,7 @@ import HubbarCore
 import HubbarProgram
 
 /// What hubbar itself read, kept and worked out, as sources a program can ask for like any other:
-/// so a program can show the studio's budgets, or do its own sums over the same history.
+/// so a program can show your budgets, or do its own sums over the same history.
 public struct OwnSources: Sendable {
     /// What the engine holds at one moment.
     public struct Now: Sendable {
@@ -21,7 +21,7 @@ public struct OwnSources: Sendable {
     }
 
     static let names = [
-        (name: "budgets", about: "your budgets from the studio: used, resets, accounts, spending and forecast"),
+        (name: "budgets", about: "your budgets: used, resets, accounts, spending and forecast"),
         (name: "credits", about: "your prepaid balances: what is left, spent and burnt a day"),
         (name: "usage", about: "per account the last 8 weeks, each day with the percent of its limit used in each of 24 hours"),
         (name: "work", about: "what your agents work on: what runs and will probably still use, and what each piece of the past two weeks cost"),
@@ -41,6 +41,14 @@ public struct OwnSources: Sendable {
         self.threads = threads
         self.now = now
         self.history = history
+    }
+
+    /// What `engine` reads and keeps.
+    @MainActor public init(_ engine: HubbarEngine) {
+        self.init(
+            now: { [weak engine] in engine.map { .init(at: Date(), readings: $0.readings, outlooks: $0.outlooks, stats: $0.stats) } },
+            history: { [weak engine] in engine?.history }
+        )
     }
 
     func read(_ name: String) async throws -> JSON {

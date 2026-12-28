@@ -4,7 +4,7 @@ import HubbarCore
 /// What `hubbarctl` can ask of the running app. There is no way to ask for a key, and none to allow
 /// an address or to take something away: those are the person's.
 public struct DeskRequest: Codable, Sendable {
-    public enum Command: String, Codable, Sendable { case list, add, set, secret, ask }
+    public enum Command: String, Codable, Sendable { case list, add, set, secret, ask, budgets }
 
     public var command: Command
     /// The connection it is about, by id, name or title. For `add` the kind.
@@ -12,6 +12,8 @@ public struct DeskRequest: Codable, Sendable {
     public var values: [String: String] = [:]
     /// Keys to keep, by field.
     public var secrets: [String: String] = [:]
+    /// For `budgets`: what they become. Without it nothing changes.
+    public var budgets: [Config.Budget]?
 
     public init(_ command: Command, about: String? = nil, values: [String: String] = [:], secrets: [String: String] = [:]) {
         self.command = command
@@ -26,6 +28,7 @@ public struct DeskAnswer: Codable, Sendable {
     public var connections: [ConnectionShown] = []
     /// The part the request was about.
     public var part: String?
+    public var budgets: BudgetsShown?
 
     public init() {}
 }
@@ -38,6 +41,9 @@ extension ConnectionDesk {
             await look()
             switch request.command {
             case .list: break
+            case .budgets:
+                if let budgets = request.budgets { try setBudgets(budgets) }
+                answer.budgets = self.budgets
             case .add:
                 guard let kind = Self.kinds.first(where: { $0.id == request.about }) else { throw Refusal("There is no kind \"\(request.about ?? "")\". There is: \(Self.kinds.map(\.id).joined(separator: " "))") }
                 answer.part = try await add(.init(rawValue: kind.id), request.values, secrets: request.secrets, by: .agent)

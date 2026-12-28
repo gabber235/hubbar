@@ -2,7 +2,7 @@ import Foundation
 @testable import HubbarCore
 import Testing
 
-extension Result where Failure == StudioRefusal {
+extension Result where Failure == HubbarEngine.Refusal {
     var problem: String? { if case let .failure(refusal) = self { refusal.message } else { nil } }
 }
 
