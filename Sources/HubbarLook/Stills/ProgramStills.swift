@@ -22,10 +22,14 @@ let programStills: [Still] = [
     Still("program-menu-tall") { ProgramMenu(end?["menu.machines"], controls: idle, tallest: 260) },
     Still("program-usage") { ProgramMenu(last(Sample.usageProgram, Sample.usageRecording())?["menu.usage"]) },
     Still("program-usage-tight") { ProgramMenu(last(Sample.usageProgram, Sample.usageRecording(used: 82, short: 95))?["menu.usage"]) },
+    Still("program-drawing") { ProgramMenu(last(ProgramText(name: "boats", text: boats.program), (try? Recording(boats.recording)) ?? Recording(moments: []))?["bar.boats"]) },
     Still("program-machines") { ProgramMenu(last(Sample.developmentProgram, Sample.developmentRecording(page: "machines"))?["menu.development"]) },
     Still("program-github") { ProgramMenu(last(Sample.developmentProgram, Sample.developmentRecording(page: "github"))?["menu.development"]) },
     Still("program-cluster") { ProgramMenu(last(Sample.developmentProgram, Sample.developmentRecording(page: "cluster"))?["menu.development"]) },
 ]
+
+/// The lesson that draws a shape of its own.
+private let boats = Lesson.all.first { $0.program.contains("drawing(") } ?? Lesson.all[0]
 
 private let idle = ProgramMenu.Controls(lookInto: {}, refresh: {}, quit: {}, close: {})
 

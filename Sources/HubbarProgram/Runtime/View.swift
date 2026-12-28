@@ -4,6 +4,8 @@ public indirect enum View: Hashable, Sendable {
     case label(String, style: Style, tone: Tone)
     /// An SF Symbol.
     case icon(String, tone: Tone)
+    /// A shape of its own, and what it says to who can't see it.
+    case drawing(Drawing, says: String, tone: Tone)
     /// A share from 0 to 100, as a bar or a ring. `mark` is a tick to compare it with, and `then`
     /// is how far it is expected to come, drawn softer.
     case meter(Shape, percent: Double, tone: Tone, mark: Double? = nil, then: Double? = nil)
@@ -104,7 +106,7 @@ public indirect enum View: Hashable, Sendable {
         case let .stack(_, parts, _, _), let .card(parts, _), let .grid(parts, _), let .over(parts), let .fits(parts, _): parts
         case let .sized(view, _, _), let .padded(view, _), let .pressable(view, _): [view]
         case let .hover(view, detail): [view, detail]
-        case .label, .icon, .meter, .chart, .bars, .parts, .button, .shape, .divider, .spacer, .hidden, .trouble: []
+        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .button, .shape, .divider, .spacer, .hidden, .trouble: []
         }
     }
 
@@ -112,6 +114,7 @@ public indirect enum View: Hashable, Sendable {
     public var spoken: String {
         switch self {
         case let .label(text, _, _): text
+        case let .drawing(_, says, _): says
         case let .meter(_, percent, _, _, _): "\(plain(percent.rounded()))%"
         case let .bars(parts, _, _, _), let .parts(parts): parts.map { "\($0.name) \(plain($0.value.rounded()))" }.joined(separator: ", ")
         case let .button(button): button.title
@@ -151,6 +154,7 @@ extension View: CustomStringConvertible {
         return switch self {
         case let .label(text, _, tone): "[\(text)]\(mark(tone))"
         case let .icon(name, tone): "{\(name)}\(mark(tone))"
+        case let .drawing(drawing, says, tone): "drawing(\(says.isEmpty ? String(drawing.path.prefix(12)) : says))\(mark(tone))"
         case let .meter(shape, percent, tone, tick, then):
             "\(shape.rawValue) \(plain(percent))%\(then.map { " to \(plain($0))%" } ?? "")\(tick.map { " against \(plain($0))%" } ?? "")\(mark(tone))"
         case let .chart(values, tone): "chart of \(values.count)\(mark(tone))"

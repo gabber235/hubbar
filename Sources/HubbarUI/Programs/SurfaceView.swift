@@ -54,6 +54,7 @@ private struct Part: SwiftUI.View {
             Text(verbatim: text).font(style.font).foregroundStyle(tone.text).contentTransition(.numericText()).smoothly(value: text)
                 .lineLimit(place == .bar || isInRow ? 1 : nil)
         case let .icon(name, tone): Image(systemName: name).font(Scale.small).foregroundStyle(tone.text).accessibilityHidden(true)
+        case let .drawing(drawing, says, tone): DrawingView(drawing).foregroundStyle(tone.text).accessibilityLabel(Text(verbatim: says)).accessibilityHidden(says.isEmpty)
         case let .meter(shape, percent, tone, mark, then):
             Group {
                 switch shape {
@@ -168,7 +169,7 @@ private extension HubbarProgram.View {
     /// Whether it says something of its own that someone can ask about.
     var isPicked: Bool {
         switch self {
-        case .label, .icon, .meter, .chart, .bars, .parts, .button, .trouble: true
+        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .button, .trouble: true
         default: false
         }
     }

@@ -201,6 +201,24 @@ public struct Lesson: Sendable {
             """
         ),
         Lesson(
+            title: "draw a logo or icon of your own",
+            about: "hubbar has no logos; drawing shows any shape you give it. Copy the d of the path out of an SVG of one color, and the last number of its viewBox as size:. A function keeps it in one place, and in lib/logos.hub every program can have it with use \"logos\".",
+            program: """
+            let boats = source("boats", every: 1m)
+            func mark(kind) {
+              choose {
+                "it sails" if kind == "sail": drawing("M11 2v13H3zM13 5l7 10h-7zM2 17h20l-3 5H5z", size: 24, says: "Sailing")
+                else "no drawing of it": label("{}", kind, tone: "quiet")
+              }
+            }
+            let rows = for name, boat in boats { give line: row([mark(text(boat, "kind")), label("{}", name)]) }
+            show "bar.boats" = views(rows, "line", as: "row")
+            """,
+            recording: """
+            {"at": 0, "replies": {"boats": {"Swift": {"kind": "sail"}, "Tug": {"kind": "motor"}}}}
+            """
+        ),
+        Lesson(
             title: "a forecast by chance",
             about: "draw gives a number from 0 to 1 that is always the same for the same things, so a forecast can try many futures and still replay. This plays 50 weeks of days drawn from the past. The forecast library does it for your real usage: hubbarctl example forecast.",
             program: """

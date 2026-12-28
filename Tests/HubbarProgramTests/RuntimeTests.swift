@@ -269,6 +269,20 @@ struct RuntimeTests {
             == ["row(bars of 1 ring 20% to 30%)"])
     }
 
+    @Test func `a drawing is said by its name, and takes a tone and height`() throws {
+        let frame = try simulate(#"show "bar.x" = row([drawing("M4 18L12 6L20 18Z", says: "Up", tone: "warning"), drawing("m0 0h9", size: 9, height: 20)])"#, #"{"at": 0}"#).steps[0].frame
+        let view = try #require(frame["bar.x"])
+        #expect(view.spoken == "Up")
+        #expect(view.description == "row(drawing(Up) (warning) drawing(m0 0h9))")
+        guard case let .drawing(drawing, _, _) = view.inside[1] else { Issue.record("\(view)"); return }
+        #expect(drawing.size == 9 && drawing.height == 20)
+    }
+
+    @Test(arguments: ["M4.7.5-3 2e-1z", "M1,1a2 2 0 01.5.5 2 2 0 1 0 3-3", " m0 0 1 1 2 2\nZ M3 3C1 1 2 2 3 3S1 1 2 2Q1 1 2 2T3 3V1H2"])
+    func `a drawing takes a path the way SVGs write it`(path: String) throws {
+        #expect(try Drawing(path: path, size: 24, height: nil).path == path)
+    }
+
     // MARK: Going on
 
     @Test func `going on from a checkpoint, also through a file, is the same as never stopping`() throws {

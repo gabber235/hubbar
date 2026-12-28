@@ -224,6 +224,11 @@ public struct Word: Sendable {
         },
         Word("words", "words(\"{0}% of {}\", x, name)", "The text a label would have, to give to a message, a button or another label.") { call in try call.format(from: 0) },
         Word("icon", "icon(\"cpu\", tone: \"quiet\")", "An SF Symbol by its name. \(tones)", options: ["tone"]) { call in try call.add(.icon, [call.node(0, .text), call.tone()], .view, count: 1) },
+        Word("drawing", "drawing(\"M4 18L12 6L20 18Z\", size: 24, says: \"Up\")", "A shape of your own in one color, such as a logo: the d of a path in an SVG. size: is the square it was drawn on, the last number of its viewBox, usually 24. Lines inside lines make holes. says: is what it is called for who can't see it, and height: how high it is in points, usually that of text. Shapes you use more often go well in a library. \(tones)", options: ["size", "says", "height", "tone"]) { call in
+            let drawing = try Drawing(path: call.literalText(0), size: call.points("size") ?? 24, height: call.points("height"))
+            let says = try call.optionNode("says", .text) ?? call.graph.constant(.text(""))
+            return try call.add(.drawing(drawing), [says, call.tone()], .view, count: 1)
+        },
         meter("gauge", .bar, "A bar from 0 to 100."),
         meter("ring", .ring, "The same as a small ring, which fits the menu bar."),
         Word("chart", "chart(history) or chart(rows, \"used\")", "The line of a history, or of a field from the first row to the last. \(tones)", options: ["tone"]) { call in

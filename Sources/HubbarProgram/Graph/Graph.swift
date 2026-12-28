@@ -83,9 +83,10 @@ enum Operation: Hashable, Sendable {
     /// Inputs: a condition and a result per case, then the result otherwise.
     case choose(cases: [String], otherwise: String)
     case format(Template)
-    /// Inputs of these: what is shown, then the tone as text.
+    /// Inputs of these: what is shown or said, then the tone as text.
     case label(View.Style)
     case icon
+    case drawing(Drawing)
     /// Inputs end with the mark and then what it is expected to come to, when it has those.
     case meter(View.Shape, mark: Bool, then: Bool)
     case chart, chartRows(String)
