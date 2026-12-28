@@ -423,6 +423,7 @@ struct Evaluation {
         case let (.format(template), _, _): return .known(.text(template.written(with: values, in: calendar)))
         case let (.label(style), .text(text)?, tone?): return toned(tone) { .known(.view(.label(text, style: style, tone: $0))) }
         case let (.icon, .text(name)?, tone?): return toned(tone) { .known(.view(.icon(name, tone: $0))) }
+        case let (.drawing(drawing), .text(says)?, tone?): return toned(tone) { .known(.view(.drawing(drawing, says: says, tone: $0))) }
         case let (.chart, .series(samples)?, tone?): return toned(tone) { .known(.view(.chart(samples.map(\.value), tone: $0))) }
         case let (.chartRows(field), .rows(rows)?, tone?): return parts(rows, field, nil) { parts in toned(tone) { .known(.view(.chart(parts.map(\.value), tone: $0))) } }
         case let (.parts(field, names), .rows(rows)?, _): return parts(rows, field, names) { .known(.view(.parts($0))) }

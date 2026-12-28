@@ -103,6 +103,7 @@ extension Graph {
         case let .format(template): "write(\(([quoted(template.text)] + inputs).joined(separator: ", ")))"
         case .label: "label(\(inputs[0]))"
         case .icon: "icon(\(inputs[0]))"
+        case .drawing: "drawing(says: \(inputs[0]))"
         case let .meter(shape, _, _): "\(shape == .bar ? "gauge" : "ring")(\(inputs[0]))"
         case .chart: "chart(\(inputs[0]))"
         case let .chartRows(field): "chart(\(inputs[0]), \(quoted(field)))"
