@@ -3,13 +3,19 @@ import Foundation
 /// Where secrets are kept: the login Keychain in the app, a dictionary in tests.
 public protocol SecretStore: Sendable {
     func read(_ item: KeychainItem) throws -> String?
+    func has(_ item: KeychainItem) throws -> Bool
     func write(_ secret: String, to item: KeychainItem) throws
     /// Deleting an item that is not there is fine.
     func delete(_ item: KeychainItem) throws
 }
 
+extension SecretStore {
+    public func has(_ item: KeychainItem) throws -> Bool { try read(item)?.isEmpty == false }
+}
+
 public struct LoginKeychain: SecretStore {
     public init() {}
+    public func has(_ item: KeychainItem) throws -> Bool { try item.exists() }
     public func read(_ item: KeychainItem) throws -> String? { try item.read() }
     public func write(_ secret: String, to item: KeychainItem) throws { try item.write(secret) }
     public func delete(_ item: KeychainItem) throws { try item.delete() }
@@ -30,13 +36,18 @@ public enum SecretError: Error, LocalizedError {
 /// items of their own; those are still read, and moved so that one good copy exists at all times.
 public struct SourceSecrets: Sendable {
     private let store: any SecretStore
+    private let bound: BoundKeys
 
     public init(store: any SecretStore) {
         self.store = store
+        bound = BoundKeys(store: store)
     }
 
+    /// What is put before a key to mean the address it may go to, for whoever takes both along.
+    static let address = "address:"
+
     public static func item(_ key: String, of sourceID: String) -> KeychainItem {
-        .ofHubbar("source:\(sourceID):\(key)")
+        key.hasPrefix(address) ? BoundKeys.addressItem(item(String(key.dropFirst(address.count)), of: sourceID)) : .ofHubbar("source:\(sourceID):\(key)")
     }
 
     /// Where the first hub's secret was kept before every source had its own items.
@@ -48,6 +59,62 @@ public struct SourceSecrets: Sendable {
     public func read(_ key: String, of sourceID: String) throws -> String? {
         if let secret = try store.read(Self.item(key, of: sourceID)) { return secret }
         return try Self.oldItem(key, of: sourceID).flatMap(store.read)
+    }
+
+    /// The secret as it may be sent for `source` as it is now: nil when there is none, or nobody to
+    /// send it to. Throws `KeyMoved` when the address changed since the key was given.
+    public func read(_ key: String, for source: SourceConfig) throws -> String? {
+        guard let url = Self.address(of: key, in: source), let secret = try read(key, of: source.id) else { return nil }
+        try bound.check(Self.item(key, of: source.id), for: url)
+        return secret
+    }
+
+    static func address(of key: String, in source: SourceConfig) -> URL? {
+        guard let declaration = SourceKinds.adapter(for: source.kind)?.declaration, let secret = declaration.secrets.first(where: { $0.key == key }) else { return nil }
+        return declaration.address(of: secret, in: source)
+    }
+
+    /// Keys from before they had an address get the ones these sources have now. Only ever once: a key
+    /// that is without one later waits for the person.
+    public func settle(_ sources: [SourceConfig]) throws {
+        let done = KeychainItem.ofHubbar("addresses-given")
+        guard try !store.has(done) else { return }
+        for source in sources {
+            for secret in SourceKinds.adapter(for: source.kind)?.declaration.secrets ?? [] where try bound.address(of: Self.item(secret.key, of: source.id)) == nil {
+                try allow([secret.key], for: source)
+            }
+        }
+        try store.write("yes", to: done)
+    }
+
+    public func has(_ key: String, of sourceID: String) throws -> Bool {
+        try store.has(Self.item(key, of: sourceID)) || Self.oldItem(key, of: sourceID).map(store.has) == true
+    }
+
+    /// Lets these secrets of `source` go to the addresses it has now, or only to the one given.
+    public func allow(_ keys: some Sequence<String>, for source: SourceConfig, at address: String? = nil) throws {
+        for key in keys {
+            guard let url = Self.address(of: key, in: source), let wanted = KeyAddress(url), address == nil || address == wanted.description, try has(key, of: source.id) else { continue }
+            try bound.allow(Self.item(key, of: source.id), at: url)
+        }
+    }
+
+    /// The secrets that would go somewhere they may not, each with why.
+    public func waiting(_ source: SourceConfig) throws -> [KeyMoved] {
+        try (SourceKinds.adapter(for: source.kind)?.declaration.secrets ?? []).compactMap { secret in
+            guard let url = Self.address(of: secret.key, in: source), KeyAddress(url) != nil, try has(secret.key, of: source.id) else { return nil }
+            do { try bound.check(Self.item(secret.key, of: source.id), for: url) } catch let moved as KeyMoved { return moved }
+            return nil
+        }
+    }
+
+    /// The secrets that may go to where `old` asks, and that `new` sends elsewhere: whoever changes that
+    /// means them to go along.
+    func following(from old: SourceConfig, to new: SourceConfig) -> [String] {
+        (SourceKinds.adapter(for: new.kind)?.declaration.secrets ?? []).map(\.key).filter { key in
+            guard let before = Self.address(of: key, in: old), let after = Self.address(of: key, in: new), KeyAddress(before) != KeyAddress(after) else { return false }
+            return (try? bound.mayGo(Self.item(key, of: old.id), to: before)) == true
+        }
     }
 
     /// Saves a secret and checks that it was kept, before an old item of the same secret goes.
@@ -82,7 +149,7 @@ public struct SourceSecrets: Sendable {
     }
 
     public func delete(_ key: String, of sourceID: String) throws {
-        try store.delete(Self.item(key, of: sourceID))
+        try bound.delete(Self.item(key, of: sourceID))
         if let old = Self.oldItem(key, of: sourceID) { try store.delete(old) }
     }
 }
@@ -107,8 +174,8 @@ public struct RemovedSecrets: Equatable, Sendable, CustomStringConvertible, Cust
 /// A change to the secrets of some sources that can be taken back. All they have is read first, so a
 /// Keychain that can't be read stops the change before anything is lost.
 struct SecretChange {
-    /// Every key any kind of source uses.
-    private static let keys = Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }).sorted()
+    /// Every key any kind of source uses, and where each may go.
+    private static let keys = Set(SourceKinds.all.flatMap { $0.declaration.secrets.map(\.key) }).sorted().flatMap { [$0, SourceSecrets.address + $0] }
 
     let before: [String: [String: String]]
     private let secrets: SourceSecrets

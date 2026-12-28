@@ -46,6 +46,8 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
     private var studioWindow: NSWindow?
     private var hotKeys: HotKeys?
     private var programs: ProgramItems?
+    /// How `hubbarctl` reaches this app.
+    private var line: DeskLine?
 
     func configure(model: AppModel, replies: SharedReplies, isLookMode: Bool) {
         self.model = model
@@ -61,15 +63,22 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         model.tell = { AlertNotifier.tell($0) }
+        let connections = Connections(replies: replies, own: model.ownSources)
+        let actions = Actions(own: .init(
+            copy: { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) },
+            open: { NSWorkspace.shared.open($0) }
+        ))
+        guard let desk = model.desk(connections: connections, actions: actions) else { return }
         let host = ProgramHost(outside: Outside(
-            connections: Connections(replies: replies, own: model.ownSources),
-            actions: Actions(own: .init(
-                copy: { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) },
-                open: { NSWorkspace.shared.open($0) }
-            )),
+            connections: connections,
+            actions: actions,
             tell: { AlertNotifier.tell("program.\($0).\($1.name)", title: $1.title, body: $1.body) }
         ))
-        let looking = ProgramsWindow(host: host)
+        let looking = ProgramsWindow(host: host, desk: desk)
+        desk.tell = { AlertNotifier.tell("connections", title: $0, body: $1) }
+        AlertNotifier.opened = { if $0 == "connections" { looking.showConnections() } }
+        do { line = try DeskLine { [weak desk] request in await desk?.answer(request) ?? DeskAnswer() } } catch { NSLog("hubbarctl can't reach this app: \(error)") }
+        Task { await desk.look() }
         let programs = ProgramItems(host: host, lookInto: { looking.show($0) }, openStudio: { [weak self] in self?.presentStudioWindow() }, refresh: { model.refresh() })
         programs.start()
         self.programs = programs
@@ -90,7 +99,10 @@ final class HubbarAppDelegate: NSObject, NSApplicationDelegate {
         model.shortcutsFromAnywhere = AnywhereShortcuts(hotKeys)
     }
 
-    func applicationWillTerminate(_ notification: Notification) { programs?.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        programs?.stop()
+        line?.stop()
+    }
 
     /// The app lives in the menu bar, so closing the studio must not quit it. SwiftUI otherwise
     /// quits an app whose only scene is a single `Window` once that window closes.

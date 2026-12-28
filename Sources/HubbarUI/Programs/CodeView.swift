@@ -41,7 +41,7 @@ struct CodeView: SwiftUI.View {
         }
         .coordinateSpace(.named(Self.space))
         .overlay(alignment: .topLeading) { GeometryReader { room in
-            CodeCard(pointer: pointer, page: page, room: room.size, follow: { model.follow($0, stop.entry) }, look: { model.look(at: $0) })
+            CodeCard(pointer: pointer, page: page, room: room.size, follow: { model.follow($0, stop.entry) }, look: { model.look(at: $0) }, connect: model.connections == nil ? nil : { pointer.close(); model.connect($0) })
         } }
         .clipped()
         .onChange(of: stop) { pointer.close() }
@@ -100,7 +100,7 @@ struct CodePage {
 
     let lines: [Line]
     let width: CGFloat
-    private let graph: HubbarProgram.Graph
+    let graph: HubbarProgram.Graph
     private let frame: Frame
     private let calls: [Place]
     private let entry: EntryPath
@@ -289,6 +289,8 @@ private struct CodeCard: SwiftUI.View {
     let room: CGSize
     let follow: (CodeMark) -> Void
     let look: (EntryPath) -> Void
+    /// Opens what a source reads; nil where there is no page for it.
+    let connect: ((CodeMark) -> Void)?
     @State private var size = CGSize(width: 280, height: 120)
 
     var body: some SwiftUI.View {
@@ -336,6 +338,7 @@ private struct CodeCard: SwiftUI.View {
                 Divider()
                 Text(verbatim: word.meaning).font(Scale.small).foregroundStyle(Palette.caption).lineLimit(5)
             }
+            if let connect, page.graph.connection(of: mark) != nil { Button("Open its connection") { connect(mark) }.controlSize(.small) }
             if page.leads(mark) { Button(mark.given == nil ? "Go to definition" : "Go to where it comes from") { follow(mark) }.controlSize(.small) }
         }
         .fixedSize(horizontal: false, vertical: true)

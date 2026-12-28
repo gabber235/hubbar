@@ -5,6 +5,7 @@ public struct CreditSource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .cloudCredits,
         defaultName: { $0.options["provider"]?.capitalized ?? "Cloud Credits" },
+        title: { "\($0.options["provider"].map { CreditProvider(rawValue: $0).displayName } ?? "Prepaid") credits" },
         server: "the provider",
         settings: [
             .init(
@@ -16,7 +17,8 @@ public struct CreditSource: SourceAdapter {
             .init(key: "url", label: "API Base URL", input: .url),
         ],
         secrets: [.init(key: "token", words: "API key")],
-        pace: .init(standard: 300, fastest: 60)
+        pace: .init(standard: 300, fastest: 60),
+        usualAddress: { CreditProvider(rawValue: $0.options["provider"] ?? $0.id).address }
     )
 
     private let client: CreditClient

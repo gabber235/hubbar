@@ -5,6 +5,7 @@ public actor MachineSource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .machine,
         defaultName: { _ in "Machine" },
+        title: { _ in "Machine agents" },
         server: "hubbar-node",
         settings: [
             .init(key: "url", label: "Agent URL", input: .url, required: true),

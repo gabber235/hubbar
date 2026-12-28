@@ -6,7 +6,7 @@ import HubbarProgram
 /// ask for one, and never sees an address or a secret.
 enum Connection: Sendable {
     /// A JSON document at an address.
-    case http(URL, headers: [String: String], secret: KeychainItem?)
+    case http(Call)
     /// Several that are read together and come as one reply, each under its name. One that fails
     /// does so alone.
     case each([String: Connection])
@@ -34,6 +34,8 @@ struct ConnectionProblem: Error {
 
     init(_ words: String) { self.words = words }
 
+    static let changed = ConnectionProblem("the address changed just now. Look at it again")
+
     init(_ error: any Error) {
         words = switch error {
         case let error as ConnectionProblem: error.words
@@ -47,6 +49,7 @@ struct ConnectionProblem: Error {
         case let error as URLError where [.notConnectedToInternet, .networkConnectionLost].contains(error.code): "this Mac is offline"
         case is URLError: "can't be reached"
         case is KeychainError: "its key can't be read from the Keychain"
+        case is KeyMoved: "its key waits for you under Connections: it would go to a new address"
         default: "could not be read"
         }
     }
@@ -58,18 +61,22 @@ public actor Connections {
     static let largestReply = 4 << 20
 
     private let config: ConfigStore
-    private let file: URL
-    private let store: any SecretStore
+    let file: URL
+    let keys: BoundKeys
+    private let sourceKeys: SourceSecrets
     private let replies: SharedReplies
     private let own: OwnSources?
-    /// Read from the Keychain once, and again after a key was refused.
-    private var secrets: [String: String] = [:]
+    /// Read from the Keychain once, and again after a key was refused, each with where it may go.
+    private var known: [String: (key: String, address: KeyAddress?)] = [:]
+    /// How the last read of each went, and of each part of one that has several.
+    private(set) var last: [String: (at: Date, problem: String?, says: String?)] = [:]
 
     /// `own` is what hubbar works out itself, which only the app has.
     public init(config: ConfigStore = ConfigStore(), secrets: any SecretStore = LoginKeychain(), replies: SharedReplies = SharedReplies(), own: OwnSources? = nil) {
         self.config = config
         file = config.file.deletingLastPathComponent().appending(path: "connections.json")
-        store = secrets
+        keys = BoundKeys(store: secrets)
+        sourceKeys = SourceSecrets(store: secrets)
         self.replies = replies
         self.own = own
     }
@@ -78,10 +85,11 @@ public actor Connections {
     public func list() throws -> [(name: String, about: String)] {
         try OwnSources.names + all().sorted { $0.key < $1.key }.map { name, connection in
             switch connection {
-            case let .http(url, _, _): (name, "JSON from \(url.host() ?? "an address")")
-            case let .each(parts): (name, "one reply with \(parts.keys.sorted().joined(separator: ", "))")
-            case let .file(file): (name, "JSON from the file \(file.lastPathComponent)")
-            case .hubAccounts: (name, "the accounts of your hubs, each with provider, usage and resets as the provider answers")
+            case let .success(.http(call)): (name, "JSON from \((try? call.address())?.host() ?? "an address")")
+            case let .success(.each(parts)): (name, "one reply with \(parts.keys.sorted().joined(separator: ", "))")
+            case let .success(.file(file)): (name, "JSON from the file \(file.lastPathComponent)")
+            case .success(.hubAccounts): (name, "the accounts of your hubs, each with provider, usage and resets as the provider answers")
+            case let .failure(problem): (name, problem.words)
             }
         }
     }
@@ -96,46 +104,57 @@ public actor Connections {
                 return try await .reply(own.read(name))
             }
             guard let connection = all[name] else { throw ConnectionProblem("there is no connection called \"\(name)\"\(all.isEmpty ? "" : ". There is: \(all.keys.sorted().joined(separator: " "))")") }
-            return .reply(try await read(connection, replies.reading(atMost: age)))
+            let reply = try await read(connection.get(), replies.reading(atMost: age))
+            note(name, reply)
+            return .reply(reply)
         } catch {
-            return .failure(ConnectionProblem(error).words)
+            let words = ConnectionProblem(error).words
+            last[name] = (Date(), words, nil)
+            return .failure(words)
         }
     }
+
+    private func note(_ name: String, _ reply: JSON) {
+        last[name] = (Date(), nil, Self.says(reply))
+        guard case let .object(parts) = reply else { return }
+        for (part, value) in parts { if case let .failed(words) = value { last["\(name).\(part)"] = (Date(), words, nil) } else { last["\(name).\(part)"] = (Date(), nil, Self.says(value)) } }
+    }
+
+    /// A reply in a few words: its longest list, counted.
+    private static func says(_ reply: JSON) -> String? {
+        guard case let .object(fields) = reply else { return nil }
+        let lists = fields.compactMap { name, value in if case let .list(items) = value, !items.isEmpty { (name: name, count: items.count) } else { nil } }
+        return lists.max { ($0.count, $1.name) < ($1.count, $0.name) }.map { "\($0.count) \($0.name.replacing("_", with: " "))" }
+    }
+
+    /// Reads every key from the Keychain again, after one changed.
+    func forget() { known = [:] }
 
     // MARK: What there is
 
-    /// `connections.json`, such as
-    /// `{"weather": {"url": "https://…", "headers": {"Authorization": "Bearer {secret}"}}}`.
-    /// or `{"notes": {"file": "~/notes.json"}}` for one on this Mac. `{secret}` is the password of the Keychain item `connection:weather` of hubbar's service.
-    private struct Written: Decodable {
-        let url: URL?
-        let file: String?
-        let headers: [String: String]?
-        let each: [String: Written]?
+    /// What the studio's sources and `connections.json` hold, by name. One that is written wrong fails
+    /// alone.
+    private func all() throws -> [String: Result<Connection, ConnectionProblem>] {
+        var found = try fromSources().mapValues { Result<Connection, ConnectionProblem>.success($0) }
+        for (name, one) in try written() { found[name] = one.flatMap { one in Result { try one.connection(name) }.mapError({ ConnectionProblem($0) }) } }
+        return found
+    }
 
-        func connection(_ name: String) throws -> Connection {
-            if let each, url == nil, file == nil { return .each(Dictionary(uniqueKeysWithValues: try each.map { ($0.key, try $0.value.connection("\(name).\($0.key)")) })) }
-            if let file, url == nil, each == nil {
-                let path = NSString(string: file).expandingTildeInPath
-                guard path.hasPrefix("/") else { throw ConnectionProblem("connections.json: the file of \"\(name)\" needs its whole path") }
-                return .file(URL(filePath: path))
-            }
-            guard let url, each == nil, file == nil, ["http", "https"].contains(url.scheme?.lowercased()) else {
-                throw ConnectionProblem("connections.json: \"\(name)\" needs one of: a url starting with http, a file, or each")
-            }
-            let headers = headers ?? [:]
-            let needsSecret = headers.values.contains { $0.contains("{secret}") }
-            return .http(url, headers: headers, secret: needsSecret ? .ofHubbar("connection:\(name)") : nil)
+    /// `connections.json`, such as
+    /// `{"weather": {"url": "https://…/now?city={city}", "headers": {"Authorization": "Bearer {key}"},
+    /// "fields": [{"name": "city", "value": "Utrecht"}, {"name": "key", "secret": true}]}}`
+    /// or `{"notes": {"file": "~/notes.json"}}` for one on this Mac.
+    func written() throws -> [String: Result<WrittenConnection, ConnectionProblem>] {
+        try document().mapValues { entry in
+            do { return .success(try JSONDecoder().decode(WrittenConnection.self, from: JSONSerialization.data(withJSONObject: entry, options: .fragmentsAllowed))) } catch { return .failure(ConnectionProblem("connections.json: an entry is not written as hubbar knows it")) }
         }
     }
 
-    private func all() throws -> [String: Connection] {
-        var found = try fromSources()
-        guard FileManager.default.fileExists(atPath: file.path) else { return found }
-        let written: [String: Written]
-        do { written = try JSONDecoder().decode([String: Written].self, from: Data(contentsOf: file)) } catch { throw ConnectionProblem("connections.json can't be read") }
-        for (name, one) in written { found[name] = try one.connection(name) }
-        return found
+    /// The file as it is, with whatever hubbar does not know in it.
+    func document() throws -> [String: Any] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
+        guard let data = try? Data(contentsOf: file), let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ConnectionProblem("connections.json can't be read") }
+        return document
     }
 
     /// The sources already set up in the studio, so nobody has to enter them twice.
@@ -148,7 +167,10 @@ public actor Connections {
         let names = uniqueNames(machines.map { ($0.source.displayName, $0.source.id) })
         if !machines.isEmpty {
             found["machines"] = .each(Dictionary(uniqueKeysWithValues: zip(names, machines.map { url, source in
-                .http(url.appending(path: "v1/snapshot"), headers: ["Authorization": "Bearer {secret}"], secret: SourceSecrets.item("token", of: source.id))
+                // A machine without a token is asked without one.
+                .http(Call(url: url.appending(path: "v1/snapshot").absoluteString, headers: ["Authorization": "Bearer {token}"], fields: [
+                    .init(name: "token", label: "Token", value: "", key: SourceSecrets.item("token", of: source.id), isOptional: true),
+                ]))
             })))
         }
         let hubs = reachable(.cliProxy).map { (url: $0.url, hub: $0.source) }
@@ -160,16 +182,11 @@ public actor Connections {
 
     private func read(_ connection: Connection, _ transport: @escaping Transport) async throws -> JSON {
         switch connection {
-        case let .http(url, headers, item):
-            let secret = try item.map { try self.secret($0) } ?? nil
-            var request = URLRequest(url: url, timeoutInterval: 8)
-            for (name, value) in headers {
-                // A machine without a token is asked without one.
-                if value.contains("{secret}") { if let secret { request.setValue(value.replacing("{secret}", with: secret), forHTTPHeaderField: name) } } else { request.setValue(value, forHTTPHeaderField: name) }
-            }
+        case let .http(call):
+            let request = try call.request(secrets(of: call))
             let (data, response) = try await transport(request)
             if [401, 403].contains(response.statusCode) {
-                if let item { secrets[item.account] = nil }
+                for field in call.fields { if let item = field.key { known[item.account] = nil } }
                 throw HubError.unauthorized
             }
             guard (200 ..< 300).contains(response.statusCode) else { throw HubError.http(status: response.statusCode) }
@@ -193,7 +210,7 @@ public actor Connections {
         var found: [(hub: SourceConfig, api: HubAPI, account: Account)] = [], failed: [(name: String, json: JSON)] = []
         for (url, hub) in hubs {
             do {
-                guard let key = try SourceSecrets(store: store).read("management-key", of: hub.id) else { throw ConnectionProblem("has no management key") }
+                guard let key = try sourceKeys.read("management-key", for: hub) else { throw ConnectionProblem("has no management key") }
                 let api = HubAPI(baseURL: url, managementKey: key)
                 let (data, response) = try await transport(api.accountsRequest())
                 found += try api.decodeAccounts(data, response: response).accounts.map { (hub, api, $0) }
@@ -232,12 +249,19 @@ public actor Connections {
         }
     }
 
-    private func secret(_ item: KeychainItem) throws -> String? {
-        if let known = secrets[item.account] { return known }
-        // A key pasted with its line break would be refused, and no key has spaces around it.
-        let secret = try store.read(item)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        secrets[item.account] = secret
-        return secret
+    /// The keys a call needs, each only when it may go to where the call goes now.
+    private func secrets(of call: Call) throws -> [String: String] {
+        let url = try call.address(), address = KeyAddress(url)
+        return try call.fields.reduce(into: [:]) { found, field in
+            guard let item = field.key else { return }
+            if let known = known[item.account], known.address == address { return found[field.name] = known.key }
+            guard let key = try keys.read(item, for: url) else {
+                if field.isOptional { return }
+                throw ConnectionProblem("needs its \(field.label)")
+            }
+            known[item.account] = (key, address)
+            found[field.name] = key
+        }
     }
 
     private static func json(_ data: Data) throws -> JSON {

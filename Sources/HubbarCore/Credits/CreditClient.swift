@@ -40,6 +40,18 @@ public struct CreditClient: Sendable {
     }
 }
 
+extension CreditProvider {
+    /// Where the provider answers itself; nil for one that is only asked at an address a person gave.
+    var address: URL? {
+        switch self {
+        case .openRouter: URL(string: "https://openrouter.ai/api/v1")
+        case .anthropic: URL(string: "https://api.anthropic.com")
+        case .openAI: URL(string: "https://api.openai.com")
+        case .openCode, .google, .claude, .other: nil
+        }
+    }
+}
+
 private extension CreditProvider {
     var reader: any CreditProviderReader {
         switch self {

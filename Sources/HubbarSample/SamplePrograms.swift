@@ -29,7 +29,7 @@ public extension Sample {
 
     /// The programs window over the machines, and one program that does not build. Adjusting and
     /// undoing change only what this model holds.
-    @MainActor static func programsModel() throws -> ProgramsModel {
+    @MainActor static func programsModel(connections: ConnectionsModel? = nil) throws -> ProgramsModel {
         let store = try SampleStore(machinesProgram)
         let run = try Simulation(usageProgram.compile(), usageRecording(used: 82))
         let usage = ProgramShown(name: "usage", program: usageProgram, graph: run.graph, frame: run.steps.last?.frame, problem: nil)
@@ -46,7 +46,7 @@ public extension Sample {
                 try store.add(ProgramText(name: program.name, text: program.setting(knob, to: value)))
             },
             undo: { _ in store.undo() }
-        ))
+        ), connections: connections)
     }
 }
 

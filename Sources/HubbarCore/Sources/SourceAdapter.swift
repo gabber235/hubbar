@@ -73,6 +73,8 @@ public struct SourceDeclaration: Sendable {
         /// What it is called inside a sentence: "management key".
         public var words: String
         public var required = false
+        /// The setting that holds the address it is sent to.
+        var sentTo = "url"
     }
 
     public struct Pace: Sendable, Equatable {
@@ -85,12 +87,24 @@ public struct SourceDeclaration: Sendable {
     public var kind: SourceConfig.Kind
     /// What a source is called until a person names it.
     public var defaultName: @Sendable (SourceConfig) -> String
+    /// What it is called after the service, whatever the person names a source.
+    public var title: @Sendable (SourceConfig) -> String
     /// Who answers for it, inside a sentence: "the hub".
     public var server: String
     public var settings: [Setting]
     /// The secret that opens the source comes first.
     public var secrets: [Secret]
     public var pace: Pace
+    /// Who a source asks without an address of its own.
+    var usualAddress: @Sendable (SourceConfig) -> URL? = { _ in nil }
+
+    /// Whether a source can't be read without this secret.
+    public func requires(_ secret: Secret, in source: SourceConfig) -> Bool { secret.required || secret.sentTo == "url" && usualAddress(source) != nil }
+
+    /// Where `secret` is sent, or nil when nobody is asked with it.
+    public func address(of secret: Secret, in source: SourceConfig) -> URL? {
+        source.options[secret.sentTo].flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? (secret.sentTo == "url" ? usualAddress(source) : nil)
+    }
 
     /// How long to wait between two reads of `source`.
     public func interval(for source: SourceConfig) -> TimeInterval {

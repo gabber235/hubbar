@@ -111,7 +111,9 @@ final class MemorySecrets: SecretStore {
     init(_ items: [String: String] = [:]) { self.items.withLock { $0 = items } }
 
     /// Every secret, by Keychain account name.
-    var all: [String: String] { items.withLock { $0 } }
+    var all: [String: String] { items.withLock { $0.filter { !$0.key.hasPrefix("address") } } }
+    /// Where each may go, by the same name.
+    var addresses: [String: String] { items.withLock { items in Dictionary(uniqueKeysWithValues: items.filter { $0.key.hasPrefix("address:") }.map { (String($0.key.dropFirst(8)), $0.value) }) } }
 
     func read(_ item: KeychainItem) throws -> String? {
         if trouble.withLock({ $0 }) == .refusesReads { throw Refused() }

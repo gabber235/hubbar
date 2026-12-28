@@ -14,7 +14,7 @@ final class ProgramsWindow {
     private let model: ProgramsModel
     private var window: NSWindow?
 
-    init(host: ProgramHost, store: ProgramStore = ProgramStore()) {
+    init(host: ProgramHost, desk: ConnectionDesk, store: ProgramStore = ProgramStore()) {
         model = ProgramsModel(ProgramsActions(
             programs: {
                 Set(host.runners.keys).union(host.problems.keys).sorted().map { name in
@@ -35,7 +35,22 @@ final class ProgramsWindow {
                 _ = try store.undo(name)
                 host.look()
             }
-        ))
+        ), connections: ConnectionsModel(ConnectionsActions(
+            all: { desk.all }, problem: { desk.problem }, kinds: ConnectionDesk.kinds,
+            look: { await desk.look() },
+            save: { try await desk.save($0, $1, secrets: $2, by: .person) },
+            add: { try await desk.add(.init(rawValue: $0), $1, secrets: $2, by: .person) },
+            allow: { try await desk.allow($0, at: $1) },
+            remove: { try await desk.remove($0) },
+            turn: { try await desk.turn($0, on: $1) },
+            read: { await desk.read($0) }
+        )))
+    }
+
+    /// Opens on what waits for the person.
+    func showConnections() {
+        model.isConnecting = true
+        show()
     }
 
     private nonisolated static func past(of recorder: Recorder) async throws -> [Simulation.Past] {

@@ -5,6 +5,7 @@ public actor HubSource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .cliProxy,
         defaultName: { _ in "CLIProxy Hub" },
+        title: { _ in "CLI Proxy" },
         server: "the hub",
         settings: [
             .init(key: "url", label: "Hub URL", input: .url, required: true),
@@ -12,7 +13,7 @@ public actor HubSource: SourceAdapter {
         ],
         secrets: [
             .init(key: "management-key", words: "management key", required: true),
-            .init(key: "usage-keeper-password", words: "Usage Keeper password"),
+            .init(key: "usage-keeper-password", words: "Usage Keeper password", sentTo: "usageKeeperURL"),
         ],
         pace: .init(standard: 15)
     )

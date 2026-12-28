@@ -84,6 +84,9 @@ final class AppModel {
         return content
     }
 
+    /// Where what is read is set up; none in a `--look` launch.
+    func desk(connections: Connections, actions: Actions) -> ConnectionDesk? { engine.map { ConnectionDesk(engine: $0, connections: connections, actions: actions) } }
+
     /// What programs can ask of hubbar itself.
     var ownSources: OwnSources {
         OwnSources(

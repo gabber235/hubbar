@@ -9,7 +9,7 @@ struct AnthropicCosts: CreditProviderReader {
         let day: TimeInterval = 86_400
         let iso = ISO8601DateFormatter()
         let buckets: [Bucket] = try await api.buckets(
-            (api.customURL ?? URL(string: "https://api.anthropic.com")!).appending(path: "v1/organizations/cost_report"),
+            (api.customURL ?? CreditProvider.anthropic.address!).appending(path: "v1/organizations/cost_report"),
             query: [
                 URLQueryItem(name: "starting_at", value: iso.string(from: Calendar.utc.startOfDay(for: now.addingTimeInterval(-30 * day)))),
                 // The end is not included, so tomorrow's midnight includes today.

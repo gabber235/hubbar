@@ -39,6 +39,16 @@ public struct KeychainItem: Sendable {
         }
     }
 
+    /// Whether it is there. Asks for no secret, so macOS never has to ask the person.
+    public func exists() throws(KeychainError) -> Bool {
+        var query = query
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
+        return status == errSecSuccess
+    }
+
     public func write(_ secret: String) throws(KeychainError) {
         let data = Data(secret.utf8)
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)

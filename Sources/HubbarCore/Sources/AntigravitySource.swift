@@ -5,6 +5,7 @@ public actor AntigravitySource: SourceAdapter {
     public static let declaration = SourceDeclaration(
         kind: .antigravity,
         defaultName: { _ in "Antigravity" },
+        title: { _ in "Antigravity" },
         server: "the Antigravity CLI",
         settings: [
             .init(key: "cliPath", label: "agy CLI path", input: .path),
