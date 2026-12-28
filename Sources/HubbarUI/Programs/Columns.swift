@@ -27,6 +27,12 @@ struct Columns: View {
     var labels = false
     var picked: Binding<Int?>?
 
+    /// The value pointed at, and how far along the columns it stands from 0 to 1.
+    private var reading: (point: Series.Point, place: Double)? {
+        guard let index = picked?.wrappedValue, series.points.indices.contains(index) else { return nil }
+        return (series.points[index], (Double(index) + 0.5) / Double(series.values.count))
+    }
+
     var body: some View {
         let (values, done) = (series.values, series.done ?? 0)
         let average = small ? nil : series.average
@@ -76,10 +82,29 @@ struct Columns: View {
                 .font(Scale.small)
                 .foregroundStyle(Palette.caption)
                 .lineLimit(1)
+                .opacity(reading == nil ? 1 : 0)
+                .overlay { if let reading { Reading(point: reading.point, place: reading.place) } }
             }
         }
         .smoothly(value: values)
         .accessibilityHidden(true)
+    }
+}
+
+/// What a column says, under it in place of the names, so it never covers a column.
+private struct Reading: View {
+    let point: Series.Point
+    let place: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            ZStack(alignment: .leading) {
+                Text(verbatim: "\(point.title) \(point.value)").font(Scale.small.weight(.medium)).fixedSize()
+                    .alignmentGuide(.leading) { -min(max(width * place - $0.width / 2, 0), max(width - $0.width, 0)) }
+            }
+            .frame(width: width, height: geometry.size.height, alignment: .leading)
+        }
     }
 }
 

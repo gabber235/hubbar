@@ -17,7 +17,7 @@ HUBBAR_NODE_TOKEN="your-secret-token" ./agent/target/release/hubbar-node \
 
 Configure via environment variables:
 - `HUBBAR_NODE_BIND` (default `127.0.0.1:9410`; non-loopback binds require `HUBBAR_NODE_TOKEN` unless `--allow-unauthenticated` is passed)
-- `HUBBAR_NODE_TOKEN` (bearer secret required for `/v1/snapshot` and `/v1/history`)
+- `HUBBAR_NODE_TOKEN` (bearer secret required for everything but `/v1/health`)
 - `HUBBAR_NODE_INTERVAL` (default `5` seconds)
 - `HUBBAR_NODE_HISTORY` (default `~/.local/share/hubbar-node/history.jsonl`, or `none`)
 - `HUBBAR_NODE_NAME` (override reported hostname)
@@ -27,3 +27,4 @@ Configure via environment variables:
 - `GET /v1/health`: liveness, version, hostname, uptime
 - `GET /v1/snapshot`: current CPU, memory, swap, load, disks (each with `mount_point`, `total_bytes` and `available_bytes`; system volumes, disks under 1 GiB and second mounts of the same disk are left out), `network` (`received_bytes_per_second` and `sent_bytes_per_second`, summed over the network cards and worked out between two samples; loopback, tunnels, bridges, bonds, VLANs and the links of containers and virtual machines are left out, so each byte counts once), top CPU/memory processes, and T3 Code thread breakdown
 - `GET /v1/history?hours=24&max_points=180`: rolling historical time series
+- `GET /v1/runs?since=2026-12-01T00:00:00Z&changed=2026-12-21T09:00:00Z`: the runs of T3 Code's agents on this machine that began after `since`, with the thread each was for, its times and token counts, and never a message. `changed` leaves out what ended before it

@@ -41,30 +41,11 @@ public struct T3Threads: Sendable {
 
     /// Every read throws when a column holds something else than expected; `row["id"]` would crash.
     private static func run(_ row: Row) throws -> WorkRun? {
-        let provider: Provider? = switch try row.decode(String?.self, forColumn: "driver") {
-        case "claudeAgent": .claude
-        case "codex": .codex
-        default: nil
-        }
-        guard let provider, let start = try date("start", row) else { return nil }
-        let status = try row.decode(String.self, forColumn: "status"), end = try date("end", row)
-        // Without an end it only counts while it says it runs: one cut off by a crash has neither.
-        guard end != nil || status == "running" else { return nil }
-        return try WorkRun(
+        try AgentTurn(
             id: row.decode(forColumn: "id"), thread: row.decode(forColumn: "thread"), piece: row.decode(forColumn: "piece"), title: row.decode(forColumn: "title"),
-            project: row.decode(String?.self, forColumn: "project"), provider: provider, start: start, end: end, isComplete: status == "completed", reported: reported(row)
-        )
-    }
-
-    private static func reported(_ row: Row) throws -> Double? {
-        func tokens(_ column: String) throws -> Int? { try row.decode(Double?.self, forColumn: column).flatMap { Int(exactly: $0.rounded()) } }
-        guard let model = try row.decode(String?.self, forColumn: "model"), let input = try tokens("input"), let output = try tokens("output") else { return nil }
-        let read = try tokens("cacheRead") ?? 0, write = try tokens("cacheWrite") ?? 0
-        // Its input counts what came from the cache as well.
-        return ListPrice.of(model: model).dollars(TokenCounts(input: max(0, input - read - write), output: output, cacheRead: read, cacheWrite: write))
-    }
-
-    private static func date(_ column: String, _ row: Row) throws -> Date? {
-        try row.decode(String?.self, forColumn: column).flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+            project: row.decode(forColumn: "project"), driver: row.decode(forColumn: "driver"), model: row.decode(forColumn: "model"),
+            status: row.decode(forColumn: "status"), start: row.decode(forColumn: "start"), end: row.decode(forColumn: "end"),
+            input: row.decode(forColumn: "input"), output: row.decode(forColumn: "output"), cacheRead: row.decode(forColumn: "cacheRead"), cacheWrite: row.decode(forColumn: "cacheWrite")
+        ).run
     }
 }

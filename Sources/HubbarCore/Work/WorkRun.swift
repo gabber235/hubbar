@@ -18,8 +18,10 @@ public struct WorkRun: Hashable, Sendable {
     /// List price dollars of the tokens it reported itself. A client does more than it reports, such
     /// as its safety checks, so this only says how a charge is shared with what ran beside it.
     public var reported: Double?
+    /// The connected machine it ran on, or nil for this Mac when that is not one of them.
+    public var machine: String?
 
-    public init(id: String, thread: String, piece: String, title: String, project: String? = nil, provider: Provider, start: Date, end: Date?, isComplete: Bool = true, reported: Double? = nil) {
+    public init(id: String, thread: String, piece: String, title: String, project: String? = nil, provider: Provider, start: Date, end: Date?, isComplete: Bool = true, reported: Double? = nil, machine: String? = nil) {
         self.id = id
         self.thread = thread
         self.piece = piece
@@ -30,6 +32,7 @@ public struct WorkRun: Hashable, Sendable {
         self.end = end
         self.isComplete = isComplete
         self.reported = reported
+        self.machine = machine
     }
 }
 
