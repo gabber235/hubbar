@@ -135,10 +135,11 @@ struct AntigravityCLITests {
         }
 
         // Large output (>128 KB) drains concurrently without deadlocking on the OS pipe buffer.
+        // The time is only there to end a deadlock: a busy machine may start the command late.
         let large = try await AntigravityCLI.runProcess(
             executable: "/bin/sh",
             arguments: ["-c", "head -c 140000 /dev/zero | tr '\\0' 'a'"],
-            timeout: .seconds(5)
+            timeout: .seconds(60)
         )
         #expect(large.exitCode == 0)
         #expect(large.stdout.count == 140_000)
