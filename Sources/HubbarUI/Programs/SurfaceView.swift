@@ -19,20 +19,36 @@ public struct SurfaceView: SwiftUI.View {
     }
 
     public var body: some SwiftUI.View {
-        Part(view: view, place: place, isInRow: false, press: press)
+        Part(view: view, place: place, isInRow: false, at: [], press: press)
             .font(Scale.body)
             .monospacedDigit()
             .fixedSize(horizontal: place == .bar, vertical: place == .bar)
     }
 }
 
+/// Looking at what is drawn instead of using it: a click picks the part under it.
+struct Picking {
+    /// The part that is picked, as `Drawn` counts them.
+    let picked: [Int]?
+    let pick: ([Int]) -> Void
+}
+
+extension EnvironmentValues { @Entry var picking: Picking? }
+
 private struct Part: SwiftUI.View {
     let view: HubbarProgram.View
     let place: SurfaceView.Place
     let isInRow: Bool
+    /// Which part of the surface it is: a place in `View.inside` for each step in.
+    let at: [Int]
+    @Environment(\.picking) private var picking
     let press: (HubbarProgram.View.Button) -> Void
 
     var body: some SwiftUI.View {
+        if let picking, view.isPicked { face.modifier(Picks(isPicked: picking.picked == at, words: view.spoken) { picking.pick(at) }) } else { face }
+    }
+
+    @ViewBuilder private var face: some SwiftUI.View {
         switch view {
         case let .label(text, style, tone):
             Text(verbatim: text).font(style.font).foregroundStyle(tone.text).contentTransition(.numericText()).smoothly(value: text)
@@ -61,12 +77,14 @@ private struct Part: SwiftUI.View {
         case let .bars(parts, tone, level, done): Bars(parts: parts, color: tone.fill, level: level, done: done, small: place == .bar)
         case let .parts(parts): Shares(parts: parts, small: place == .bar)
         case let .button(button): Button(button.title) { press(button) }.buttonStyle(PressStyle())
-        case let .pressable(view, button): Button { press(button) } label: { part(view, isInRow: isInRow) }.buttonStyle(FaceStyle()).accessibilityLabel(Text(verbatim: button.title))
+        // What asks for something is not pressed by accident while looking.
+        case let .pressable(view, button) where picking != nil && button.asks != nil: part(view, 0, isInRow: isInRow)
+        case let .pressable(view, button): Button { press(button) } label: { part(view, 0, isInRow: isInRow).environment(\.picking, nil) }.buttonStyle(FaceStyle()).accessibilityLabel(Text(verbatim: button.title))
         case let .stack(.row, parts, gap, align): HStack(alignment: align?.vertical ?? .center, spacing: gap.map { CGFloat($0) } ?? (isInRow ? Scale.line : Scale.gap)) { each(parts, isInRow: true) }
         case let .stack(.column, parts, gap, align): VStack(alignment: align?.horizontal ?? .leading, spacing: gap.map { CGFloat($0) } ?? Scale.gap) { each(parts) }
         case let .stack(.columns, parts, gap, align):
             HStack(alignment: align?.vertical ?? .top, spacing: gap.map { CGFloat($0) } ?? Scale.gap * 2) {
-                ForEach(Array(parts.enumerated()).filter { !$0.element.isHidden }, id: \.offset) { _, view in part(view).frame(minWidth: Part.width(of: view), maxWidth: .infinity, alignment: .leading) }
+                ForEach(Array(parts.enumerated()).filter { !$0.element.isHidden }, id: \.offset) { index, view in part(view, index).frame(minWidth: Part.width(of: view), maxWidth: .infinity, alignment: .leading) }
             }
         case let .card(parts, active):
             VStack(alignment: .leading, spacing: Scale.gap + 2) { each(parts) }
@@ -75,26 +93,26 @@ private struct Part: SwiftUI.View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.045)))
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.used.opacity(active ? 0.6 : 0), lineWidth: 1) }
         case let .grid(parts, across):
-            let seen = parts.filter { !$0.isHidden }
+            let seen = parts.enumerated().filter { !$0.element.isHidden }
             Grid(alignment: .topLeading, horizontalSpacing: Scale.gap + 4, verticalSpacing: Scale.gap + 4) {
                 ForEach(Array(stride(from: 0, to: seen.count, by: across)), id: \.self) { start in
-                    GridRow { ForEach(start ..< min(start + across, seen.count), id: \.self) { part(seen[$0]).frame(maxWidth: .infinity, alignment: .leading) } }
+                    GridRow { ForEach(start ..< min(start + across, seen.count), id: \.self) { part(seen[$0].element, seen[$0].offset).frame(maxWidth: .infinity, alignment: .leading) } }
                 }
             }
         case let .over(parts):
             // Shapes at the back take the room of what lies on them, not all there is.
             let back = parts.prefix { if case .shape = $0 { true } else { false } }
             if back.count == parts.count { ZStack { each(parts) } } else {
-                ZStack { each(Array(parts.dropFirst(back.count)), isInRow: isInRow) }.background { ZStack { each(Array(back)) } }
+                ZStack { each(Array(parts.dropFirst(back.count)), from: back.count, isInRow: isInRow) }.background { ZStack { each(Array(back)) } }
             }
         case let .shape(form, tone): form.drawn(tone == .quiet ? Palette.track : tone.fill)
-        case let .padded(view, points): part(view, isInRow: isInRow).padding(CGFloat(points))
-        case let .sized(view, width, height): part(view, isInRow: isInRow).frame(width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, alignment: .leading)
+        case let .padded(view, points): part(view, 0, isInRow: isInRow).padding(CGFloat(points))
+        case let .sized(view, width, height): part(view, 0, isInRow: isInRow).frame(width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, alignment: .leading)
         case let .fits(views, within):
-            ViewThatFits(in: .horizontal) { ForEach(Array(views.enumerated()), id: \.offset) { part($0.element, isInRow: isInRow).fixedSize(horizontal: place == .bar, vertical: false) } }
+            ViewThatFits(in: .horizontal) { ForEach(Array(views.enumerated()), id: \.offset) { part($0.element, $0.offset, isInRow: isInRow).fixedSize(horizontal: place == .bar, vertical: false) } }
                 .frame(maxWidth: within.map { CGFloat($0) }, alignment: .leading)
                 .fixedSize(horizontal: place == .bar && within == nil, vertical: false)
-        case let .hover(view, detail): part(view, isInRow: isInRow).modifier(OpensBeside(detail: detail, isOn: place == .menu, lights: { if case .pressable = view { false } else { true } }()))
+        case let .hover(view, detail): part(view, 0, isInRow: isInRow).modifier(OpensBeside(detail: detail, isOn: place == .menu, lights: { if case .pressable = view { false } else { true } }()))
         case .divider: Divider()
         case .spacer: Spacer(minLength: 0)
         case .hidden: EmptyView()
@@ -120,11 +138,40 @@ private struct Part: SwiftUI.View {
     }
 
     /// What is hidden takes no room, also not the space beside it.
-    private func each(_ parts: [HubbarProgram.View], isInRow: Bool = false) -> some SwiftUI.View {
-        ForEach(Array(parts.enumerated()).filter { !$0.element.isHidden }, id: \.offset) { part($0.element, isInRow: isInRow) }
+    private func each(_ parts: [HubbarProgram.View], from first: Int = 0, isInRow: Bool = false) -> some SwiftUI.View {
+        ForEach(Array(parts.enumerated()).filter { !$0.element.isHidden }, id: \.offset) { part($0.element, first + $0.offset, isInRow: isInRow) }
     }
 
-    private func part(_ view: HubbarProgram.View, isInRow: Bool = false) -> Part { Part(view: view, place: place, isInRow: isInRow, press: press) }
+    private func part(_ view: HubbarProgram.View, _ index: Int, isInRow: Bool = false) -> Part { Part(view: view, place: place, isInRow: isInRow, at: at + [index], press: press) }
+}
+
+private struct Picks: ViewModifier {
+    let isPicked: Bool
+    let words: String
+    let pick: () -> Void
+    @State private var isOver = false
+
+    func body(content: Content) -> some SwiftUI.View {
+        content
+            .background { RoundedRectangle(cornerRadius: 5).fill(isPicked ? Palette.picked : Color.primary.opacity(isOver ? 0.09 : 0)).padding(.horizontal, -4).padding(.vertical, -2) }
+            .contentShape(.rect)
+            .onHover { isOver = $0 }
+            .onTapGesture(perform: pick)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: words))
+            .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, pick)
+    }
+}
+
+private extension HubbarProgram.View {
+    /// Whether it says something of its own that someone can ask about.
+    var isPicked: Bool {
+        switch self {
+        case .label, .icon, .meter, .chart, .bars, .parts, .button, .trouble: true
+        default: false
+        }
+    }
 }
 
 /// Columns named after their rows. Pointing at one reads it.

@@ -5,6 +5,8 @@ struct Token: Equatable {
     let line: Int
     let column: Int
     let length: Int
+
+    func place(in file: String) -> Place { Place(file: file, line: line, column: column, length: length) }
 }
 
 private let symbols = ["==", "!=", "<=", ">=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "=", "<", ">", "+", "-", "*", "/"]

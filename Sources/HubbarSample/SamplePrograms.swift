@@ -31,19 +31,33 @@ public extension Sample {
     /// undoing change only what this model holds.
     @MainActor static func programsModel() throws -> ProgramsModel {
         let store = try SampleStore(machinesProgram)
+        let run = try Simulation(usageProgram.compile(), usageRecording(used: 82))
+        let usage = ProgramShown(name: "usage", program: usageProgram, graph: run.graph, frame: run.steps.last?.frame, problem: nil)
         return ProgramsModel(ProgramsActions(
-            programs: { [store.shown, ProgramShown(name: "weather", program: nil, graph: nil, frame: nil, problem: "weather line 3: there is no \"temprature\"")] },
+            programs: { [store.shown, usage, ProgramShown(name: "weather", program: nil, graph: nil, frame: nil, problem: "weather line 3: there is no \"temprature\"")] },
             past: { _ in
                 var recording = machinesRecording
                 recording.start = .init(program: store.current, state: RuntimeState())
                 return try Simulation.past([recording], most: 100)
             },
+            press: { _, _ in },
             adjust: { _, knob, value in
                 let program = store.current
                 try store.add(ProgramText(name: program.name, text: program.setting(knob, to: value)))
             },
             undo: { _ in store.undo() }
         ))
+    }
+}
+
+public extension ProgramsModel {
+    /// Clicks the first part of a surface that says this.
+    func pick(_ surface: String, saying words: String) {
+        func find(_ view: HubbarProgram.View) -> [Int]? {
+            if view.inside.isEmpty { return view.spoken == words ? [] : nil }
+            return view.inside.enumerated().lazy.compactMap { index, part in find(part).map { [index] + $0 } }.first
+        }
+        if let part = frame?[surface].flatMap(find) { pick(surface, part) }
     }
 }
 
