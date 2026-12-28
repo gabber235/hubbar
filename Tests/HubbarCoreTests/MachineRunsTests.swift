@@ -53,8 +53,13 @@ struct MachineRunsTests {
         #expect(runs.known(at: start + 900).map(\.id) == ["a"])
     }
 
-    @Test func `an agent from before it could tell is no trouble`() async throws {
-        let (client, _) = machine([(404, "{\"error\": \"Unknown endpoint\"}")])
-        #expect(try await client.runs(since: start, changed: nil).isEmpty)
+    @Test func `an agent from before it could tell is asked for everything once it can`() async {
+        let (client, asked) = machine([(404, "{\"error\": \"Unknown endpoint\"}"), (200, "{\"runs\": [\(told("a", minutes: -30, status: "completed", end: -20))]}")])
+        var runs = MachineRuns()
+        await runs.read(from: client, now: start)
+        #expect(runs.known(at: start).isEmpty)
+        await runs.read(from: client, now: start + 90)
+        #expect(runs.known(at: start + 90).map(\.id) == ["a"])
+        #expect(asked.withLock { $0 }.allSatisfy { $0.query()?.contains("changed") == false })
     }
 }
