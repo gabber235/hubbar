@@ -26,13 +26,8 @@ struct AgentTurn: Decodable {
 
     /// Nil for an agent hubbar has no budgets of, and for one that was cut off.
     var run: WorkRun? {
-        let provider: Provider? = switch driver {
-        case "claudeAgent": .claude
-        case "codex": .codex
-        default: nil
-        }
-        guard let provider, let start = Self.date(start) else { return nil }
-        let end = end.flatMap(Self.date)
+        guard let provider = Provider(driver: driver), let start = Date(written: start) else { return nil }
+        let end = end.flatMap(Date.init(written:))
         // Without an end it only counts while it says it runs: one cut off by a crash has neither.
         guard end != nil || status == "running" else { return nil }
         return WorkRun(id: id, thread: thread, piece: piece, title: title, project: project, provider: provider, start: start, end: end, isComplete: status == "completed", reported: reported)
@@ -45,6 +40,39 @@ struct AgentTurn: Decodable {
         // Its input counts what came from the cache as well.
         return ListPrice.of(model: model).dollars(TokenCounts(input: max(0, input - read - write), output: output, cacheRead: read, cacheWrite: write))
     }
+}
 
-    private static func date(_ text: String) -> Date? { try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+/// One reason a thread waits, as T3 Code writes it down.
+struct AgentWait: Decodable {
+    var thread: String
+    var piece: String
+    var title: String
+    var project: String?
+    var driver: String?
+    var kind: String
+    var about: String?
+    var since: String
+
+    /// Nil for an agent hubbar has no budgets of, and for a reason it does not know.
+    var waiting: WaitingThread? {
+        guard let provider = Provider(driver: driver), let cause = WaitingThread.Cause(rawValue: kind), let since = Date(written: since) else { return nil }
+        return WaitingThread(thread: thread, piece: piece, title: title, project: project, provider: provider, cause: cause, about: about, since: since)
+    }
+}
+
+private extension Provider {
+    init?(driver: String?) {
+        switch driver {
+        case "claudeAgent": self = .claude
+        case "codex": self = .codex
+        default: return nil
+        }
+    }
+}
+
+private extension Date {
+    init?(written text: String) {
+        guard let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) else { return nil }
+        self = date
+    }
 }

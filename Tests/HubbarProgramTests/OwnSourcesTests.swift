@@ -35,6 +35,19 @@ struct OwnSourcesTests {
         #expect(told.sorted() == ["Faster start on forge", "Offline mode on forge"])
     }
 
+    @Test func `a piece waits only when nothing works on it, and tells what its helper waits for`() async throws {
+        func wait(_ thread: String, of piece: String, _ cause: WaitingThread.Cause, _ about: String? = nil) -> WaitingThread {
+            WaitingThread(thread: thread, piece: piece, title: piece, provider: .claude, cause: cause, about: about, since: now - 60)
+        }
+        let waits = [wait("a", of: "a", .helper), wait("b", of: "b", .helper), wait("c", of: "b", .checks, "studio/atlas#41"), wait("d", of: "d", .helper)]
+        let work = try await sources([MachineState(id: "1", name: "forge", snapshot: snapshot, runs: [run("a", "Offline mode")], waiting: waits)]).read("work")
+        guard case let .object(fields) = work, case let .list(waiting)? = fields["waiting"] else { Issue.record("no list of what waits"); return }
+        #expect(Set(waiting) == [
+            .object(["piece": .text("b"), "title": .text("b"), "machine": .text("forge"), "provider": .text("Claude"), "for": .text("checks"), "about": .text("atlas#41"), "since": .number(1_796_471_940)]),
+            .object(["piece": .text("d"), "title": .text("d"), "machine": .text("forge"), "provider": .text("Claude"), "for": .text("helper"), "since": .number(1_796_471_940)]),
+        ])
+    }
+
     @Test func `work says so when nothing keeps threads`() async throws {
         let sources = try sources([])
         await #expect(throws: ConnectionProblem.self) { _ = try await sources.read("work") }

@@ -41,7 +41,7 @@ A program names what it wants, and hubbar fetches it. The program never sees an 
 - **`machines`**: every machine you connected, by name, as `hubbar-node` answers.
 - **`accounts`**: every account of your hubs, with `hub`, `provider`, and `usage` and `resets` exactly as the provider answers. Names of fields hubbar does not know elsewhere are there too.
 - **`budgets`**, **`credits`**, **`usage`** and **`machine-history`**: what hubbar itself worked out and keeps, such as forecasts, spending, the past weeks per account and a machine's last 6 hours. Read from memory and disk, so asking often costs nothing outside. Which accounts make up a budget is set on the CLI Proxy tile under Connections, or with `hubbarctl budgets FILE.json`.
-- **`work`**: what the agents of T3 Code work on, on this Mac and on every machine whose `hubbar-node` can tell (each with its `machine`, which this Mac leaves out unless it is one of them). `running` has each agent at work with what it `spent` and what it will probably still use: half the time at most `expected`, 4 times out of 5 at most `careful`. `pieces` has the last 80 threads you worked on in the past two weeks, with their helpers and what they cost in the past three, `providers` the sums, and `rates` what one percent of each limit is worth in dollars. See [What work costs](#what-work-costs).
+- **`work`**: what the agents of T3 Code work on, on this Mac and on every machine whose `hubbar-node` can tell (each with its `machine`, which this Mac leaves out unless it is one of them). `running` has each agent at work with what it `spent` and what it will probably still use: half the time at most `expected`, 4 times out of 5 at most `careful`. `waiting` has the threads nothing is at work on now, that go on by themselves once something is done: `for` is `task` (something it lets run), `checks` or `merge` (of the pull request in `about`), or `helper`. `pieces` has the last 80 threads you worked on in the past two weeks, with their helpers and what they cost in the past three, `providers` the sums, and `rates` what one percent of each limit is worth in dollars. See [What work costs](#what-work-costs).
 - **Your own**, in `connections.json`:
 
 ```json
@@ -91,9 +91,9 @@ Everything that reads the same address shares one answer, so a second program as
 
 The hub knows what each request was charged but not what it was for, and T3 Code knows what ran but not what it was charged. `work` puts the two together: a charge goes to the runs of that provider that were going at that moment, by how fast each reported to use tokens. A charge while nothing ran is told apart as `elsewhere`, such as work on a machine hubbar does not know.
 
-What a running agent will still use comes from your own past runs that went on for at least as long. With fewer than 30 of those nothing is said about it, and `untold` counts them.
+What a running agent will still use comes from your own past runs that went on for at least as long. With fewer than 30 of those nothing is said about it, and `untold` counts them. What a waiting thread will use is in none of these.
 
-Hubbar and `hubbar-node` read T3 Code's own database for this, and only thread titles, projects, times and token counts, never a message. T3 Code does not promise to keep that database as it is. When it changes, `work` fails with words and the rest goes on. **Thread titles, project names, times and costs end up in the recordings** of a program that asks for `work`.
+Hubbar and `hubbar-node` read T3 Code's own database for this, and only thread titles, projects, times and token counts, never a message, nor the command a thread waits for. T3 Code does not promise to keep that database as it is. When it changes, `work` fails with words and the rest goes on. **Thread titles, project names, times and costs end up in the recordings** of a program that asks for `work`.
 
 `hubbarctl example usage` shows all of it: how many of your usual days are left, what runs, and what starting something would leave.
 

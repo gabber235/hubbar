@@ -20,8 +20,10 @@ struct ExampleTests {
         #expect(menu.contains("Rename everything on atlas too few like it to tell"))
         #expect(menu.contains("Usual Search that forgives typos −3.8%"))
         // Beside a size stands the other work that took about as much.
+        #expect(menu.contains("2 threads wait and go on by themselves"))
         let beside = try #require(frame["menu.usage"]).details.map(\.spoken)
         #expect(beside.contains("Lately about this much Dates in the reader's own zone 2.6% Search that forgives typos 3.8% Import from a spreadsheet 5.2% Faster start 7.1%"))
+        #expect(beside.contains("Waiting Search in every language for the checks of atlas#48 Tidy the archive for what it started"))
         #expect(menu.contains("1 saved reset"))
         #expect(menu.contains("12% of Claude's use"))
     }

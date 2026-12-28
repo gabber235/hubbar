@@ -49,7 +49,7 @@ public actor MachineSource: SourceAdapter {
         return SourceSnapshot(
             sourceID: source.id,
             observedAt: now,
-            machine: MachineState(id: source.id, name: source.name, snapshot: reading, history: samples, runs: runs.known(at: now))
+            machine: MachineState(id: source.id, name: source.name, snapshot: reading, history: samples, runs: runs.known(at: now), waiting: runs.waiting(at: now))
         )
     }
 

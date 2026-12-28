@@ -231,6 +231,24 @@ func at_work(one, work) {
   }
 }
 
+// Threads nothing is at work on now, that go on by themselves once something is done. Nobody can say
+// yet what they will take then.
+func waits_for(wait) {
+  let about = fallback(text(wait, "about"), "a pull request")
+  choose { "checks" if text(wait, "for") == "checks": words("for the checks of {}", about) "a merge" if text(wait, "for") == "merge": words("until {} merges", about) "a helper" if text(wait, "for") == "helper": "for its helper" else "a command": "for what it started" }
+}
+func threads_waiting(one, work) {
+  let all = for place, wait in list(work, "waiting") {
+    give mine: text(wait, "provider") == one.provider, view: row([label("{}", text(wait, "title"), style: "small"), spacer(), note(waits_for(wait))])
+  }
+  let mine = only(all, "mine")
+  let many = fallback(count(mine), 0)
+  choose {
+    "none" if many == 0 or not one.takes: hidden("nothing waits")
+    else "some": hover(note(choose { "one" if many == 1: "1 thread waits and goes on by itself" else "several": words("{} threads wait and go on by themselves", many) }), sized(column([label("Waiting", style: "strong"), views(top(mine, 10), "view", gap: 6)]), width: 340))
+  }
+}
+
 func days(one, budget) {
   let past = for place, entry in list(budget, "spending.days") { give day: words("{weekday}", number(entry, "start")), used: number(entry, "amount") / number(budget, "spending.dollars_per_percent") }
   let told = for place, entry in list(budget, "forecast.days") { give day: words("{weekday}", number(entry, "start")), wanted: number(entry, "wanted"), counts: known(number(entry, "wanted")) }
@@ -270,7 +288,7 @@ let page = column([
   column([headline(shown), below(shown, clock)], gap: 2),
   when_reported(shown.limit, limit_line(shown.limit, shown.left, shown.free, shown.resets, shown.until, shown.tone, clock)),
   when_reported(shown.short_left, limit_line("5-hour", shown.short_left, shown.short_free, number(budget, "limits.5-hour.resets_at"), 5h, choose { "nearly full" if shown.short_free < 10: "warning" else "fine": "normal" }, clock)),
-  at_work(shown, work), examples(shown, work), days(shown, budget)
+  at_work(shown, work), threads_waiting(shown, work), examples(shown, work), days(shown, budget)
 ], gap: 12)
 
 let lines = for name, one in all {

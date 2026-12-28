@@ -11,6 +11,7 @@ struct MachineRuns {
     private static let stale: TimeInterval = 600
 
     private var kept: [String: WorkRun] = [:]
+    private var waits: [WaitingThread] = []
     private var asked: Date?
     private var heard: Date?
 
@@ -22,12 +23,17 @@ struct MachineRuns {
         guard let told = try? await client.runs(since: since, changed: heard?.addingTimeInterval(-Self.overlap)) else { return }
         // What still ran is always told again, so what is not told any more was cut off.
         kept = kept.filter { $0.value.end != nil && $0.value.start >= since }
-        for run in told { kept[run.id] = run }
+        for run in told.runs { kept[run.id] = run }
+        waits = told.waiting
         heard = now
     }
 
+    func waiting(at now: Date) -> [WaitingThread] { isFresh(at: now) ? waits : [] }
+
+    private func isFresh(at now: Date) -> Bool { heard.map { now.timeIntervalSince($0) < Self.stale } ?? false }
+
     func known(at now: Date) -> [WorkRun] {
-        let isFresh = heard.map { now.timeIntervalSince($0) < Self.stale } ?? false
+        let isFresh = isFresh(at: now)
         return kept.values.filter { isFresh || $0.end != nil }
     }
 }
