@@ -235,6 +235,8 @@ public struct OwnSources: Sendable {
         let here = elsewhere.first { seen.contains($0.id) }?.machine
         for index in runs.indices { runs[index].machine = here }
         runs += elsewhere.filter { seen.insert($0.id).inserted }
+        // Without it only what waits goes missing.
+        let waits = ((try? threads.waiting()) ?? []).map { ($0, here) } + now.readings.machines.flatMap { machine in machine.waiting.map { ($0, machine.name) } }
         let ledger = try WorkLedger(runs: runs, charges: store.charges(from: since, to: now.at), now: now.at)
         func dollars(_ remaining: WorkLedger.Remaining?) -> [String: JSON?] { ["expected": remaining.map { .number($0.expected) }, "careful": remaining.map { .number($0.careful) }] }
         let providers = Set(ledger.elsewhere.keys).union(ledger.running.map(\.run.provider))
@@ -254,6 +256,16 @@ public struct OwnSources: Sendable {
                     "piece": .text(one.run.piece), "title": .text(one.run.title), "project": one.run.project.map(JSON.text), "machine": one.run.machine.map(JSON.text), "provider": .text(one.run.provider.displayName),
                     "since": Self.time(one.run.start), "spent": .number(one.spent), "helper": .flag(one.run.thread != one.run.piece),
                 ].merging(dollars(one.remaining)) { first, _ in first })
+            }),
+            "waiting": .list(WaitingThread.perPiece(waits.map { wait, machine in
+                var wait = wait
+                wait.machine = machine
+                return wait
+            }, without: Set(ledger.running.map(\.run.piece))).map { one in
+                Self.object([
+                    "piece": .text(one.piece), "title": .text(one.title), "project": one.project.map(JSON.text), "machine": one.machine.map(JSON.text), "provider": .text(one.provider.displayName),
+                    "for": .text(one.cause.rawValue), "about": one.about.map { .text($0.split(separator: "/").last.map(String.init) ?? $0) }, "since": Self.time(one.since),
+                ])
             }),
             "pieces": .list(told.prefix(Self.mostPieces).map { piece in
                 Self.object([

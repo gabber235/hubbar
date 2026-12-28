@@ -103,6 +103,36 @@ struct T3ThreadsTests {
         #expect(runs[1].end == nil)
     }
 
+    /// The same as `hubbar-node` is tested with.
+    @Test func `a thread waits for a command, a pull request or a helper`() throws {
+        let file = try database { db in
+            try db.execute(sql: """
+                INSERT INTO orchestration_v2_projection_threads VALUES ('root', NULL, 'Offline mode', '{}'), ('child', NULL, 'Look into caches', '{"lineage":{"rootThreadId":"root"}}');
+                ALTER TABLE orchestration_v2_projection_threads ADD COLUMN active_provider_thread_id TEXT;
+                ALTER TABLE orchestration_v2_projection_threads ADD COLUMN archived_at TEXT;
+                ALTER TABLE orchestration_v2_projection_threads ADD COLUMN deleted_at TEXT;
+                CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, driver TEXT, updated_at TEXT, payload_json TEXT);
+                CREATE TABLE orchestration_v2_projection_subagents (thread_id TEXT, status TEXT, started_at TEXT, updated_at TEXT);
+                UPDATE orchestration_v2_projection_threads SET active_provider_thread_id = 's-' || thread_id;
+                UPDATE orchestration_v2_projection_threads SET payload_json = '{"pullRequests":[
+                  {"repository":"studio/atlas","number":41,"watch":{"startedAt":"2026-11-28T08:00:00.000Z","checksPending":true}},
+                  {"repository":"studio/atlas","number":42,"watch":{"startedAt":"2026-11-28T08:00:00.000Z","checksPending":false,"until":"merged"}},
+                  {"repository":"studio/atlas","number":43,"watch":{"startedAt":"2026-11-28T08:00:00.000Z","checksPending":false}},
+                  {"repository":"studio/atlas","number":44}]}' WHERE thread_id = 'root';
+                INSERT INTO orchestration_v2_projection_threads VALUES ('old', 'p', 'Old', '{}', 's-old', '2026-11-01T08:00:00.000Z', NULL);
+                INSERT INTO orchestration_v2_projection_provider_threads VALUES
+                  ('s-root', 'root', 'claudeAgent', '2026-11-28T08:00:00.000Z', '{"pendingBackgroundTasks":[{"taskId":"server","awaited":null}]}'),
+                  ('s-child', 'child', 'claudeAgent', '2026-11-28T08:00:00.000Z', '{"pendingBackgroundTasks":[{"taskId":"tests","awaited":true}]}'),
+                  ('s-old', 'old', 'claudeAgent', '2026-11-28T08:00:00.000Z', '{"pendingBackgroundTasks":[{"taskId":"tests","awaited":true}]}');
+                INSERT INTO orchestration_v2_projection_subagents VALUES ('root', 'running', '2026-11-28T08:00:00.000Z', '2026-11-28T08:00:00.000Z'), ('root', 'completed', NULL, '2026-11-28T08:00:00.000Z');
+                """)
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        let waits = try T3Threads(file: file).waiting()
+        #expect(Set(waits.map { "\($0.thread) \($0.cause) \($0.about ?? "")" }) == ["root checks studio/atlas#41", "root merge studio/atlas#42", "root helper ", "child task "])
+        #expect(waits.allSatisfy { $0.piece == "root" && $0.title == "Offline mode" && $0.provider == .claude })
+    }
+
     @Test func `a value of another kind than expected is a failure, not a crash`() throws {
         let file = try database { try $0.execute(sql: """
             INSERT INTO orchestration_v2_projection_threads VALUES ('root', NULL, NULL, '{}');

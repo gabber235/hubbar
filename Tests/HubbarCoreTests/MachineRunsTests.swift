@@ -44,6 +44,19 @@ struct MachineRunsTests {
         #expect(urls[1].query()?.contains("changed=\((start - 300).formatted(.iso8601))") == true)
     }
 
+    @Test func `what waits is told anew each time, and forgotten when the machine falls silent`() async {
+        func wait(_ kind: String) -> String { "{\"thread\": \"\(kind)\", \"piece\": \"root\", \"title\": \"Offline mode\", \"project\": null, \"driver\": \"codex\", \"kind\": \"\(kind)\", \"about\": null, \"since\": \"2026-12-01T08:00:00.000Z\"}" }
+        let (client, _) = machine([(200, "{\"runs\": [], \"waiting\": [\(wait("task")), \(wait("something new"))]}"), (200, "{\"runs\": [], \"waiting\": [\(wait("checks"))]}"), (500, "{}")])
+        var runs = MachineRuns()
+        await runs.read(from: client, now: start)
+        #expect(runs.waiting(at: start).map(\.cause) == [.task])
+        await runs.read(from: client, now: start + 90)
+        #expect(runs.waiting(at: start + 90).map(\.cause) == [.checks])
+        await runs.read(from: client, now: start + 180)
+        #expect(runs.waiting(at: start + 180).count == 1)
+        #expect(runs.waiting(at: start + 900).isEmpty)
+    }
+
     @Test func `a machine that falls silent keeps what ended and forgets what ran`() async {
         let (client, _) = machine([(200, "{\"runs\": [\(told("a", minutes: -30, status: "completed", end: -20)), \(told("b", minutes: -10))]}"), (500, "{}")])
         var runs = MachineRuns()

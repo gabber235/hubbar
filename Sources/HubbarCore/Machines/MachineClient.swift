@@ -44,14 +44,17 @@ public struct MachineClient: Sendable {
         return try decodeHistory(data, response: response)
     }
 
-    /// The runs that began after `since`, without those that ended before `changed`. Throws where no
-    /// T3 Code is, or a `hubbar-node` from before it could tell: that is no answer, not an empty one.
-    func runs(since: Date, changed: Date?) async throws -> [WorkRun] {
+    /// The runs that began after `since`, without those that ended before `changed`, and what waits
+    /// now. Throws where no T3 Code is, or a `hubbar-node` from before it could tell: that is no answer, not an empty one.
+    func runs(since: Date, changed: Date?) async throws -> (runs: [WorkRun], waiting: [WaitingThread]) {
         var request = request(path: "/v1/runs")
         request.url?.append(queryItems: [URLQueryItem(name: "since", value: since.formatted(.iso8601))] + (changed.map { [URLQueryItem(name: "changed", value: $0.formatted(.iso8601))] } ?? []))
         let (data, response) = try await transport(request)
         try checkHTTP(response)
-        do { return try JSONDecoder().decode(RunsWire.self, from: data).runs.compactMap(\.run) } catch { throw HubError.malformed(error.localizedDescription) }
+        do {
+            let told = try JSONDecoder().decode(RunsWire.self, from: data)
+            return (told.runs.compactMap(\.run), (told.waiting ?? []).compactMap(\.waiting))
+        } catch { throw HubError.malformed(error.localizedDescription) }
     }
 
     public func decodeSnapshot(_ data: Data, response: HTTPURLResponse) throws -> MachineSnapshot {
@@ -99,7 +102,11 @@ public struct MachineClient: Sendable {
         return decoder
     }
 
-    private struct RunsWire: Decodable { let runs: [AgentTurn] }
+    private struct RunsWire: Decodable {
+        let runs: [AgentTurn]
+        /// Missing from a `hubbar-node` of before 1.5.
+        let waiting: [AgentWait]?
+    }
 
     private struct HistoryWire: Decodable {
         let samples: [MachineSample]

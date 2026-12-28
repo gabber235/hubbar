@@ -44,6 +44,10 @@ public extension Sample {
         }
         let work = JSON.object([
             "providers": .object(["Claude": .object(["running": .number(4), "untold": .number(1), "elsewhere": .number(12), "expected": .number(70), "careful": .number(110)])]),
+            "waiting": .list([
+                .object(["piece": .text("w1"), "title": .text("Search in every language"), "machine": .text("forge"), "provider": .text("Claude"), "for": .text("checks"), "about": .text("atlas#48"), "since": .number(at - 900)]),
+                .object(["piece": .text("w2"), "title": .text("Tidy the archive"), "machine": .text("atlas"), "provider": .text("Claude"), "for": .text("task"), "since": .number(at - 2400)]),
+            ]),
             "running": .list([run("Offline mode", 30), run("Offline mode", 18), run("New onboarding", 22), run("Rename everything", nil)]),
             "pieces": .list([piece("Offline mode", 160, running: true), piece("New onboarding", 60, running: true, on: "forge"), piece("Rename everything", 90, running: true)] + done.map { piece($0.0, $0.1, running: false) }),
             "rates": .object(["Claude": .object(["Weekly": .number(10), "5-hour": .number(3)]), "Codex": .object(["Weekly": .number(8)])]),
