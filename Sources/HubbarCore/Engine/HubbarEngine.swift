@@ -61,6 +61,13 @@ public final class HubbarEngine {
         }
     }
 
+    /// Why a change could not be made, in words for the person.
+    public struct Refusal: LocalizedError, Equatable, Sendable {
+        public let message: String
+        public var errorDescription: String? { message }
+        init(_ message: String) { self.message = message }
+    }
+
     /// Who asks for a change.
     public enum Editor: Sendable { case person, agent }
 
@@ -87,7 +94,7 @@ public final class HubbarEngine {
     public private(set) var readings = Readings()
     public private(set) var outlooks: [String: PoolOutlook] = [:]
     public private(set) var stats: [String: PoolStats] = [:]
-    public private(set) var alerts: [StudioAlert] = []
+    public private(set) var alerts: [Alert] = []
     /// When a source last answered; relative times count from it.
     public private(set) var lastPoll: Date
     /// Whether a refresh the person asked for still waits for a source.
@@ -95,7 +102,7 @@ public final class HubbarEngine {
     /// Why the last change of a budget or an order was not saved.
     public private(set) var editProblem: String?
     /// Tells the person about an alert that just came on.
-    @ObservationIgnored public var tell: ((StudioAlert) -> Void)?
+    @ObservationIgnored public var tell: ((Alert) -> Void)?
 
     /// Why the config could not be read when hubbar started.
     private var configProblem: String?
@@ -386,7 +393,7 @@ public final class HubbarEngine {
     /// Replaces every source at once, in the order given. The secrets of a source that goes leave the
     /// Keychain with it and are given back here, for whoever can undo this: a source that comes back
     /// gets its own from `removed`, and only from there. When any of it fails, nothing changes.
-    public func replaceSources(_ sources: [SourceConfig], restoring removed: RemovedSecrets = RemovedSecrets()) -> Result<RemovedSecrets, StudioRefusal> {
+    public func replaceSources(_ sources: [SourceConfig], restoring removed: RemovedSecrets = RemovedSecrets()) -> Result<RemovedSecrets, Refusal> {
         do {
             let old = try dependencies.config.load()
             var config = old
@@ -404,7 +411,7 @@ public final class HubbarEngine {
             refreshForecast()
             return .success(RemovedSecrets(had.filter { gone.contains($0.key) }))
         } catch {
-            return .failure(StudioRefusal("Could not save the sources: \(error.localizedDescription)"))
+            return .failure(Refusal("Could not save the sources: \(error.localizedDescription)"))
         }
     }
 
@@ -426,11 +433,11 @@ public final class HubbarEngine {
         } catch {
             let lost = change.takeBack().map { id in (old.sources + config.sources).first { $0.id == id }?.displayName ?? id }
             var words = [error.localizedDescription]
-            if !lost.isEmpty { words.append("The key of \(lost.joined(separator: " and ")) could not be put back. Paste it again in the editor.") }
+            if !lost.isEmpty { words.append("The key of \(lost.joined(separator: " and ")) could not be put back. Paste it again under Connections.") }
             if saved {
                 do { try dependencies.config.save(old) } catch { words.append("The old sources could not be put back: \(error.localizedDescription)") }
             }
-            throw StudioRefusal(words.joined(separator: " "))
+            throw Refusal(words.joined(separator: " "))
         }
     }
 
@@ -482,6 +489,28 @@ public final class HubbarEngine {
     public func replaceBudgets(_ budgets: [Config.Budget]) -> String? {
         if let problem = Config.Budget.problem(in: budgets) { return problem }
         return saveBudgets(budgets, failure: "Could not save the budgets")
+    }
+
+    /// The budgets in the order their pools stand, with what they can be made of.
+    public var budgetsShown: BudgetsShown {
+        let places = Dictionary(readings.pools.enumerated().compactMap { index, pool in pool.budget.map { ($0, index) } }, uniquingKeysWith: min)
+        return BudgetsShown(
+            budgets: config.budgets.enumerated().sorted { (places[$0.element.id] ?? .max, $0.offset) < (places[$1.element.id] ?? .max, $1.offset) }.map(\.element),
+            accounts: readings.accounts.map { .init(id: $0.id.rawValue, name: $0.label) },
+            credits: config.sources.filter { $0.kind == .cloudCredits }.map { .init(id: $0.id, name: $0.displayName) }
+        )
+    }
+
+    /// Replaces every budget, and has them stand in the order given. Accounts of no budget keep their
+    /// places when the order stays as it was, and come after the budgets otherwise.
+    public func setBudgets(_ budgets: [Config.Budget]) throws {
+        let old = budgetsShown.budgets.map(\.id), new = budgets.map(\.id)
+        guard Set(new).count == new.count else { throw Refusal("Two budgets have the same id.") }
+        if let problem = replaceBudgets(budgets) { throw Refusal(problem) }
+        guard new.filter(old.contains) != old.filter(new.contains) else { return }
+        let steps = budgets.flatMap { budget in budget.steps.enumerated().filter(\.element.holdsRoom).map { Pool.stepID(budget: budget.id, index: $0.offset) } }
+        reorderPools(steps + readings.pools.map(\.id).filter { !steps.contains($0) })
+        if let editProblem { throw Refusal(editProblem) }
     }
 
     /// Gives a pool's budget a new name and short name. A lone account's pool becomes a budget of

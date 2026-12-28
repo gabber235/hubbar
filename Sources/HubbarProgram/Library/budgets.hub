@@ -1,4 +1,4 @@
-// Every budget of the studio: the menu bar follows the one in use, or the one you pin, and the menu
+// Every budget: the menu bar follows the one in use, or the one you pin, and the menu
 // has a line for each, with its whole story beside it while the pointer rests on it.
 use "std"
 use "blocks"

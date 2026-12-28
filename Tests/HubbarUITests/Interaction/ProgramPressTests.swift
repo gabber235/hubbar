@@ -49,14 +49,14 @@ struct ProgramPressTests {
 
     @Test func `the buttons under a menu stay in reach when what it shows is taller than the screen`() async throws {
         var gone: [String] = []
-        let controls = ProgramMenu.Controls(openStudio: { gone.append("studio") }, lookInto: { gone.append("look") }, refresh: { gone.append("refresh") }, quit: { gone.append("quit") }, close: {})
+        let controls = ProgramMenu.Controls(lookInto: { gone.append("look") }, refresh: { gone.append("refresh") }, quit: { gone.append("quit") }, close: {})
         let tall = HubbarProgram.View.stack(.column, (0 ..< 60).map { .label("line \($0)", style: .body, tone: .normal) }, gap: nil, align: nil)
         let screen = Screen(ProgramMenu(tall, controls: controls, tallest: 300), size: CGSize(width: 420, height: 300))
-        for name in ["Studio", "Look Into", "Refresh", "Quit"] {
+        for name in ["Look Into", "Refresh", "Quit"] {
             #expect(try #require(screen.find(.words(name))).frame.maxY <= 300)
             try await screen.press(.words(name))
         }
-        #expect(gone == ["studio", "look", "refresh", "quit"])
+        #expect(gone == ["look", "refresh", "quit"])
     }
 
     @Test func `sweeping over a list opens only the part where the pointer comes to rest`() async throws {

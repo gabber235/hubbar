@@ -439,3 +439,17 @@ struct ConnectionsTests {
 
     private static let fixtures: URL? = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "HubbarCoreTests/Fixtures")
 }
+
+struct FirstProgramTests {
+    @Test func `a new hubbar starts with a program, and one whose programs were taken away does not`() async throws {
+        try await withFolder { folder in
+            let store = store(in: folder)
+            try store.startWithExamples()
+            #expect(store.names() == ["usage"])
+            _ = try store.program("usage").compile()
+            _ = try store.undo("usage")
+            try store.startWithExamples()
+            #expect(store.names().isEmpty)
+        }
+    }
+}

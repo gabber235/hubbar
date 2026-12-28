@@ -5,6 +5,7 @@ import SwiftUI
 /// a click on any part of it tells why it says that, and leads from there down through the code.
 public struct ProgramsView: SwiftUI.View {
     @Bindable private var model: ProgramsModel
+    @State private var showsKeys = false
 
     public init(_ model: ProgramsModel) { self.model = model }
 
@@ -53,6 +54,11 @@ public struct ProgramsView: SwiftUI.View {
                 Text(verbatim: problem).font(Scale.small).foregroundStyle(Palette.out).lineLimit(2).help(problem).textSelection(.enabled)
             }
             if model.adjusted > 0, !model.isConnecting { Button("Undo last") { model.undo() }.controlSize(.small) }
+            if let shortcuts = model.shortcuts {
+                Button { showsKeys.toggle() } label: { Image(systemName: "keyboard").contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(Palette.caption)
+                    .help("Keys that work in any app").accessibilityLabel("Keys that work in any app")
+                    .popover(isPresented: $showsKeys, arrowEdge: .bottom) { AnywhereShortcutRows(shortcuts: shortcuts) }
+            }
         }
         .padding(.horizontal, Scale.block).padding(.vertical, Scale.gap)
     }

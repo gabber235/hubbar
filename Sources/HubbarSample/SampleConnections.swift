@@ -15,7 +15,8 @@ public extension Sample {
             allow: { id, address in desk.change(id) { $0.moves.removeAll { $0.to == address } } },
             remove: { id in desk.remove(id) },
             turn: { id, on in desk.change(id) { $0.isOn = on } },
-            read: { _ in }
+            read: { _ in },
+            budgets: { desk.budgets }, setBudgets: { desk.budgets.budgets = $0 }
         ))
     }
 }
@@ -31,6 +32,7 @@ private final class SampleDesk {
     ]
 
     private(set) var all: [ConnectionShown]
+    var budgets = BudgetsShown(budgets: Sample.budgets, accounts: Sample.accounts.map { .init(id: $0.id.rawValue, name: $0.label) }, credits: [.init(id: "openrouter", name: "OpenRouter")])
 
     init(waits: Bool) {
         // Just read, so a picture says the same whenever it is drawn.

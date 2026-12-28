@@ -78,8 +78,12 @@ public final class ProgramsModel {
     /// How many adjustments made here can be taken back.
     public private(set) var adjusted = 0
 
-    public init(_ actions: ProgramsActions, connections: ConnectionsModel? = nil) {
+    /// The keys that work in any app.
+    let shortcuts: AnywhereShortcuts?
+
+    public init(_ actions: ProgramsActions, connections: ConnectionsModel? = nil, shortcuts: AnywhereShortcuts? = nil) {
         self.actions = actions
+        self.shortcuts = shortcuts
         self.connections = connections
     }
 

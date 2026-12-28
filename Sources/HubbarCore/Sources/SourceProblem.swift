@@ -9,7 +9,7 @@ public enum SourceProblem {
         let key = declaration?.secrets.first?.words ?? "API key"
         switch error {
         case HubError.unauthorized:
-            return "\(server.capitalizedFirst) refused the \(key). Paste it again in the editor."
+            return "\(server.capitalizedFirst) refused the \(key). Paste it again under Connections."
         case let HubError.provider(_, message):
             return message
         case let HubError.upstream(status):
@@ -23,7 +23,7 @@ public enum SourceProblem {
         case let SourceError.notSetUp(words):
             return words
         case let SourceError.cliNotFound(name):
-            return "Can't find the \(name) command. Install it, or set its path in the editor."
+            return "Can't find the \(name) command. Install it, or set its path under Connections."
         case let SourceError.cliFailed(code, stderr):
             let said = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return said.isEmpty ? "The command stopped with error \(code)." : "The command stopped with error \(code): \(said)"
@@ -39,7 +39,7 @@ public enum SourceProblem {
     private static func httpWords(_ status: Int, place: String, server: String) -> String {
         switch status {
         case 401, 403:
-            "\(place) refused the key. Paste it again in the editor."
+            "\(place) refused the key. Paste it again under Connections."
         case 404:
             "\(place) answered, but not as \(server). Check the address and port."
         case 429:
@@ -65,7 +65,7 @@ public enum SourceProblem {
              .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .clientCertificateRejected:
             "The secure connection to \(place) failed. Check whether the address starts with http or https."
         case .badURL, .unsupportedURL:
-            "The address is not one hubbar can use. Check it in the editor."
+            "The address is not one hubbar can use. Check it under Connections."
         default:
             "Can't reach \(place): \(error.localizedDescription)"
         }

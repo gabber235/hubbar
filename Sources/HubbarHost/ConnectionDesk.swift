@@ -205,6 +205,14 @@ public final class ConnectionDesk {
         await look()
     }
 
+    /// The budgets, which decide which accounts count together.
+    public var budgets: BudgetsShown { engine.budgetsShown }
+
+    public func setBudgets(_ budgets: [Config.Budget]) throws {
+        engine.reload()
+        do { try engine.setBudgets(budgets) } catch { throw Refusal(error.localizedDescription) }
+    }
+
     /// Reads it now, as a program would.
     public func read(_ part: String) async {
         if part.hasPrefix(Self.source) { engine.refresh() } else if let name = all.first(where: { $0.parts.contains { $0.id == part } })?.names.first { _ = await connections.read(name) }

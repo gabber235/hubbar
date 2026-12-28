@@ -32,7 +32,7 @@ public actor MachineSource: SourceAdapter {
 
     public func read(now: Date) async throws -> SourceSnapshot {
         guard let client else {
-            throw SourceError.notSetUp("hubbar-node's address is missing or not one hubbar can use. Check it in the editor.")
+            throw SourceError.notSetUp("hubbar-node's address is missing or not one hubbar can use. Check it under Connections.")
         }
         let reading = try await client.snapshot()
         var samples: [MachineSample] = []

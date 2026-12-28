@@ -145,27 +145,11 @@ public struct ProgramStore: Sendable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
-    // MARK: Taking the studio's place
-
-    private var insteadFile: URL { folder.appending(path: "instead.json") }
-
-    /// The studio's items that a program stands in for, by item id. The layout keeps those items, so
-    /// taking an entry out of this file brings one back.
-    public func instead() throws -> [String: String] {
-        guard FileManager.default.fileExists(atPath: insteadFile.path) else { return [:] }
-        do { return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: insteadFile)) } catch { throw StoreProblem("\(insteadFile.path) can't be read. Mend it first: it says which programs stand in for items of the studio") }
-    }
-
-    /// Lets a program stand in for an item, or the item show itself again when that is nil.
-    public func setInstead(_ program: String?, of item: String) throws {
-        try locked {
-            var all = try instead()
-            all[item] = program
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try encoder.encode(all).write(to: insteadFile.resolvingSymlinksInPath(), options: .atomic)
-        }
+    /// Puts the example that needs nothing but a connection in a folder that was never there, so a new
+    /// hubbar has something in the menu bar. Someone who took all their programs away keeps none.
+    public func startWithExamples() throws {
+        guard !FileManager.default.fileExists(atPath: folder.path), let text = Library.examples["usage"] else { return }
+        try apply(text, to: "usage", base: nil)
     }
 
     // MARK: Recordings

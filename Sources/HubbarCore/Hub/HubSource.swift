@@ -41,10 +41,10 @@ public actor HubSource: SourceAdapter {
             if let key = secrets["management-key"], !key.isEmpty {
                 client = .success(HubClient(api: HubAPI(baseURL: url, managementKey: key), transport: access.transport))
             } else {
-                client = .failure(.notSetUp("No management key yet. Paste it in the editor."))
+                client = .failure(.notSetUp("No management key yet. Paste it under Connections."))
             }
         } else {
-            client = .failure(.notSetUp("The hub's address is missing or not one hubbar can use. Check it in the editor."))
+            client = .failure(.notSetUp("The hub's address is missing or not one hubbar can use. Check it under Connections."))
         }
         if let url = source.usageKeeperURL, let password = secrets["usage-keeper-password"], !password.isEmpty {
             requestLog = UsageKeeperClient(api: UsageKeeperAPI(baseURL: url), password: password, transport: access.transport)

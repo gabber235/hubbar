@@ -173,10 +173,10 @@ struct HubbarEngineTests {
         rig.engine.start()
         try await rig.until("both fail") { rig.engine.readings.health.values.filter { $0.errorMessage != nil }.count == 2 }
         #expect(rig.engine.readings.health == [
-            "hub": .failed("No management key yet. Paste it in the editor."),
-            "m": .failed("hubbar-node's address is missing or not one hubbar can use. Check it in the editor."),
+            "hub": .failed("No management key yet. Paste it under Connections."),
+            "m": .failed("hubbar-node's address is missing or not one hubbar can use. Check it under Connections."),
         ])
-        #expect(rig.engine.health == .failed("No management key yet. Paste it in the editor."))
+        #expect(rig.engine.health == .failed("No management key yet. Paste it under Connections."))
 
         // A key that is typed later is all it takes. A kind only a newer version knows is kept.
         try answerAsHub(rig.web, "hub.test")

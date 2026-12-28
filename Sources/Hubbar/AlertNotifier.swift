@@ -9,7 +9,7 @@ enum AlertNotifier {
     /// Hears which one was clicked.
     static var opened: ((_ id: String) -> Void)? { didSet { UNUserNotificationCenter.current().delegate = presses } }
 
-    static func tell(_ alert: StudioAlert) { tell(alert.id, title: alert.title, body: alert.detail) }
+    static func tell(_ alert: HubbarCore.Alert) { tell(alert.id, title: alert.title, body: alert.detail) }
 
     /// One with the same id takes the place of the one before.
     static func tell(_ id: String, title: String, body: String) {

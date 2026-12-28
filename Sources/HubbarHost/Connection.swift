@@ -132,7 +132,7 @@ public actor Connections {
 
     // MARK: What there is
 
-    /// What the studio's sources and `connections.json` hold, by name. One that is written wrong fails
+    /// What the sources of `hubbar.json` and `connections.json` hold, by name. One that is written wrong fails
     /// alone.
     private func all() throws -> [String: Result<Connection, ConnectionProblem>] {
         var found = try fromSources().mapValues { Result<Connection, ConnectionProblem>.success($0) }
@@ -157,7 +157,7 @@ public actor Connections {
         return document
     }
 
-    /// The sources already set up in the studio, so nobody has to enter them twice.
+    /// The sources of `hubbar.json`, so nobody has to enter them twice.
     private func fromSources() throws -> [String: Connection] {
         let sources: [SourceConfig]
         do { sources = try config.load().sources.filter(\.enabled) } catch { throw ConnectionProblem("hubbar.json can't be read") }

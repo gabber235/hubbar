@@ -49,6 +49,10 @@ struct ConnectionsView: View {
                     if index > 0 { Divider() }
                     PartForm(part: part, hasTitle: one.parts.count > 1, model: model)
                 }
+                if one.names.contains("budgets") {
+                    Divider()
+                    BudgetsForm(model: model)
+                }
                 if let kind = model.kinds.first(where: { $0.id == "machine" && $0.title == one.title }) { Button("Add a machine") { model.add(kind.id) } }
             }
         } else if case let .adding(id) = model.open {
