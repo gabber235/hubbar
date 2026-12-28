@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/gabber235/hubbar/compare/v1.2.0...v1.3.0) (2026-12-28)
+
+
+### Features
+
+* programs can draw a shape of their own ([#80](https://github.com/gabber235/hubbar/issues/80)) ([2de9aee](https://github.com/gabber235/hubbar/commit/2de9aee56321bb1f0c94a05748afb864bd831596))
+
 ## [1.2.0](https://github.com/gabber235/hubbar/compare/v1.1.0...v1.2.0) (2026-12-28)
 
 
