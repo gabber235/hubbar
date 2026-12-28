@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0](https://github.com/gabber235/hubbar/compare/v1.4.0...v1.5.0) (2026-12-28)
+
+
+### Features
+
+* threads that wait are told, with what they wait for ([#86](https://github.com/gabber235/hubbar/issues/86)) ([5b91b5b](https://github.com/gabber235/hubbar/commit/5b91b5b98ee34a0d3607bfba4d4c6dd82c5887ff))
+
+
+### Bug fixes
+
+* a machine whose agent is updated tells all its work, not only the new ([#84](https://github.com/gabber235/hubbar/issues/84)) ([ea1f5ad](https://github.com/gabber235/hubbar/commit/ea1f5ad51ae13dd90839b95d1b32887d08943aef))
+
 ## [1.4.0](https://github.com/gabber235/hubbar/compare/v1.3.0...v1.4.0) (2026-12-28)
 
 
