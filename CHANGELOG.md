@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/gabber235/hubbar/compare/v1.3.0...v1.4.0) (2026-12-28)
+
+
+### Features
+
+* work on every machine counts, and recent days weigh more ([#82](https://github.com/gabber235/hubbar/issues/82)) ([2ea6170](https://github.com/gabber235/hubbar/commit/2ea6170113bfe095361ba6eb72c2d6b4e10e98cf))
+
 ## [1.3.0](https://github.com/gabber235/hubbar/compare/v1.2.0...v1.3.0) (2026-12-28)
 
 
