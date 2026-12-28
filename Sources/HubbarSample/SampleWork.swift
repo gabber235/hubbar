@@ -34,8 +34,8 @@ public extension Sample {
             ("Fix a typo in the welcome mail", 4), ("Sort the settings", 9), ("Try a darker theme", 14), ("Dates in the reader's own zone", 26), ("Search that forgives typos", 38),
             ("Import from a spreadsheet", 52), ("Faster start", 71), ("A calendar for the team", 118), ("Move to the new payment page", 240),
         ]
-        func piece(_ title: String, _ dollars: Double, running: Bool) -> JSON {
-            .object(["id": .text(title), "title": .text(title), "start": .number(at - 3 * day), "last": .number(at), "running": .flag(running), "runs": .number(4), "helpers": .number(1), "worked": .number(5400), "dollars": .object(["Claude": .number(dollars), "Codex": .number(dollars / 4)])])
+        func piece(_ title: String, _ dollars: Double, running: Bool, on machine: String = "atlas") -> JSON {
+            .object(["id": .text(title), "title": .text(title), "machine": .text(machine), "start": .number(at - 3 * day), "last": .number(at), "running": .flag(running), "runs": .number(4), "helpers": .number(1), "worked": .number(5400), "dollars": .object(["Claude": .number(dollars), "Codex": .number(dollars / 4)])])
         }
         func run(_ title: String, _ expected: Double?) -> JSON {
             var fields: [String: JSON] = ["piece": .text(title), "title": .text(title), "provider": .text("Claude"), "since": .number(at - 1500), "spent": .number(12), "helper": .flag(false)]
@@ -45,7 +45,7 @@ public extension Sample {
         let work = JSON.object([
             "providers": .object(["Claude": .object(["running": .number(4), "untold": .number(1), "elsewhere": .number(12), "expected": .number(70), "careful": .number(110)])]),
             "running": .list([run("Offline mode", 30), run("Offline mode", 18), run("New onboarding", 22), run("Rename everything", nil)]),
-            "pieces": .list([piece("Offline mode", 160, running: true), piece("New onboarding", 60, running: true), piece("Rename everything", 90, running: true)] + done.map { piece($0.0, $0.1, running: false) }),
+            "pieces": .list([piece("Offline mode", 160, running: true), piece("New onboarding", 60, running: true, on: "forge"), piece("Rename everything", 90, running: true)] + done.map { piece($0.0, $0.1, running: false) }),
             "rates": .object(["Claude": .object(["Weekly": .number(10), "5-hour": .number(3)]), "Codex": .object(["Weekly": .number(8)])]),
         ])
         let prepaid = JSON.object(["API": .object(["id": .text("api"), "provider": .text("Anthropic"), "left": .number(42.5), "month": .number(61), "today": .number(1.2), "days_left": .number(21)])])

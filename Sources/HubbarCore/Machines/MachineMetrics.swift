@@ -273,11 +273,14 @@ public struct MachineState: Equatable, Sendable, Identifiable {
     public var name: String
     public var snapshot: MachineSnapshot
     public var history: [MachineSample]
+    /// What its agents worked on lately.
+    public var runs: [WorkRun]
 
-    public init(id: String, name: String? = nil, snapshot: MachineSnapshot, history: [MachineSample] = []) {
+    public init(id: String, name: String? = nil, snapshot: MachineSnapshot, history: [MachineSample] = [], runs: [WorkRun] = []) {
         self.id = id
         self.name = name?.isEmpty == false ? name! : snapshot.hostname
         self.snapshot = snapshot
         self.history = history
+        self.runs = runs
     }
 }

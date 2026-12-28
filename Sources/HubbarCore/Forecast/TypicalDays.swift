@@ -9,8 +9,10 @@ import Foundation
 /// In a five week backtest on real logs this missed the weekly total by 12% at the median, against
 /// 15 to 17% for time series foundation models and 21% for straight line extrapolation.
 public struct TypicalDays: Sendable {
-    /// Days this old count half as much as today.
-    public static let halfLifeDays = 14.0
+    /// Days this old count half as much as today. What someone works on changes within a week: over six
+    /// weeks of real logs 4 days missed the next day by a third less than 14 where the level had
+    /// shifted, and about as much where it had not.
+    public static let halfLifeDays = 4.0
     /// How far the level moves toward this window's pace: 0 ignores it, 1 follows it fully.
     public static let nudge = 0.2
 

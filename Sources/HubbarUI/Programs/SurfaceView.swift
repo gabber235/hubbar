@@ -188,15 +188,9 @@ private struct Bars: SwiftUI.View {
         if parts.isEmpty {
             Text("Nothing yet").font(Scale.small).foregroundStyle(Palette.caption)
         } else {
-            let series = Series(values: parts.map(\.value), color: color, average: level, done: done, labels: parts.map(\.name), points: parts.map { .init(title: $0.name, value: $0.value.formatted()) })
+            let series = Series(values: parts.map(\.value), color: color, average: level, done: done, labels: parts.map(\.name), points: parts.map { .init(title: $0.name, value: $0.value.formatted(.number.precision(.fractionLength(0 ... 1)))) })
             Columns(series: series, small: small, labels: !small, picked: small ? nil : $picked)
                 .frame(minWidth: small ? 30 : 60).frame(height: small ? 14 : 54)
-                .overlay(alignment: .topTrailing) {
-                    if let picked, parts.indices.contains(picked) {
-                        Text(verbatim: "\(parts[picked].name) \(parts[picked].value.formatted(.number.precision(.fractionLength(0 ... 1))))").font(Scale.small)
-                            .padding(.horizontal, 5).background(.regularMaterial, in: .capsule)
-                    }
-                }
         }
     }
 }

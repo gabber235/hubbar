@@ -16,9 +16,12 @@ struct ExampleTests {
         // 7, 15, 16 and 14 are 52 of the 55 left; the last 4 no longer fit.
         #expect(menu.contains("Enough for 3.9 usual days"))
         #expect(menu.contains("At work about 7% to go, and 1 that can't be told"))
-        #expect(menu.contains("Offline mode 2 agents 4.8% to go"))
-        #expect(menu.contains("Rename everything too few like it to tell"))
+        #expect(menu.contains("Offline mode on atlas 2 agents 4.8% to go"))
+        #expect(menu.contains("Rename everything on atlas too few like it to tell"))
         #expect(menu.contains("Usual Search that forgives typos −3.8%"))
+        // Beside a size stands the other work that took about as much.
+        let beside = try #require(frame["menu.usage"]).details.map(\.spoken)
+        #expect(beside.contains("Lately about this much Dates in the reader's own zone 2.6% Search that forgives typos 3.8% Import from a spreadsheet 5.2% Faster start 7.1%"))
         #expect(menu.contains("1 saved reset"))
         #expect(menu.contains("12% of Claude's use"))
     }

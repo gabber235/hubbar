@@ -44,6 +44,17 @@ public struct MachineClient: Sendable {
         return try decodeHistory(data, response: response)
     }
 
+    /// The runs that began after `since`, without those that ended before `changed`. Empty where no
+    /// T3 Code is, or a `hubbar-node` from before it could tell.
+    func runs(since: Date, changed: Date?) async throws -> [WorkRun] {
+        var request = request(path: "/v1/runs")
+        request.url?.append(queryItems: [URLQueryItem(name: "since", value: since.formatted(.iso8601))] + (changed.map { [URLQueryItem(name: "changed", value: $0.formatted(.iso8601))] } ?? []))
+        let (data, response) = try await transport(request)
+        if response.statusCode == 404 { return [] }
+        try checkHTTP(response)
+        do { return try JSONDecoder().decode(RunsWire.self, from: data).runs.compactMap(\.run) } catch { throw HubError.malformed(error.localizedDescription) }
+    }
+
     public func decodeSnapshot(_ data: Data, response: HTTPURLResponse) throws -> MachineSnapshot {
         try checkHTTP(response)
         let decoder = Self.makeDecoder()
@@ -88,6 +99,8 @@ public struct MachineClient: Sendable {
         decoder.dateDecodingStrategy = .secondsSince1970
         return decoder
     }
+
+    private struct RunsWire: Decodable { let runs: [AgentTurn] }
 
     private struct HistoryWire: Decodable {
         let samples: [MachineSample]

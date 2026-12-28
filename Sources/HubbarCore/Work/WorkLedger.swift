@@ -35,6 +35,8 @@ public struct WorkLedger: Sendable {
         public var id: String
         public var title: String
         public var project: String?
+        /// Where it was last worked on, as `WorkRun.machine`.
+        public var machine: String?
         public var start: Date
         public var last: Date
         public var isRunning: Bool
@@ -78,7 +80,7 @@ public struct WorkLedger: Sendable {
             for index in members { dollars[runs[index].provider, default: 0] += parts[index].reduce(0) { $0 + $1.dollars } }
             let newest = runs[members.last!]
             return Piece(
-                id: id, title: newest.title, project: newest.project, start: runs[members[0]].start, last: members.map { runs[$0].end ?? now }.max()!,
+                id: id, title: newest.title, project: newest.project, machine: newest.machine, start: runs[members[0]].start, last: members.map { runs[$0].end ?? now }.max()!,
                 isRunning: members.contains { runs[$0].end == nil }, runs: members.count, helpers: Set(members.map { runs[$0].thread }).subtracting([id]).count,
                 worked: members.reduce(0) { $0 + (runs[$1].end ?? now).timeIntervalSince(runs[$1].start) }, dollars: dollars
             )

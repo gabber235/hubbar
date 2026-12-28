@@ -24,7 +24,7 @@ public struct OwnSources: Sendable {
         (name: "budgets", about: "your budgets: used, resets, accounts, spending and forecast"),
         (name: "credits", about: "your prepaid balances: what is left, spent and burnt a day"),
         (name: "usage", about: "per account the last 8 weeks, each day with the percent of its limit used in each of 24 hours"),
-        (name: "work", about: "what your agents work on: what runs and will probably still use, and what each piece of the past two weeks cost"),
+        (name: "work", about: "what your agents work on, on this Mac and your machines: what runs and will probably still use, and what each piece of the past two weeks cost"),
         (name: "machine-history", about: "per machine the last 6 hours of cpu and memory, in steps of 5 minutes"),
     ]
 
@@ -212,15 +212,29 @@ public struct OwnSources: Sendable {
 
     /// How far back runs are looked at, to learn what they cost, and how long a piece of work is told.
     private static let learnedDays = 21.0, toldDays = 14.0
-    private static let mostPieces = 40
+    private static let mostPieces = 80
     /// Less than this is a question asked in passing, not a piece of work.
     private static let leastDollars = 0.05
 
     private func work(_ now: Now, _ store: HistoryStore) throws -> JSON {
-        let since = now.at.addingTimeInterval(-Self.learnedDays * 86_400), runs: [WorkRun]
-        do { runs = try threads.runs(since: since) } catch {
-            throw ConnectionProblem(error == .notHere ? "T3 Code keeps no threads on this Mac" : "T3 Code's threads can't be read")
+        let since = now.at.addingTimeInterval(-Self.learnedDays * 86_400)
+        let elsewhere = now.readings.machines.flatMap { machine in
+            machine.runs.map { run in
+                var run = run
+                run.machine = machine.name
+                return run
+            }
         }
+        var runs: [WorkRun] = []
+        do { runs = try threads.runs(since: since) } catch {
+            if error == .unreadable { throw ConnectionProblem("T3 Code's threads can't be read") }
+            if elsewhere.isEmpty { throw ConnectionProblem("T3 Code keeps no threads on this Mac or your machines") }
+        }
+        // This Mac can be one of the machines too. It then tells the same runs again, and goes by that name.
+        var seen = Set(runs.map(\.id))
+        let here = elsewhere.first { seen.contains($0.id) }?.machine
+        for index in runs.indices { runs[index].machine = here }
+        runs += elsewhere.filter { seen.insert($0.id).inserted }
         let ledger = try WorkLedger(runs: runs, charges: store.charges(from: since, to: now.at), now: now.at)
         func dollars(_ remaining: WorkLedger.Remaining?) -> [String: JSON?] { ["expected": remaining.map { .number($0.expected) }, "careful": remaining.map { .number($0.careful) }] }
         let providers = Set(ledger.elsewhere.keys).union(ledger.running.map(\.run.provider))
@@ -237,13 +251,13 @@ public struct OwnSources: Sendable {
             }, uniquingKeysWith: { first, _ in first })),
             "running": .list(ledger.running.map { one in
                 Self.object([
-                    "piece": .text(one.run.piece), "title": .text(one.run.title), "project": one.run.project.map(JSON.text), "provider": .text(one.run.provider.displayName),
+                    "piece": .text(one.run.piece), "title": .text(one.run.title), "project": one.run.project.map(JSON.text), "machine": one.run.machine.map(JSON.text), "provider": .text(one.run.provider.displayName),
                     "since": Self.time(one.run.start), "spent": .number(one.spent), "helper": .flag(one.run.thread != one.run.piece),
                 ].merging(dollars(one.remaining)) { first, _ in first })
             }),
             "pieces": .list(told.prefix(Self.mostPieces).map { piece in
                 Self.object([
-                    "id": .text(piece.id), "title": .text(piece.title), "project": piece.project.map(JSON.text), "start": Self.time(piece.start), "last": Self.time(piece.last),
+                    "id": .text(piece.id), "title": .text(piece.title), "project": piece.project.map(JSON.text), "machine": piece.machine.map(JSON.text), "start": Self.time(piece.start), "last": Self.time(piece.last),
                     "running": .flag(piece.isRunning), "runs": .number(Double(piece.runs)), "helpers": .number(Double(piece.helpers)), "worked": .number(piece.worked.rounded()),
                     "dollars": .object(Dictionary(piece.dollars.map { ($0.key.displayName, .number($0.value)) }, uniquingKeysWith: { first, _ in first })),
                 ])

@@ -1,3 +1,5 @@
+pub mod runs;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -594,6 +596,19 @@ impl HttpResponse {
     }
 }
 
+/// The answer to who does not bring the token this machine asks for.
+pub fn refusal(auth_header: Option<&str>, expected_token: Option<&str>) -> Option<HttpResponse> {
+    let expected = expected_token.filter(|t| !t.is_empty())?;
+    let provided = auth_header
+        .and_then(|h| {
+            h.strip_prefix("Bearer ")
+                .or_else(|| h.strip_prefix("bearer "))
+        })
+        .unwrap_or("");
+    (!constant_time_eq(provided.trim(), expected))
+        .then(|| HttpResponse::error(401, "Unauthorized", "Missing or invalid bearer token"))
+}
+
 /// Pure HTTP router for `GET /v1/health`, `GET /v1/snapshot`, and `GET /v1/history`.
 pub fn route_request(
     method: &str,
@@ -621,16 +636,8 @@ pub fn route_request(
         });
     }
 
-    if let Some(expected) = expected_token.filter(|t| !t.is_empty()) {
-        let provided = auth_header
-            .and_then(|h| {
-                h.strip_prefix("Bearer ")
-                    .or_else(|| h.strip_prefix("bearer "))
-            })
-            .unwrap_or("");
-        if !constant_time_eq(provided.trim(), expected) {
-            return HttpResponse::error(401, "Unauthorized", "Missing or invalid bearer token");
-        }
+    if let Some(refused) = refusal(auth_header, expected_token) {
+        return refused;
     }
 
     match path {

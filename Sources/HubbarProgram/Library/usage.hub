@@ -147,6 +147,15 @@ func limit_line(name, left, free, resets, seconds, tone, clock) {
 }
 
 // Your own finished work with this provider, cheapest first, and what such a thing would leave.
+// The finished work that cost about as much, told cheapest first.
+func alike(done, cost) {
+  let each = for place, piece in done {
+    give counts: piece.cost > cost * 0.4 and piece.cost < cost * 2.5, near: 0 - most([piece.cost - cost, cost - piece.cost]), cost: piece.cost,
+      view: row([label("{}", piece.title, style: "small"), spacer(), note(words("{1}%", piece.cost))])
+  }
+  sized(column([label("Lately about this much", style: "strong"), views(sorted(top(sorted(only(each, "counts"), "near"), 5), "cost", first: "lowest"), "view", gap: 6)]), width: 280)
+}
+
 func examples(one, work) {
   let done = for place, piece in list(work, "pieces") {
     let cost = number(pick(one.provider, list(piece, "dollars")), "") / one.rate
@@ -172,9 +181,9 @@ func examples(one, work) {
       "they would have, without this" if one.state == "room": label("leaves {1} days", days, style: "small", tone: "warning")
       else "they did not either way": note(words("leaves {1} days", days))
     }
-    give view: column([
+    give view: hover(column([
       row([sized(label("{}", size), width: 48), sized(label("{}", at(known_ones, index, "title"), style: "small", tone: "quiet"), width: 160), spacer(), sized(row([spacer(), label("−{1}%", cost)]), width: 56), sized(row([spacer(), end]), width: 112)])
-    ])
+    ]), alike(known_ones, cost))
   }
   let usual = at(known_ones, floor(0.5 * count(known_ones)), "cost")
   let fit = floor(one.free / usual)
@@ -201,7 +210,7 @@ func at_work(one, work) {
     let many = count(only(agents, "mine"))
     let more = sum(agents, "more") / one.rate
     give runs: flag(piece, "running") and many > 0, more: more, view: row([
-      label("{}", title, style: "small"), spacer(),
+      label("{}", title, style: "small"), when_reported(text(piece, "machine"), note(words("on {}", text(piece, "machine")))), spacer(),
       choose { "one agent" if many == 1: hidden("one") else "more": note(words("{} agents", many)) },
       choose { "too few to compare with" if count(only(agents, "told")) == 0: note("too few like it to tell") else "known": label("{1}% to go", more, style: "small") }
     ])

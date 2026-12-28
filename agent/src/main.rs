@@ -1,7 +1,8 @@
 use hubbar_node::{
     aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, is_real_interface,
-    network_rate, now_unix, pick_disks, read_http_head, route_request, DiskUsage, HistoryRing,
-    HttpResponse, MachineSample, MachineSnapshot, NetworkRate, NetworkReading, ProcessMetric,
+    network_rate, now_unix, pick_disks, read_http_head, refusal, route_request, runs, DiskUsage,
+    HistoryRing, HttpResponse, MachineSample, MachineSnapshot, NetworkRate, NetworkReading,
+    ProcessMetric,
 };
 use std::env;
 use std::io::Write;
@@ -11,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
+use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 32;
 
@@ -111,7 +112,16 @@ fn collect_snapshot(
 ) -> MachineSnapshot {
     sys.refresh_cpu_usage();
     sys.refresh_memory();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
+    // Where a process works tells which agent it belongs to, and is not read unless asked for.
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .with_cwd(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet),
+    );
 
     let hostname = hostname_override
         .map(ToString::to_string)
@@ -123,6 +133,8 @@ fn collect_snapshot(
     let mut all_procs: Vec<ProcessMetric> = sys
         .processes()
         .iter()
+        // Linux lists every thread of a program as one more program with all of its memory.
+        .filter(|(_, process)| process.thread_kind().is_none())
         .map(|(pid, proc)| {
             let cwd_str = proc.cwd().map(|p| p.to_string_lossy().into_owned());
             let correlated = cwd_str
@@ -282,14 +294,24 @@ fn handle_client(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
+    let token = token.as_deref().map(String::as_str);
     let response = match read_http_head(&stream) {
+        // Reads a file, so it stays outside the lock the sampler waits for.
+        Ok(head) if head.method == "GET" && head.target.split('?').next() == Some("/v1/runs") => {
+            refusal(head.auth_header.as_deref(), token).unwrap_or_else(|| {
+                let threads = env::var_os("HOME")
+                    .map(|home| Path::new(&home).join(".t3/userdata/statev2.sqlite"));
+                let query = head.target.split_once('?').map_or("", |(_, query)| query);
+                runs::answer(threads.as_deref(), query)
+            })
+        }
         Ok(head) => {
             let guard = state.read().unwrap_or_else(|e| e.into_inner());
             route_request(
                 &head.method,
                 &head.target,
                 head.auth_header.as_deref(),
-                token.as_deref().map(String::as_str),
+                token,
                 &guard.snapshot,
                 &guard.history,
             )

@@ -4,7 +4,7 @@ import Foundation
 /// cloud credit balance, applying any manual top-up ledger entries when the upstream provider API
 /// reports spend without an explicit remaining balance.
 public enum CreditForecaster {
-    /// Days this old weigh half as much as today, matching `TypicalDays.halfLifeDays`.
+    /// Days this old weigh half as much as today.
     public static let halfLifeDays = 14.0
 
     public struct Forecast: Equatable, Sendable {
