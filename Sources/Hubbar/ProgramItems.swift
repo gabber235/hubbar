@@ -168,7 +168,11 @@ final class ProgramItems: NSObject, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         // A question nobody can see is not left standing.
         for runner in host.runners.values { runner.declineAll() }
-        for (id, item) in items where item.popover === notification.object as? NSPopover { host.runners[id.program]?.menu(id.item, isOpen: false) }
+        for (id, item) in items where item.popover === notification.object as? NSPopover {
+            host.runners[id.program]?.menu(id.item, isOpen: false)
+            // A closed popover keeps its views, which would go on drawing every change for nobody.
+            if !item.popover.isShown { item.popover.contentViewController = nil }
+        }
         guard !items.values.contains(where: \.popover.isShown) else { return }
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil

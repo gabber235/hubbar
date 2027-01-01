@@ -22,7 +22,7 @@ struct MachinesProgramTests {
             }
         }
         let even = try turns(calm), uneven = try turns(busy)
-        #expect(abs((even["Forge"] ?? 0) - (even["Atlas"] ?? 0)) < 40, "\(even)")
+        #expect(abs((even["Forge"] ?? 0) - (even["Atlas"] ?? 0)) < 8, "\(even)")
         #expect((uneven["Forge"] ?? 0) > 2 * (uneven["Atlas"] ?? 0), "\(uneven)")
         #expect((uneven["Atlas"] ?? 0) > 0, "\(uneven)")
     }
@@ -60,7 +60,7 @@ struct MachinesProgramTests {
         #expect(try simulation.graph.explain("bar.machines", in: simulation.step(at: "50").frame).contains("TOOK \"pinned\""))
         // While pinned it was on screen, so it has waited for nothing.
         #expect(try simulation.reading("waited", "Atlas", at: "55") == .known(.number(0)))
-        #expect(try simulation.reading("waited", "Atlas", at: "56") == .known(.number(1)))
+        #expect(try simulation.reading("waited", "Atlas", at: "60") == .known(.number(5)))
         #expect(try shown(simulation, at: 57) == "Forge")
     }
 
