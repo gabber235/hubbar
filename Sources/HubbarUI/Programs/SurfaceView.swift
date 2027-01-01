@@ -236,8 +236,10 @@ final class BesideState {
 
     private(set) var shown: (part: UUID, detail: HubbarProgram.View, frame: CGRect)?
     @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var isClosed = false
 
     func enter(_ part: UUID, _ detail: HubbarProgram.View, _ frame: CGRect) {
+        if isClosed { return }
         pending?.cancel()
         if shown?.part == part { return }
         wait(shown == nil ? Self.openDelay : Self.settleDelay) { $0.shown = (part, detail, frame) }
@@ -246,6 +248,14 @@ final class BesideState {
     func leave() {
         pending?.cancel()
         wait(Self.closeDelay) { $0.shown = nil }
+    }
+
+    /// The menu closes. The pointer may leave no part then, and still enter one while the menu fades
+    /// out, so nothing opens anymore: a menu is drawn anew each time it opens.
+    func close() {
+        isClosed = true
+        pending?.cancel()
+        shown = nil
     }
 
     /// The detail changed while it is open.
@@ -299,10 +309,10 @@ private struct Lit: SwiftUI.View {
     var body: some SwiftUI.View { RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(beside.shown?.part == part ? 0.06 : 0)).padding(-5) }
 }
 
-private struct Beside: SwiftUI.View {
+struct Beside: SwiftUI.View {
     let state: BesideState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some SwiftUI.View { BesideAnchor(shown: state.shown, animates: !reduceMotion) }
+    var body: some SwiftUI.View { BesideAnchor(shown: state.shown, animates: !reduceMotion, menuCloses: state.close) }
 }
 
 /// What opens beside a menu, as the panel and a picture show it.
@@ -314,8 +324,9 @@ struct BesideView: SwiftUI.View {
 private struct BesideAnchor: NSViewRepresentable {
     let shown: (part: UUID, detail: HubbarProgram.View, frame: CGRect)?
     let animates: Bool
+    let menuCloses: () -> Void
 
-    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+    func makeNSView(context: Context) -> AnchorView { AnchorView(menuCloses: menuCloses) }
 
     func updateNSView(_ view: AnchorView, context: Context) {
         guard let shown, let window = view.window else { return view.panel.hide(animated: animates) }
@@ -328,8 +339,22 @@ private struct BesideAnchor: NSViewRepresentable {
 
     final class AnchorView: NSView {
         let panel = HoverPanel()
+        private let menuCloses: () -> Void
         override var isFlipped: Bool { true }
+
+        init(menuCloses: @escaping () -> Void) {
+            self.menuCloses = menuCloses
+            super.init(frame: .zero)
+            NotificationCenter.default.addObserver(self, selector: #selector(popoverWillClose), name: NSPopover.willCloseNotification, object: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
         override func viewDidMoveToWindow() { if window == nil { panel.hide(animated: false) } }
+
+        @objc private func popoverWillClose(_ notification: Notification) {
+            if let menu = (notification.object as? NSPopover)?.contentViewController?.viewIfLoaded, isDescendant(of: menu) { menuCloses() }
+        }
     }
 }
 
