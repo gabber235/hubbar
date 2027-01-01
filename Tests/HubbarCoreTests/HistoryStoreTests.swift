@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import HubbarCore
 
@@ -79,5 +80,73 @@ struct HistoryStoreTests {
         #expect(try store.meta("k") == nil)
         try store.setMeta("k", "v")
         #expect(try store.meta("k") == "v")
+    }
+
+    /// Two accounts and none, over four days, in no order.
+    private func scattered(_ count: Int) -> [UsageEvent] {
+        var random = SplitMix64(seed: 5)
+        return (0 ..< count).map { index in
+            UsageEvent(
+                id: "keeper:\(index)", timestamp: date("2026-11-25T00:00:00Z") + Double(Int.random(in: 0 ..< 4 * 86_400, using: &random)),
+                account: [a, AccountID(rawValue: "b"), nil].randomElement(using: &random)!, model: ["claude-opus-5-5", "claude-haiku-5-5", "gpt-6.1-sol"].randomElement(using: &random)!,
+                tokens: TokenCounts(input: .random(in: 0 ..< 9_000, using: &random), output: .random(in: 0 ..< 9_000, using: &random), cacheRead: .random(in: 0 ..< 90_000, using: &random), cacheWrite: .random(in: 0 ..< 9_000, using: &random))
+            )
+        }
+    }
+
+    private func expectSums(of events: [UsageEvent], in store: HistoryStore) throws {
+        var random = SplitMix64(seed: 9)
+        let start = date("2026-11-24T22:00:00Z")
+        // Also stretches within one hour, that begin or end on one, and that hold nothing.
+        let stretches = [(7_200.0, 3_600.0), (90_000, 600), (93_600, 0), (80_000, 10_000)] + (0 ..< 40).map { _ in (Double.random(in: 0 ..< 400_000, using: &random), Double.random(in: 0 ..< 200_000, using: &random)) }
+        for (from, length) in stretches {
+            let from = start + from, to = from + length, within = events.filter { $0.timestamp >= from && $0.timestamp < to }
+            #expect(try abs(store.dollars(account: a, from: from, to: to) - within.filter { $0.account == a }.reduce(0) { $0 + $1.dollars }) < 1e-9)
+            #expect(try abs(store.hourly(from: from, to: to).reduce(0) { $0 + $1.dollars } - within.reduce(0) { $0 + $1.dollars }) < 1e-9)
+            #expect(try abs(store.spending(from: from, to: to).filter { $0.account == nil }.reduce(0) { $0 + $1.dollars } - within.filter { $0.account == nil }.reduce(0) { $0 + $1.dollars }) < 1e-9)
+        }
+    }
+
+    @Test func `sums of any stretch are those of its events, also of ones that come in late or twice`() throws {
+        let events = scattered(600)
+        try store.insert(Array(events[..<400]))
+        try expectSums(of: Array(events[..<400]), in: store)
+        try store.insert(Array(events[300...]))
+        try expectSums(of: events, in: store)
+    }
+
+    @Test func `a history from before the totals gets them for what it holds and for what follows`() throws {
+        let events = scattered(300), file = FileManager.default.temporaryDirectory.appending(path: "hubbar-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let old = try DatabaseQueue(path: file.path)
+        try HistoryStore.migrator.migrate(old, upTo: "v3")
+        try old.write { db in
+            for event in events[..<200] {
+                try db.execute(sql: "INSERT INTO event VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arguments: [
+                    event.id, event.timestamp.timeIntervalSince1970, event.account?.rawValue, event.model, event.tokens.input, event.tokens.output, event.tokens.cacheRead, event.tokens.cacheWrite,
+                ])
+            }
+        }
+        try old.close()
+        let store = try HistoryStore(file: file)
+        try expectSums(of: Array(events[..<200]), in: store)
+        let times = events[..<200].map(\.timestamp)
+        #expect(try store.span(of: "keeper:") == times.min()! ... times.max()!)
+        try store.insert(Array(events[200...]))
+        try expectSums(of: events, in: store)
+        #expect(try store.events(from: .distantPast, to: .distantFuture).count == 300)
+    }
+
+    @Test func `charges read again bring what was added, also earlier, and lose what is too old`() throws {
+        func charged(from start: String, to end: String = "2026-11-29T00:00:00Z") throws -> [Date] { try store.charges(from: date(start), to: date(end)).map(\.at) }
+        let (early, late, between) = (event("keeper:1", "2026-11-26T08:00:00Z", account: a), event("keeper:2", "2026-11-28T08:00:00Z", account: a), event("keeper:3", "2026-11-27T08:00:00Z", account: a))
+        try store.insert([early, late])
+        #expect(try charged(from: "2026-11-26T00:00:00Z") == [early, late].map(\.timestamp))
+        try store.insert([between])
+        #expect(try charged(from: "2026-11-26T00:00:00Z") == [early, between, late].map(\.timestamp))
+        #expect(try charged(from: "2026-11-26T00:00:00Z", to: "2026-11-28T08:00:00Z") == [early, between].map(\.timestamp))
+        #expect(try charged(from: "2026-11-27T00:00:00Z") == [between, late].map(\.timestamp))
+        #expect(try charged(from: "2026-11-26T00:00:00Z") == [early, between, late].map(\.timestamp))
+        #expect(try charged(from: "2026-11-28T09:00:00Z") == [])
     }
 }

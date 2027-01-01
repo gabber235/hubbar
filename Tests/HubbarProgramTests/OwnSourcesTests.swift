@@ -1,5 +1,6 @@
 import Foundation
 import HubbarCore
+import Synchronization
 import Testing
 @testable import HubbarHost
 @testable import HubbarProgram
@@ -51,5 +52,20 @@ struct OwnSourcesTests {
     @Test func `work says so when nothing keeps threads`() async throws {
         let sources = try sources([])
         await #expect(throws: ConnectionProblem.self) { _ = try await sources.read("work") }
+    }
+
+    @Test func `programs that read at about the same time share what was worked out`() async throws {
+        let asked = Mutex(0), time = Mutex(now), now = OwnSources.Now(at: now, readings: .empty), nowhere = URL(filePath: "/nowhere/hubbar.json")
+        let connections = Connections(config: ConfigStore(file: nowhere), own: OwnSources(now: { asked.withLock { $0 += 1 }; return now }, history: { nil }), clock: { time.withLock { $0 } })
+        _ = await connections.read("budgets", atMost: 30)
+        time.withLock { $0 += 29 }
+        _ = await connections.read("budgets", atMost: 30)
+        #expect(asked.withLock { $0 } == 1)
+        // Who wants it as it is now gets that, and so does who comes too late.
+        _ = await connections.read("budgets")
+        #expect(asked.withLock { $0 } == 2)
+        time.withLock { $0 += 31 }
+        _ = await connections.read("budgets", atMost: 30)
+        #expect(asked.withLock { $0 } == 3)
     }
 }

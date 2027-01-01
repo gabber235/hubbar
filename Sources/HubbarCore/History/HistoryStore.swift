@@ -23,11 +23,19 @@ public struct HourUsage: Hashable, Sendable {
     public var dollars: Double
 }
 
+/// Usage of one model by one account (nil for local logs that do not know the account).
+public struct ModelUsage: Hashable, Sendable {
+    public var account: AccountID?
+    public var model: String
+    public var dollars: Double
+}
+
 /// hubbar's own copy of the usage history: every request it has seen, and quota readings over
-/// time. Raw requests are kept (not hourly totals), so a change in `ListPrice` reweighs the past
-/// and importing the same request twice is harmless.
+/// time. Raw requests are kept, so importing the same request twice is harmless, and the hourly
+/// totals beside them hold tokens, so a change in `ListPrice` reweighs the past.
 public struct HistoryStore: Sendable {
     let db: DatabaseQueue
+    private let recent = RecentCharges()
 
     public static func defaultFile(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         home.appending(path: "Library/Application Support/hubbar/history.sqlite")
@@ -108,6 +116,33 @@ public struct HistoryStore: Sendable {
             try db.drop(table: "quotaSample")
             try db.rename(table: "quotaSampleScoped", to: "quotaSample")
         }
+        // What the events add up to, since adding up weeks of them takes long and is asked often.
+        // Events are only ever added, and the trigger counts each in the write that adds it, also
+        // one that comes in late.
+        migrator.registerMigration("v4") { db in
+            try db.execute(sql: """
+                CREATE TABLE hourTotal (
+                    hour INTEGER NOT NULL, account TEXT NOT NULL, model TEXT NOT NULL,
+                    input INTEGER NOT NULL, output INTEGER NOT NULL, cacheRead INTEGER NOT NULL, cacheWrite INTEGER NOT NULL,
+                    PRIMARY KEY (hour, account, model)
+                ) WITHOUT ROWID;
+                CREATE TABLE eventSpan (source TEXT PRIMARY KEY, first DOUBLE NOT NULL, last DOUBLE NOT NULL) WITHOUT ROWID;
+
+                INSERT INTO hourTotal
+                SELECT CAST(timestamp / 3600 AS INTEGER) * 3600, IFNULL(account, ''), model, SUM(input), SUM(output), SUM(cacheRead), SUM(cacheWrite)
+                FROM event GROUP BY 1, 2, 3;
+                INSERT INTO eventSpan SELECT substr(id, 1, instr(id, ':')), MIN(timestamp), MAX(timestamp) FROM event GROUP BY 1;
+
+                CREATE TRIGGER eventAdded AFTER INSERT ON event BEGIN
+                    INSERT INTO hourTotal
+                    VALUES (CAST(NEW.timestamp / 3600 AS INTEGER) * 3600, IFNULL(NEW.account, ''), NEW.model, NEW.input, NEW.output, NEW.cacheRead, NEW.cacheWrite)
+                    ON CONFLICT DO UPDATE SET input = input + excluded.input, output = output + excluded.output,
+                        cacheRead = cacheRead + excluded.cacheRead, cacheWrite = cacheWrite + excluded.cacheWrite;
+                    INSERT INTO eventSpan VALUES (substr(NEW.id, 1, instr(NEW.id, ':')), NEW.timestamp, NEW.timestamp)
+                    ON CONFLICT DO UPDATE SET first = MIN(first, excluded.first), last = MAX(last, excluded.last);
+                END;
+                """)
+        }
         return migrator
     }
 
@@ -133,12 +168,11 @@ public struct HistoryStore: Sendable {
         }
     }
 
-    /// The newest and oldest stored event whose id starts with `source` (like `keeper:`).
+    /// The oldest and newest stored event of `source`, which is what ids start with (like `keeper:`).
     public func span(of source: String) throws -> ClosedRange<Date>? {
         try db.read { db in
-            let row = try Row.fetchOne(db, sql: "SELECT MIN(timestamp), MAX(timestamp) FROM event WHERE id LIKE ? || '%'", arguments: [source])
-            guard let low = row?[0] as Double?, let high = row?[1] as Double? else { return nil }
-            return Date(timeIntervalSince1970: low) ... Date(timeIntervalSince1970: high)
+            let row = try Row.fetchOne(db, sql: "SELECT first, last FROM eventSpan WHERE source = ?", arguments: [source])
+            return row.map { Date(timeIntervalSince1970: $0[0]) ... Date(timeIntervalSince1970: $0[1]) }
         }
     }
 
@@ -156,36 +190,34 @@ public struct HistoryStore: Sendable {
         }
     }
 
-    /// What each request cost and nothing else about it: weeks of them are read often.
-    public func charges(from start: Date, to end: Date) throws -> [Charge] {
-        try db.read { db in
-            var known: [String: (Provider, ListPrice)] = [:], charges: [Charge] = []
-            let rows = try Row.fetchCursor(db, sql: """
-                SELECT timestamp, model, input, output, cacheRead, cacheWrite
-                FROM event WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp
-                """, arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970])
-            while let row = try rows.next() {
-                let model: String = row[1]
-                let (provider, price) = known[model] ?? (Provider(model: model), ListPrice.of(model: model))
-                known[model] = (provider, price)
-                charges.append(Charge(
-                    at: Date(timeIntervalSince1970: row[0]), provider: provider,
-                    dollars: price.dollars(TokenCounts(input: row[2], output: row[3], cacheRead: row[4], cacheWrite: row[5]))
-                ))
-            }
-            return charges
-        }
+    /// What each request cost and nothing else about it. Weeks of them are read often, so those of
+    /// the last read stay in memory.
+    public func charges(from start: Date, to end: Date) throws -> [Charge] { try recent.read(db, from: start, to: end) }
+
+    /// Every hour's totals between two moments, as the columns hour, account ('' when unknown),
+    /// model and the tokens. Whole hours are already added up; only the events in the parts of an
+    /// hour at both ends are still to be, so an hour can come up twice.
+    private static func totals(from start: Date, to end: Date) -> SQLRequest<Row> {
+        let start = start.timeIntervalSince1970, end = end.timeIntervalSince1970
+        let firstWhole = (start / 3600).rounded(.up) * 3600, lastWhole = max(firstWhole, (end / 3600).rounded(.down) * 3600)
+        return """
+            SELECT hour, account, model, input, output, cacheRead, cacheWrite FROM hourTotal WHERE hour >= \(firstWhole) AND hour < \(lastWhole)
+            UNION ALL
+            SELECT CAST(timestamp / 3600 AS INTEGER) * 3600, IFNULL(account, ''), model, input, output, cacheRead, cacheWrite
+            FROM event WHERE timestamp >= \(start) AND timestamp < \(min(firstWhole, end))
+            UNION ALL
+            SELECT CAST(timestamp / 3600 AS INTEGER) * 3600, IFNULL(account, ''), model, input, output, cacheRead, cacheWrite
+            FROM event WHERE timestamp >= \(lastWhole) AND timestamp < \(end)
+            """
     }
 
     /// List price dollars spent per hour and account, for hours that saw any use.
     public func hourly(from start: Date, to end: Date) throws -> [HourUsage] {
         let rows = try db.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT CAST(timestamp / 3600 AS INTEGER) * 3600 AS hour, account, model,
-                       SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
-                FROM event WHERE timestamp >= ? AND timestamp < ?
-                GROUP BY hour, account, model
-                """, arguments: [start.timeIntervalSince1970, end.timeIntervalSince1970])
+            try SQLRequest<Row>("""
+                SELECT hour, account, model, SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
+                FROM (\(Self.totals(from: start, to: end))) GROUP BY hour, account, model
+                """).fetchAll(db)
         }
         var totals: [HourKey: Double] = [:]
         for row in rows {
@@ -194,20 +226,29 @@ public struct HistoryStore: Sendable {
             totals[key, default: 0] += ListPrice.of(model: model).dollars(Self.tokens(row))
         }
         return totals
-            .map { HourUsage(hour: Date(timeIntervalSince1970: Double($0.key.hour)), account: $0.key.account.map(AccountID.init(rawValue:)), provider: $0.key.provider, dollars: $0.value) }
+            .map { HourUsage(hour: Date(timeIntervalSince1970: Double($0.key.hour)), account: Self.account($0.key.account), provider: $0.key.provider, dollars: $0.value) }
             .sorted { ($0.hour, $0.account?.rawValue ?? "", $0.provider.displayName) < ($1.hour, $1.account?.rawValue ?? "", $1.provider.displayName) }
+    }
+
+    /// List price dollars spent between two moments, per account and model.
+    public func spending(from start: Date, to end: Date) throws -> [ModelUsage] {
+        try db.read { db in
+            try SQLRequest<Row>("""
+                SELECT account, model, SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
+                FROM (\(Self.totals(from: start, to: end))) GROUP BY account, model
+                """).fetchAll(db)
+        }.map { row in
+            let model: String = row["model"]
+            return ModelUsage(account: Self.account(row["account"]), model: model, dollars: ListPrice.of(model: model).dollars(Self.tokens(row)))
+        }
     }
 
     /// List price dollars one account spent between two moments.
     public func dollars(account: AccountID, from start: Date, to end: Date) throws -> Double {
-        let rows = try db.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT model, SUM(input) AS input, SUM(output) AS output, SUM(cacheRead) AS cacheRead, SUM(cacheWrite) AS cacheWrite
-                FROM event WHERE account = ? AND timestamp >= ? AND timestamp < ? GROUP BY model
-                """, arguments: [account.rawValue, start.timeIntervalSince1970, end.timeIntervalSince1970])
-        }
-        return rows.reduce(0) { $0 + ListPrice.of(model: $1["model"]).dollars(Self.tokens($1)) }
+        try spending(from: start, to: end).reduce(0) { $1.account == account ? $0 + $1.dollars : $0 }
     }
+
+    private static func account(_ stored: String) -> AccountID? { stored.isEmpty ? nil : AccountID(rawValue: stored) }
 
     private static func tokens(_ row: Row) -> TokenCounts {
         TokenCounts(input: row["input"], output: row["output"], cacheRead: row["cacheRead"], cacheWrite: row["cacheWrite"])
@@ -215,7 +256,7 @@ public struct HistoryStore: Sendable {
 
     private struct HourKey: Hashable {
         let hour: Int
-        let account: String?
+        let account: String
         let provider: Provider
     }
 
@@ -247,16 +288,19 @@ public struct HistoryStore: Sendable {
             ])
     }
 
+    private static let sampleColumns = "account, windowSeconds, scope, observedAt, usedPercent, resetsAt"
+
+    /// From `sampleColumns`, by place: weeks of readings are read often, and names are slow.
     private static func sample(_ row: Row) -> QuotaSample {
-        let scope: String = row["scope"]
+        let scope: String = row[2]
         return QuotaSample(
-            account: AccountID(rawValue: row["account"]),
-            observedAt: Date(timeIntervalSince1970: row["observedAt"]),
+            account: AccountID(rawValue: row[0]),
+            observedAt: Date(timeIntervalSince1970: row[3]),
             window: QuotaWindow(
-                length: .seconds(row["windowSeconds"]),
+                length: .seconds(row[1]),
                 scope: scope.isEmpty ? .everything : .only(scope),
-                usedPercent: row["usedPercent"],
-                resetsAt: (row["resetsAt"] as Double?).map(Date.init(timeIntervalSince1970:))
+                usedPercent: row[4],
+                resetsAt: (row[5] as Double?).map(Date.init(timeIntervalSince1970:))
             )
         )
     }
@@ -270,7 +314,7 @@ public struct HistoryStore: Sendable {
             var written = 0
             for sample in samples {
                 let previous = try Row.fetchOne(db, sql: """
-                    SELECT * FROM quotaSample
+                    SELECT \(Self.sampleColumns) FROM quotaSample
                     WHERE account = ? AND windowSeconds = ? AND scope = ?
                     ORDER BY observedAt DESC LIMIT 1
                     """, arguments: [sample.account.rawValue, sample.window.length.seconds, sample.window.scope.name ?? ""]).map(Self.sample)
@@ -308,7 +352,7 @@ public struct HistoryStore: Sendable {
 
     private func allSamples(account: AccountID) throws -> [QuotaSample] {
         try db.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map(Self.sample)
+            try Array(Row.fetchCursor(db, sql: "SELECT \(Self.sampleColumns) FROM quotaSample WHERE account = ? ORDER BY observedAt", arguments: [account.rawValue]).map(Self.sample))
         }
     }
 

@@ -3,7 +3,7 @@ pub mod runs;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -302,20 +302,33 @@ pub fn aggregate_t3_threads(processes: &[ProcessMetric]) -> Vec<ThreadResourceUs
     list
 }
 
-/// Rolling in-memory + optional JSONL history buffer.
+/// Rolling history in memory, with a copy on disk of one JSON sample per line.
+///
+/// New samples are added to the end of the file together, once per `persist_interval_seconds`.
+/// Samples that are too old stay in the file until they are a `STALE_SHARE` of it, so the file is
+/// rarely written whole and its size stays bound.
 pub struct HistoryRing {
     samples: VecDeque<MachineSample>,
     max_age_seconds: f64,
     last_persisted_at: f64,
     persist_interval_seconds: f64,
-    appends_since_compaction: usize,
+    /// How many of the newest samples the file does not hold yet.
+    unsaved: usize,
+    /// How many lines of the file are no longer in memory.
+    stale_lines: usize,
 }
 
+/// The file is written anew once it holds one stale line for so many that still count.
+const STALE_SHARE: usize = 4;
+
 /// Work returned by `HistoryRing::push_memory` to execute disk I/O outside any lock.
+#[derive(Debug, PartialEq)]
 pub enum PersistAction {
     None,
-    Append(MachineSample),
-    Compact(Vec<MachineSample>, f64),
+    /// Adds samples to the end of the file.
+    Append(Vec<MachineSample>),
+    /// Replaces the file by these samples.
+    Compact(Vec<MachineSample>),
 }
 
 impl HistoryRing {
@@ -325,10 +338,13 @@ impl HistoryRing {
             max_age_seconds,
             last_persisted_at: 0.0,
             persist_interval_seconds,
-            appends_since_compaction: 0,
+            unsaved: 0,
+            stale_lines: 0,
         }
     }
 
+    /// Takes over what a file holds. A line that can't be read, such as one cut off by a crash, is
+    /// passed over and costs no other.
     pub fn load_from_file(
         path: &Path,
         max_age_seconds: f64,
@@ -339,50 +355,61 @@ impl HistoryRing {
             return ring;
         };
         let cutoff = now_unix() - max_age_seconds;
-        for line in BufReader::new(file).lines().map_while(Result::ok) {
-            if let Ok(sample) = serde_json::from_str::<MachineSample>(&line) {
-                if sample.observed_at >= cutoff {
+        for line in BufReader::new(file).split(b'\n').map_while(Result::ok) {
+            match serde_json::from_slice::<MachineSample>(&line) {
+                Ok(sample) if sample.observed_at >= cutoff => {
                     ring.last_persisted_at = ring.last_persisted_at.max(sample.observed_at);
                     ring.samples.push_back(sample);
                 }
+                _ => ring.stale_lines += 1,
             }
         }
         ring
     }
 
     /// Updates the in-memory ring and returns the persistence work to perform outside any lock.
+    /// Tell `mark_persisted` when that succeeded; otherwise the next one holds the same samples too.
     pub fn push_memory(&mut self, sample: MachineSample, has_history_file: bool) -> PersistAction {
         let cutoff = sample.observed_at - self.max_age_seconds;
-        let mut evicted = false;
         while self
             .samples
             .front()
             .is_some_and(|oldest| oldest.observed_at < cutoff)
         {
             self.samples.pop_front();
-            evicted = true;
+            // One that never reached the file leaves no line there.
+            if self.unsaved > self.samples.len() {
+                self.unsaved = self.samples.len();
+            } else {
+                self.stale_lines += 1;
+            }
         }
         let should_persist = has_history_file
             && sample.observed_at - self.last_persisted_at >= self.persist_interval_seconds;
-        self.samples.push_back(sample.clone());
+        self.samples.push_back(sample);
+        self.unsaved += 1;
 
         if !should_persist {
-            return PersistAction::None;
-        }
-        if evicted || self.appends_since_compaction >= 360 {
-            PersistAction::Compact(self.samples.iter().cloned().collect(), sample.observed_at)
+            PersistAction::None
+        } else if self.stale_lines * STALE_SHARE >= self.samples.len() {
+            PersistAction::Compact(self.samples.iter().cloned().collect())
         } else {
-            PersistAction::Append(sample)
+            let saved = self.samples.len() - self.unsaved;
+            PersistAction::Append(self.samples.range(saved..).cloned().collect())
         }
     }
 
-    /// Records that a persistence action succeeded on disk.
-    pub fn mark_persisted(&mut self, observed_at: f64, compacted: bool) {
-        self.last_persisted_at = self.last_persisted_at.max(observed_at);
-        if compacted {
-            self.appends_since_compaction = 0;
-        } else {
-            self.appends_since_compaction += 1;
+    /// Records that `action`, the last one given, succeeded on disk.
+    pub fn mark_persisted(&mut self, action: &PersistAction) {
+        let (PersistAction::Append(samples) | PersistAction::Compact(samples)) = action else {
+            return;
+        };
+        if let Some(newest) = samples.last() {
+            self.last_persisted_at = self.last_persisted_at.max(newest.observed_at);
+        }
+        self.unsaved = 0;
+        if matches!(action, PersistAction::Compact(_)) {
+            self.stale_lines = 0;
         }
     }
 
@@ -391,8 +418,7 @@ impl HistoryRing {
         let action = self.push_memory(sample, history_file.is_some());
         if let Some(path) = history_file {
             match execute_persist_action(&action, path) {
-                Ok(Some((ts, compacted))) => self.mark_persisted(ts, compacted),
-                Ok(None) => {}
+                Ok(()) => self.mark_persisted(&action),
                 Err(e) => eprintln!("hubbar-node: failed to persist history: {e}"),
             }
         }
@@ -424,41 +450,47 @@ impl HistoryRing {
     }
 }
 
-/// Executes a `PersistAction` on disk. Returns `Ok(Some((observed_at, compacted)))` on write.
-pub fn execute_persist_action(
-    action: &PersistAction,
-    path: &Path,
-) -> std::io::Result<Option<(f64, bool)>> {
-    match action {
-        PersistAction::None => Ok(None),
-        PersistAction::Append(sample) => {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let line = serde_json::to_string(sample)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-            writeln!(file, "{line}")?;
-            Ok(Some((sample.observed_at, false)))
-        }
-        PersistAction::Compact(samples, observed_at) => {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let tmp = path.with_extension("jsonl.tmp");
-            {
-                let mut file = fs::File::create(&tmp)?;
-                for sample in samples {
-                    let line = serde_json::to_string(sample)
-                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-                    writeln!(file, "{line}")?;
-                }
-                file.sync_all()?;
-            }
-            fs::rename(&tmp, path)?;
-            Ok(Some((*observed_at, true)))
-        }
+/// Executes a `PersistAction` on disk. The file holds its history at every moment: lines are only
+/// added to it, and a new file takes its place only once it is whole.
+pub fn execute_persist_action(action: &PersistAction, path: &Path) -> std::io::Result<()> {
+    let (PersistAction::Append(samples) | PersistAction::Compact(samples)) = action else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
     }
+    let mut lines = Vec::new();
+    for sample in samples {
+        serde_json::to_writer(&mut lines, sample)?;
+        lines.push(b'\n');
+    }
+    if matches!(action, PersistAction::Append(_)) {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(path)?;
+        if !ends_a_line(&mut file)? {
+            lines.insert(0, b'\n');
+        }
+        return file.write_all(&lines);
+    }
+    let tmp = path.with_extension("jsonl.tmp");
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(&lines)?;
+    file.sync_all()?;
+    fs::rename(&tmp, path)
+}
+
+/// Whether what is added next starts a line of its own. A write that was cut off leaves half a line.
+fn ends_a_line(file: &mut fs::File) -> std::io::Result<bool> {
+    if file.seek(SeekFrom::End(0))? == 0 {
+        return Ok(true);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0];
+    file.read_exact(&mut last)?;
+    Ok(last == *b"\n")
 }
 
 pub const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
@@ -858,43 +890,126 @@ mod tests {
         assert_eq!(parsed.auth_header.as_deref(), Some("Bearer topsecret"));
     }
 
+    fn sample(observed_at: f64) -> MachineSample {
+        MachineSample {
+            observed_at,
+            cpu_percent: 10.0,
+            memory_used_bytes: 1,
+            memory_total_bytes: 2,
+            load_1m: 1.0,
+        }
+    }
+
+    /// A history file of its own in a folder that goes away with it.
+    struct TestFile(std::path::PathBuf);
+
+    impl TestFile {
+        fn new(name: &str) -> Self {
+            let folder = format!("hubbar-node-{name}-{}", std::process::id());
+            let file = Self(std::env::temp_dir().join(folder).join("history.jsonl"));
+            let _ = fs::remove_dir_all(file.0.parent().unwrap());
+            file
+        }
+
+        /// The moments of the samples in the file, in its order.
+        fn moments(&self) -> Vec<f64> {
+            let text = fs::read_to_string(&self.0).unwrap();
+            text.lines()
+                .map(|line| {
+                    serde_json::from_str::<MachineSample>(line)
+                        .unwrap()
+                        .observed_at
+                })
+                .collect()
+        }
+    }
+
+    impl Drop for TestFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
     #[test]
     fn compacts_expired_samples_on_disk() {
-        let dir = std::env::temp_dir().join(format!("hubbar-node-test-{}", std::process::id()));
-        let path = dir.join("history.jsonl");
-        let _ = fs::remove_dir_all(&dir);
-
+        let file = TestFile::new("compacts");
         let mut ring = HistoryRing::new(100.0, 10.0);
-        ring.push(
-            MachineSample {
-                observed_at: 1_000.0,
-                cpu_percent: 10.0,
-                memory_used_bytes: 1,
-                memory_total_bytes: 2,
-                load_1m: 1.0,
-            },
-            Some(&path),
-        );
-        // Pushing a sample past max_age evicts the first sample and compacts the file.
-        ring.push(
-            MachineSample {
-                observed_at: 1_200.0,
-                cpu_percent: 25.0,
-                memory_used_bytes: 1,
-                memory_total_bytes: 2,
-                load_1m: 1.5,
-            },
-            Some(&path),
-        );
+        ring.push(sample(1_000.0), Some(&file.0));
+        // The first sample is too old now, and as much of the file as what still counts.
+        ring.push(sample(1_200.0), Some(&file.0));
+        assert_eq!(file.moments(), vec![1_200.0]);
+    }
 
-        let lines: Vec<String> = fs::read_to_string(&path)
-            .unwrap()
-            .lines()
-            .map(ToString::to_string)
+    #[test]
+    fn a_full_history_is_rarely_written_whole() {
+        let file = TestFile::new("rarely");
+        let mut ring = HistoryRing::new(1_000.0, 10.0);
+        let (mut appended, mut compacted) = (0, 0);
+        for step in 0..3_000 {
+            let action = ring.push_memory(sample(f64::from(step) * 5.0), true);
+            match &action {
+                PersistAction::None => {}
+                PersistAction::Append(samples) => appended += samples.len(),
+                PersistAction::Compact(samples) => compacted += samples.len(),
+            }
+            execute_persist_action(&action, &file.0).unwrap();
+            ring.mark_persisted(&action);
+        }
+        assert!(appended > 2_700, "appended {appended}");
+        // Each new sample costs the disk a few, and not the whole history of 200.
+        assert!(compacted < 3_000 * 5, "compacted {compacted}");
+
+        // The file holds all that memory does, and not much more.
+        let (kept, moments) = (ring.query(1_000.0, 0), file.moments());
+        let saved = kept.len() - ring.unsaved;
+        assert!(moments.len() <= kept.len() * 5 / 4 + 2);
+        let kept: Vec<f64> = kept[..saved].iter().map(|s| s.observed_at).collect();
+        assert_eq!(moments[moments.len() - saved..], kept);
+    }
+
+    #[test]
+    fn samples_between_two_writes_reach_the_file() {
+        let file = TestFile::new("between");
+        let mut ring = HistoryRing::new(1_000.0, 60.0);
+        for step in 0..=24 {
+            ring.push(sample(1_000.0 + f64::from(step) * 5.0), Some(&file.0));
+        }
+        let all: Vec<f64> = (0..=24)
+            .map(|step| 1_000.0 + f64::from(step) * 5.0)
             .collect();
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0].contains("1200"));
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(file.moments(), all);
+    }
+
+    #[test]
+    fn a_failed_write_is_made_up_for() {
+        let file = TestFile::new("failed");
+        let mut ring = HistoryRing::new(1_000.0, 10.0);
+        ring.push(sample(1_000.0), Some(&file.0));
+        // The disk was full, so nobody says this one was written.
+        ring.push_memory(sample(1_010.0), true);
+        ring.push(sample(1_020.0), Some(&file.0));
+        assert_eq!(file.moments(), vec![1_000.0, 1_010.0, 1_020.0]);
+    }
+
+    #[test]
+    fn a_line_cut_off_by_a_crash_costs_no_other() {
+        let file = TestFile::new("crash");
+        let now = now_unix();
+        let mut ring = HistoryRing::new(1_000.0, 10.0);
+        ring.push(sample(now - 40.0), Some(&file.0));
+        ring.push(sample(now - 30.0), Some(&file.0));
+        let mut half = OpenOptions::new().append(true).open(&file.0).unwrap();
+        half.write_all(b"{\"observed_at\":17\xff").unwrap();
+
+        let mut ring = HistoryRing::load_from_file(&file.0, 1_000.0, 10.0);
+        ring.push_memory(sample(now - 25.0), true);
+        ring.push(sample(now - 10.0), Some(&file.0));
+        let ring = HistoryRing::load_from_file(&file.0, 1_000.0, 10.0);
+        let moments: Vec<f64> = ring.samples.iter().map(|s| s.observed_at).collect();
+        assert_eq!(
+            moments,
+            vec![now - 40.0, now - 30.0, now - 25.0, now - 10.0]
+        );
     }
 
     #[test]
