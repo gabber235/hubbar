@@ -7,7 +7,7 @@ import SwiftUI
 /// hubbar's one window, which looks into the programs that run and what they read. It reads what runs already and what was
 /// recorded, so opening it asks nothing of the network.
 @MainActor
-final class ProgramsWindow {
+final class ProgramsWindow: NSObject, NSWindowDelegate {
     /// How far back the time slider goes, in moments at which something changed.
     private nonisolated static let mostMoments = 500
 
@@ -46,6 +46,7 @@ final class ProgramsWindow {
             read: { await desk.read($0) },
             budgets: { desk.budgets }, setBudgets: { try desk.setBudgets($0) }
         )), shortcuts: shortcuts)
+        super.init()
     }
 
     /// Opens on what waits for the person.
@@ -62,16 +63,25 @@ final class ProgramsWindow {
         if let program { model.chosen = program }
         let window = window ?? make()
         self.window = window
+        if window.contentViewController == nil {
+            // A window takes the size of the views it gets, and this one keeps the size the person gave it.
+            let frame = window.frame
+            window.contentViewController = NSHostingController(rootView: ProgramsView(model))
+            window.setFrame(frame, display: false)
+        }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// A closed window keeps its views, which would go on drawing every moment for nobody. Where the
+    /// person was stays in the model.
+    func windowWillClose(_ notification: Notification) { window?.contentViewController = nil }
+
     private func make() -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: ProgramsView(model)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         window.title = "hubbar"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 1320, height: 800))
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         return window
     }

@@ -35,8 +35,12 @@ func toggled(slot, turn, starting = false) {
 // gain `gain` for every second they wait, so each gets its turn. With gain: 0 the highest always
 // wins; with equal scores they take turns. A `pin` that is not "" is shown instead, and only starts
 // waiting once it is released. `rows` need a field called score. It is "" when no row has a score.
+// Time moves in steps of 5 seconds here, so a turn ends at the first step after `hold`, or one step
+// later when it began between two steps. A pin shows at once.
 func attention(id, rows, hold = 10s, gain = 1, pin = "") {
-  let time = now(every: 1s)
+  let time = now(every: 5s)
+  let on_step = time != previous(id + ".time", starting: time)
+  keep id + ".time" = time
   let before = previous(id + ".shown", starting: "")
   let since = previous(id + ".since", starting: time)
   let waiting = for name, row in rows {
@@ -54,7 +58,8 @@ func attention(id, rows, hold = 10s, gain = 1, pin = "") {
     else "highest score": fallback(highest(waiting, "total"), "")
   }
   keep id + ".shown" = shown
-  keep id + ".since" = choose { "same one" if shown == before: since else "a new one": time }
+  // One taken between two steps counts from the next. From the one before, its turn would be too short.
+  keep id + ".since" = choose { "same one" if shown == before: since "a new one on a step" if on_step: time else "a new one between steps": time + 5s }
   shown
 }
 
