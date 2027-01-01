@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.1](https://github.com/gabber235/hubbar/compare/v1.5.0...v1.5.1) (2027-01-01)
+
+
+### Bug fixes
+
+* closed menus and the closed window no longer draw in the background ([#87](https://github.com/gabber235/hubbar/issues/87)) ([5ba642b](https://github.com/gabber235/hubbar/commit/5ba642b31c2ce1cbd8da0e1c0568c60b5cba4837))
+* the details beside a menu go away with it ([#90](https://github.com/gabber235/hubbar/issues/90)) ([ce41ab5](https://github.com/gabber235/hubbar/commit/ce41ab53796dfcd5716a50f7a74a5cb875c8af0f))
+
+
+### Performance
+
+* background work costs far less CPU and almost no disk writes ([#89](https://github.com/gabber235/hubbar/issues/89)) ([f53f5fe](https://github.com/gabber235/hubbar/commit/f53f5fe93e590d11c36fd233a6800481e23a245d))
+
 ## [1.5.0](https://github.com/gabber235/hubbar/compare/v1.4.0...v1.5.0) (2026-12-28)
 
 
