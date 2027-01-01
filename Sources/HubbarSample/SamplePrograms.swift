@@ -36,7 +36,8 @@ public extension Sample {
         return ProgramsModel(ProgramsActions(
             programs: { [store.shown, usage, ProgramShown(name: "weather", program: nil, graph: nil, frame: nil, problem: "weather line 3: there is no \"temprature\"")] },
             past: { _ in
-                var recording = machinesRecording
+                // The app writes down each time its program woke itself too.
+                var recording = try Recording(moments: Simulation(store.current.compile(), machinesRecording).steps.map(\.moment))
                 recording.start = .init(program: store.current, state: RuntimeState())
                 return try Simulation.past([recording], most: 100)
             },
