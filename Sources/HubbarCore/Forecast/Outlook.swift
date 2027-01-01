@@ -201,16 +201,12 @@ public struct Outlook: Sendable {
             let useEventPath = hubStart != nil && (!eventDemand.isEmpty || !eventMembers.isEmpty || selfBudgets.isEmpty)
 
             if let hubStart, useEventPath {
-                var spent = 0.0, spentToday = 0.0
-                var models: [String: Double] = [:]
-                for event in try store.events(from: min(windowStart, today), to: now) where belongs(event.account, Provider(model: event.model)) {
-                    let dollars = event.dollars
-                    if event.timestamp >= windowStart {
-                        spent += dollars
-                        models[modelFamily(event.model), default: 0] += dollars
-                    }
-                    if event.timestamp >= today { spentToday += dollars }
+                func spending(from start: Date) throws -> [ModelUsage] {
+                    try store.spending(from: start, to: now).filter { belongs($0.account, Provider(model: $0.model)) }
                 }
+                let inWindow = try spending(from: windowStart)
+                let models = inWindow.reduce(into: [String: Double]()) { $0[modelFamily($1.model), default: 0] += $1.dollars }
+                let spent = inWindow.reduce(0) { $0 + $1.dollars }, spentToday = try spending(from: today).reduce(0) { $0 + $1.dollars }
 
                 var pastDays: [DaySpend] = []
                 var day = fortnight

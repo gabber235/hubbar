@@ -108,6 +108,7 @@ impl Config {
 fn collect_snapshot(
     sys: &mut System,
     network: &mut NetworkMeter,
+    disks: &mut DiskMeter,
     hostname_override: Option<&str>,
 ) -> MachineSnapshot {
     sys.refresh_cpu_usage();
@@ -117,6 +118,9 @@ fn collect_snapshot(
         ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::nothing()
+            // Linux tells every thread of a program as one more program with all of its memory, and
+            // there are thousands.
+            .without_tasks()
             .with_cpu()
             .with_memory()
             .with_cwd(UpdateKind::OnlyIfNotSet)
@@ -133,7 +137,7 @@ fn collect_snapshot(
     let mut all_procs: Vec<ProcessMetric> = sys
         .processes()
         .iter()
-        // Linux lists every thread of a program as one more program with all of its memory.
+        // The threads of Linux itself are listed as programs of their own.
         .filter(|(_, process)| process.thread_kind().is_none())
         .map(|(pid, proc)| {
             let cwd_str = proc.cwd().map(|p| p.to_string_lossy().into_owned());
@@ -190,7 +194,7 @@ fn collect_snapshot(
         top_cpu_processes,
         top_memory_processes,
         t3_threads,
-        disks: collect_disks(),
+        disks: disks.read(),
         network: network.rate(),
     }
 }
@@ -254,6 +258,28 @@ impl NetworkMeter {
 /// Sorts processes by memory, largest first; processes that use the same memory keep their order.
 fn sort_by_memory(processes: &mut [ProcessMetric]) {
     processes.sort_by_key(|p| std::cmp::Reverse(p.memory_bytes));
+}
+
+/// Keeps the disks between snapshots: asking macOS how much is free takes more than all the rest
+/// of a snapshot, and a disk fills slowly.
+#[derive(Default)]
+struct DiskMeter {
+    last: Option<(Instant, Vec<DiskUsage>)>,
+}
+
+impl DiskMeter {
+    const INTERVAL: Duration = Duration::from_secs(60);
+
+    fn read(&mut self) -> Vec<DiskUsage> {
+        match &self.last {
+            Some((at, disks)) if at.elapsed() < Self::INTERVAL => disks.clone(),
+            _ => {
+                let disks = collect_disks();
+                self.last = Some((Instant::now(), disks.clone()));
+                disks
+            }
+        }
+    }
 }
 
 fn collect_disks() -> Vec<DiskUsage> {
@@ -335,10 +361,16 @@ fn main() {
 
     let mut sys = System::new_all();
     let mut network = NetworkMeter::new();
+    let mut disks = DiskMeter::default();
     thread::sleep(Duration::from_millis(250));
-    let initial = collect_snapshot(&mut sys, &mut network, config.hostname_override.as_deref());
+    let initial = collect_snapshot(
+        &mut sys,
+        &mut network,
+        &mut disks,
+        config.hostname_override.as_deref(),
+    );
 
-    // Keep 7 days of rolling history, persisting to JSONL every 60s.
+    // Keep 7 days of rolling history, adding to the JSONL file every 60s.
     let mut history = match &config.history_file {
         Some(path) => HistoryRing::load_from_file(path, 7.0 * 86_400.0, 60.0),
         None => HistoryRing::new(7.0 * 86_400.0, 60.0),
@@ -360,7 +392,12 @@ fn main() {
 
     thread::spawn(move || loop {
         thread::sleep(interval);
-        let snap = collect_snapshot(&mut sys, &mut network, hostname_override.as_deref());
+        let snap = collect_snapshot(
+            &mut sys,
+            &mut network,
+            &mut disks,
+            hostname_override.as_deref(),
+        );
         let sample = MachineSample::from(&snap);
         let action = {
             let mut guard = sampler_state.write().unwrap_or_else(|e| e.into_inner());
@@ -370,11 +407,10 @@ fn main() {
         };
         if let Some(ref path) = history_file {
             match execute_persist_action(&action, path) {
-                Ok(Some((ts, compacted))) => {
+                Ok(()) => {
                     let mut guard = sampler_state.write().unwrap_or_else(|e| e.into_inner());
-                    guard.history.mark_persisted(ts, compacted);
+                    guard.history.mark_persisted(&action);
                 }
-                Ok(None) => {}
                 Err(e) => eprintln!("hubbar-node: failed to persist history: {e}"),
             }
         }

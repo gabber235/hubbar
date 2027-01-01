@@ -68,17 +68,20 @@ public actor Connections {
     private let own: OwnSources?
     /// Read from the Keychain once, and again after a key was refused, each with where it may go.
     private var known: [String: (key: String, address: KeyAddress?)] = [:]
+    /// What `own` worked out takes longer than most servers do, so programs share it like a reply.
+    private let worked: SharedAnswers<String, JSON>
     /// How the last read of each went, and of each part of one that has several.
     private(set) var last: [String: (at: Date, problem: String?, says: String?)] = [:]
 
     /// `own` is what hubbar works out itself, which only the app has.
-    public init(config: ConfigStore = ConfigStore(), secrets: any SecretStore = LoginKeychain(), replies: SharedReplies = SharedReplies(), own: OwnSources? = nil) {
+    public init(config: ConfigStore = ConfigStore(), secrets: any SecretStore = LoginKeychain(), replies: SharedReplies = SharedReplies(), own: OwnSources? = nil, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.config = config
         file = config.file.deletingLastPathComponent().appending(path: "connections.json")
         keys = BoundKeys(store: secrets)
         sourceKeys = SourceSecrets(store: secrets)
         self.replies = replies
         self.own = own
+        worked = SharedAnswers(clock: clock)
     }
 
     /// The names a program can ask for, with what each is.
@@ -101,7 +104,7 @@ public actor Connections {
             let all = try all()
             if all[name] == nil, OwnSources.names.contains(where: { $0.name == name }) {
                 guard let own else { throw ConnectionProblem("only the running app has this") }
-                return try await .reply(own.read(name))
+                return try await .reply(worked.answer(name, atMost: age) { try await own.read(name) })
             }
             guard let connection = all[name] else { throw ConnectionProblem("there is no connection called \"\(name)\"\(all.isEmpty ? "" : ". There is: \(all.keys.sorted().joined(separator: " "))")") }
             let reply = try await read(connection.get(), replies.reading(atMost: age))
