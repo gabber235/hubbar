@@ -90,6 +90,21 @@ struct OwnSourcesTests {
         ])]))
     }
 
+    @Test(arguments: ["machine-history", "work"]) func `what is put together from the machines waits until each was heard`(name: String) async throws {
+        let heard = Mutex(false), store = try HistoryStore(file: nil), machine = MachineState(id: "1", name: "forge", snapshot: snapshot, runs: [run("a", "Offline mode")]), at = now
+        let sources = OwnSources(
+            threads: T3Threads(file: URL(filePath: "/nowhere/t3.sqlite")),
+            now: {
+                var readings = HubbarEngine.Readings.empty
+                if heard.withLock({ $0 }) { readings.machines = [machine] }
+                return OwnSources.Now(at: at, readings: readings)
+            },
+            machinesAnswered: { heard.withLock { $0 = true } }, history: { store }
+        )
+        guard case let .object(fields) = try await sources.read(name) else { Issue.record("no reply"); return }
+        if name == "work" { #expect(fields["running"] != .list([])) } else { #expect(fields.keys.sorted() == ["forge"]) }
+    }
+
     @Test func `work says so when nothing keeps threads`() async throws {
         let sources = try sources([])
         await #expect(throws: ConnectionProblem.self) { _ = try await sources.read("work") }

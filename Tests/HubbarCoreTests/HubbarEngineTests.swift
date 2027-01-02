@@ -69,6 +69,23 @@ struct HubbarEngineTests {
         #expect(rig.engine.problem == nil)
     }
 
+    @Test func whatNeedsEveryMachineWaitsForTheSlowestToAnswerOrFail() async throws {
+        let rig = try rig(.machine("quick", host: "quick.test"), .machine("slow", host: "slow.test"), .machine("off", host: "off.test"))
+        rig.web.answer("quick.test", json: EngineRig.machineJSON("quick"))
+        rig.web.answer("slow.test", json: EngineRig.machineJSON("slow"))
+        rig.web.hold("slow.test")
+        rig.engine.start()
+        var seen: [String]?
+        let asked = Task { await rig.engine.machinesAnswered(); seen = rig.engine.readings.machines.map(\.name) }
+        try await rig.until("the others answer or fail") { rig.engine.readings.machines.count == 1 && rig.engine.readings.health["off"]?.errorMessage != nil }
+        #expect(seen == nil)
+        rig.web.letGo("slow.test")
+        await asked.value
+        #expect(seen == ["quick", "slow"])
+        // From then on nothing waits, also not while one fails.
+        await rig.engine.machinesAnswered()
+    }
+
     @Test func aRefreshReadsEverySourceNowAndIsOverOnceAllAnsweredOrFailed() async throws {
         let rig = try rig(.machine("a", host: "a.test"), .machine("b", host: "b.test"))
         rig.web.answer("a.test", json: EngineRig.machineJSON("a"))

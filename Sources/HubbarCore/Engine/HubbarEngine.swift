@@ -206,6 +206,16 @@ public final class HubbarEngine {
         syncHistoryNow()
     }
 
+    /// Comes back once every machine has answered or failed for the first time. What is put together
+    /// from all of them would leave out the slow ones before that.
+    public func machinesAnswered() async {
+        let waits = Observations { [weak self] in
+            guard let self else { return false }
+            return config.sources.contains { $0.enabled && $0.kind == .machine && readings.health[$0.id] == .connecting }
+        }
+        for await isWaiting in waits where !isWaiting { return }
+    }
+
     private func openHistory() {
         guard history == nil else { return }
         do {
