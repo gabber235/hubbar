@@ -11,3 +11,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # From 0.38.3 on macOS counts more memory as used, which puts a step in every history and alert. Move
 # past it once hubbar takes that step on purpose.
 sysinfo = { version = "0.37", default-features = false, features = ["disk", "network", "system"] }
+
+# The graphics processors, through the bindings sysinfo already uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3.1", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-kit = { version = "0.3.1", default-features = false, features = ["std", "libc"] }

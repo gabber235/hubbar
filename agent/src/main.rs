@@ -1,8 +1,8 @@
 use hubbar_node::{
-    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, is_real_interface,
-    network_rate, now_unix, pick_disks, read_http_head, refusal, route_request, runs, DiskUsage,
-    HistoryRing, HttpResponse, MachineSample, MachineSnapshot, NetworkRate, NetworkReading,
-    ProcessMetric,
+    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, gpu::read_gpus,
+    is_real_interface, network_rate, now_unix, pick_disks, read_http_head, refusal, route_request,
+    runs, DiskUsage, HistoryRing, HttpResponse, MachineSample, MachineSnapshot, NetworkRate,
+    NetworkReading, ProcessMetric,
 };
 use std::env;
 use std::io::Write;
@@ -196,6 +196,7 @@ fn collect_snapshot(
         t3_threads,
         disks: disks.read(),
         network: network.rate(),
+        gpus: read_gpus(),
     }
 }
 

@@ -2,7 +2,7 @@
 
 Lightweight cross-platform Rust machine telemetry agent for **hubbar**.
 
-Samples CPU, per-core load, memory, swap, how full each disk is, network speed, top CPU/memory processes, and correlates active processes to **T3 Code worktree threads** (`~/.t3/worktrees/<project>/<thread-id>`). Maintains a rolling 7-day history in JSONL and serves an authenticated HTTP JSON API.
+Samples CPU, per-core load, memory, swap, how full each disk is, network speed, how busy the GPU is, top CPU/memory processes, and correlates active processes to **T3 Code worktree threads** (`~/.t3/worktrees/<project>/<thread-id>`). Maintains a rolling 7-day history in JSONL and serves an authenticated HTTP JSON API.
 
 ## Build & Run
 
@@ -25,6 +25,6 @@ Configure via environment variables:
 ## Endpoints
 
 - `GET /v1/health`: liveness, version, hostname, uptime
-- `GET /v1/snapshot`: current CPU, memory, swap, load, disks (read once a minute, each with `mount_point`, `total_bytes` and `available_bytes`; system volumes, disks under 1 GiB and second mounts of the same disk are left out), `network` (`received_bytes_per_second` and `sent_bytes_per_second`, summed over the network cards and worked out between two samples; loopback, tunnels, bridges, bonds, VLANs and the links of containers and virtual machines are left out, so each byte counts once), top CPU/memory processes, and T3 Code thread breakdown
+- `GET /v1/snapshot`: current CPU, memory, swap, load, disks (read once a minute, each with `mount_point`, `total_bytes` and `available_bytes`; system volumes, disks under 1 GiB and second mounts of the same disk are left out), `network` (`received_bytes_per_second` and `sent_bytes_per_second`, summed over the network cards and worked out between two samples; loopback, tunnels, bridges, bonds, VLANs and the links of containers and virtual machines are left out, so each byte counts once), `gpus` (each with its `name` and `percent`, and `memory_used_bytes` and `memory_total_bytes` when it has memory of its own; Apple silicon, and AMD cards on Linux; one whose driver does not tell is left out), top CPU/memory processes, and T3 Code thread breakdown
 - `GET /v1/history?hours=24&max_points=180`: rolling historical time series
 - `GET /v1/runs?since=2026-12-01T00:00:00Z&changed=2026-12-21T09:00:00Z`: the runs of T3 Code's agents on this machine that began after `since`, with the thread each was for, its times and token counts, and never a message. `changed` leaves out what ended before it. `waiting` tells which threads go on by themselves later, and `kind` for what: `task` (a command it lets run, which is never told), `checks` or `merge` (of the pull request in `about`), or `helper`

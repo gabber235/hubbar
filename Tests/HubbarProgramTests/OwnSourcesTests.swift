@@ -49,6 +49,19 @@ struct OwnSourcesTests {
         ])
     }
 
+    @Test func `a machine's past tells its gpu only when it was told`() async throws {
+        func sample(_ seconds: Double, gpu: Double?) -> MachineSample {
+            MachineSample(observedAt: now + seconds, cpuPercent: 20, memoryUsedBytes: 1, memoryTotalBytes: 2, gpuPercent: gpu)
+        }
+        // The first step is from before its agent could tell, the second from while it was updated.
+        let history = [sample(0, gpu: nil), sample(300, gpu: nil), sample(310, gpu: 40), sample(320, gpu: 60)]
+        let past = try await sources([MachineState(id: "1", name: "forge", snapshot: snapshot, history: history)]).read("machine-history")
+        #expect(past == .object(["forge": .list([
+            .object(["at": .number(1_796_472_000), "cpu": .number(20), "memory": .number(50)]),
+            .object(["at": .number(1_796_472_300), "cpu": .number(20), "memory": .number(50), "gpu": .number(50)]),
+        ])]))
+    }
+
     @Test func `work says so when nothing keeps threads`() async throws {
         let sources = try sources([])
         await #expect(throws: ConnectionProblem.self) { _ = try await sources.read("work") }

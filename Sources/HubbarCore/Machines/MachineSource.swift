@@ -66,7 +66,8 @@ private extension MachineSample {
             cpuPercent: reading.cpuPercent,
             memoryUsedBytes: reading.memoryUsedBytes,
             memoryTotalBytes: reading.memoryTotalBytes,
-            load1m: reading.load1m
+            load1m: reading.load1m,
+            gpuPercent: reading.gpuPercent
         )
     }
 }

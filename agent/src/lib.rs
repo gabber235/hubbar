@@ -1,3 +1,4 @@
+pub mod gpu;
 pub mod runs;
 
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,9 @@ pub struct MachineSnapshot {
     /// agents, and when no time passed between two readings.
     #[serde(default)]
     pub network: Option<NetworkRate>,
+    /// The graphics processors whose drivers tell how busy they are. None from older agents.
+    #[serde(default)]
+    pub gpus: Vec<gpu::GpuUsage>,
 }
 
 /// Bytes a second over the machine's real network interfaces, summed.
@@ -212,6 +216,9 @@ pub struct MachineSample {
     pub memory_used_bytes: u64,
     pub memory_total_bytes: u64,
     pub load_1m: f64,
+    /// The busiest graphics processor. None when none tells, and from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_percent: Option<f32>,
 }
 
 impl From<&MachineSnapshot> for MachineSample {
@@ -222,6 +229,7 @@ impl From<&MachineSnapshot> for MachineSample {
             memory_used_bytes: s.memory_used_bytes,
             memory_total_bytes: s.memory_total_bytes,
             load_1m: s.load_1m,
+            gpu_percent: gpu::busiest(&s.gpus),
         }
     }
 }
@@ -736,6 +744,7 @@ mod tests {
             t3_threads: vec![],
             disks: vec![],
             network: None,
+            gpus: vec![],
         }
     }
 
@@ -840,6 +849,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_snapshot_and_a_history_without_gpus() {
+        let mut json = serde_json::to_value(sample_snapshot()).unwrap();
+        json.as_object_mut().unwrap().remove("gpus");
+        let read: MachineSnapshot = serde_json::from_value(json).unwrap();
+        assert_eq!(MachineSample::from(&read).gpu_percent, None);
+        let old = r#"{"observed_at":1.0,"cpu_percent":10.0,"memory_used_bytes":1,"memory_total_bytes":2,"load_1m":1.0}"#;
+        assert_eq!(
+            serde_json::from_str::<MachineSample>(old).unwrap(),
+            sample(1.0)
+        );
+    }
+
+    #[test]
     fn reads_a_snapshot_without_network() {
         let mut json = serde_json::to_value(sample_snapshot()).unwrap();
         json.as_object_mut().unwrap().remove("network");
@@ -897,6 +919,7 @@ mod tests {
             memory_used_bytes: 1,
             memory_total_bytes: 2,
             load_1m: 1.0,
+            gpu_percent: None,
         }
     }
 
@@ -1061,6 +1084,7 @@ mod tests {
                     memory_used_bytes: 32_000_000_000,
                     memory_total_bytes: 68_719_476_736,
                     load_1m: 2.0,
+                    gpu_percent: None,
                 },
                 None,
             );
