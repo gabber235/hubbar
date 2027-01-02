@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1](https://github.com/gabber235/hubbar/compare/v1.7.0...v1.7.1) (2027-01-02)
+
+
+### Bug fixes
+
+* a machine that answers late is no longer left out after a start ([#95](https://github.com/gabber235/hubbar/issues/95)) ([4d130f3](https://github.com/gabber235/hubbar/commit/4d130f32292782babb7c3b2cfb35f438438f8819))
+
 ## [1.7.0](https://github.com/gabber235/hubbar/compare/v1.6.0...v1.7.0) (2027-01-02)
 
 
