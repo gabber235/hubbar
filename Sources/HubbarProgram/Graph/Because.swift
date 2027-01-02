@@ -165,7 +165,7 @@ private struct Seeking {
         case let .previous(slot): if let next = graph.slots[slot]?.next { look(next, path) }
         case .collect: look(node.inputs[0], path)
         // A color has a name of its own that tells nothing; the rule behind it does.
-        case .label, .icon, .drawing, .meter, .chart, .chartRows, .bars:
+        case .label, .icon, .drawing, .meter, .chart, .chartRows, .bars, .timeline:
             look(node.inputs[0], path)
             rule(node.inputs[1], path)
             for input in node.inputs.dropFirst(2) { look(input, path) }

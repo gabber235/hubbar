@@ -35,16 +35,3 @@ public struct WorkRun: Hashable, Sendable {
         self.machine = machine
     }
 }
-
-/// What one request cost, at list price.
-public struct Charge: Hashable, Sendable {
-    public var at: Date
-    public var provider: Provider
-    public var dollars: Double
-
-    public init(at: Date, provider: Provider, dollars: Double) {
-        self.at = at
-        self.provider = provider
-        self.dollars = dollars
-    }
-}

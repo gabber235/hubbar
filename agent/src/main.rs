@@ -1,8 +1,10 @@
 use hubbar_node::{
-    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action, gpu::read_gpus,
-    is_real_interface, network_rate, now_unix, pick_disks, read_http_head, refusal, route_request,
-    runs, DiskUsage, HistoryRing, HttpResponse, MachineSample, MachineSnapshot, NetworkRate,
-    NetworkReading, ProcessMetric,
+    aggregate_t3_threads, correlate_t3_worktree, execute_persist_action,
+    gpu::read_gpus,
+    is_real_interface, network_rate, now_unix, pick_disks, read_http_head, refusal,
+    requests::{self, Places, RequestLog},
+    route_request, runs, DiskUsage, HistoryRing, HttpResponse, MachineSample, MachineSnapshot,
+    NetworkRate, NetworkReading, ProcessMetric,
 };
 use std::env;
 use std::io::Write;
@@ -316,6 +318,7 @@ fn handle_client(
     mut stream: TcpStream,
     state: Arc<RwLock<SharedState>>,
     token: Option<Arc<String>>,
+    requests: Option<Arc<PathBuf>>,
     _guard: ConnectionGuard,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
@@ -332,6 +335,14 @@ fn handle_client(
                 runs::answer(threads.as_deref(), query)
             })
         }
+        Ok(head)
+            if head.method == "GET" && head.target.split('?').next() == Some("/v1/requests") =>
+        {
+            refusal(head.auth_header.as_deref(), token).unwrap_or_else(|| {
+                let query = head.target.split_once('?').map_or("", |(_, query)| query);
+                requests::answer(requests.as_deref().map(PathBuf::as_path), query)
+            })
+        }
         Ok(head) => {
             let guard = state.read().unwrap_or_else(|e| e.into_inner());
             route_request(
@@ -346,6 +357,32 @@ fn handle_client(
         Err(err_response) => err_response,
     };
     let _ = stream.write_all(response.to_wire().as_bytes());
+}
+
+/// As often as hubbar asks. Looking at every file takes a fifth of a second.
+const REQUESTS_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Keeps what the agents' logs say about their requests up to date, for as long as this runs.
+fn keep_requests(file: &Path, places: &Places) {
+    let mut log = match RequestLog::open(file) {
+        Ok(log) => log,
+        Err(error) => {
+            eprintln!("hubbar-node: no requests are kept: {error}");
+            return;
+        }
+    };
+    let mut said = String::new();
+    loop {
+        if let Err(error) = log.update(places, now_unix()) {
+            // The same trouble comes back every time, and is told once.
+            let words = error.to_string();
+            if words != said {
+                eprintln!("hubbar-node: the agents' requests can't be read: {words}");
+                said = words;
+            }
+        }
+        thread::sleep(REQUESTS_INTERVAL);
+    }
 }
 
 fn main() {
@@ -417,6 +454,15 @@ fn main() {
         }
     });
 
+    // They are kept beside the history, and not at all without one.
+    let requests = config
+        .history_file
+        .as_deref()
+        .map(|history| Arc::new(history.with_file_name("requests.sqlite")));
+    if let (Some(file), Some(home)) = (requests.clone(), env::var_os("HOME")) {
+        thread::spawn(move || keep_requests(&file, &Places::of(Path::new(&home))));
+    }
+
     let listener = TcpListener::bind(&config.bind).unwrap_or_else(|e| {
         eprintln!("hubbar-node: failed to bind {}: {e}", config.bind);
         std::process::exit(1);
@@ -449,8 +495,9 @@ fn main() {
         }
         let s = Arc::clone(&state);
         let t = token.clone();
+        let r = requests.clone();
         let guard = ConnectionGuard(Arc::clone(&active_connections));
-        thread::spawn(move || handle_client(incoming, s, t, guard));
+        thread::spawn(move || handle_client(incoming, s, t, r, guard));
     }
 }
 

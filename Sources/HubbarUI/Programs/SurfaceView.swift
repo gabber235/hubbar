@@ -77,6 +77,7 @@ private struct Part: SwiftUI.View {
             }
         case let .bars(parts, tone, level, done): Bars(parts: parts, color: tone.fill, level: level, done: done, small: place == .bar)
         case let .parts(parts): Shares(parts: parts, small: place == .bar)
+        case let .timeline(blocks, tone): Timeline(blocks: blocks, color: tone == .quiet ? Palette.caption : tone.fill).frame(minWidth: 40, idealHeight: 20, maxHeight: place == .bar ? 14 : 20).accessibilityHidden(true)
         case let .button(button): Button(button.title) { press(button) }.buttonStyle(PressStyle())
         // What asks for something is not pressed by accident while looking.
         case let .pressable(view, button) where picking != nil && button.asks != nil: part(view, 0, isInRow: isInRow)
@@ -169,7 +170,7 @@ private extension HubbarProgram.View {
     /// Whether it says something of its own that someone can ask about.
     var isPicked: Bool {
         switch self {
-        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .button, .trouble: true
+        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .timeline, .button, .trouble: true
         default: false
         }
     }
@@ -191,6 +192,24 @@ private struct Bars: SwiftUI.View {
             let series = Series(values: parts.map(\.value), color: color, average: level, done: done, labels: parts.map(\.name), points: parts.map { .init(title: $0.name, value: $0.value.formatted(.number.precision(.fractionLength(0 ... 1)))) })
             Columns(series: series, small: small, labels: !small, picked: small ? nil : $picked)
                 .frame(minWidth: small ? 30 : 60).frame(height: small ? 14 : 54)
+        }
+    }
+}
+
+/// A block for each time, standing on the same line.
+private struct Timeline: SwiftUI.View {
+    let blocks: [HubbarProgram.View.Block]
+    let color: Color
+
+    var body: some SwiftUI.View {
+        Canvas { context, size in
+            var path = Path()
+            for block in blocks {
+                // What follows another stays apart from it, and what is very short or low can still be seen.
+                let width = max(1, (block.end - block.start) * size.width), gap: CGFloat = width > 4 && size.height > 4 ? 1 : 0, height = max(1, block.height * size.height)
+                path.addRoundedRect(in: CGRect(x: block.start * size.width, y: size.height - height, width: width - gap, height: height), cornerSize: CGSize(width: min(1, height / 2), height: min(1, height / 2)))
+            }
+            context.fill(path, with: .color(color))
         }
     }
 }

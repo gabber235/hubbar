@@ -33,19 +33,16 @@ final class RecentCharges: Sendable {
     /// Events are only ever added, so a row that came later has a higher number. Without an index
     /// SQLite goes by that number; by time it would pass all these weeks again.
     private static func charges(_ db: Database, after row: Int64, from start: Date) throws -> [Charge] {
-        var known: [String: (Provider, ListPrice)] = [:], charges: [Charge] = []
+        // Each model's name is kept once for all its charges.
+        var names: [String: String] = [:], charges: [Charge] = []
         let rows = try Row.fetchCursor(db, sql: """
             SELECT timestamp, model, input, output, cacheRead, cacheWrite
             FROM event NOT INDEXED WHERE rowid > ? AND timestamp >= ?
             """, arguments: [row, start.timeIntervalSince1970])
         while let row = try rows.next() {
-            let model: String = row[1]
-            let (provider, price) = known[model] ?? (Provider(model: model), ListPrice.of(model: model))
-            known[model] = (provider, price)
-            charges.append(Charge(
-                at: Date(timeIntervalSince1970: row[0]), provider: provider,
-                dollars: price.dollars(TokenCounts(input: row[2], output: row[3], cacheRead: row[4], cacheWrite: row[5]))
-            ))
+            let name: String = row[1], model = names[name] ?? name
+            names[name] = model
+            charges.append(Charge(at: Date(timeIntervalSince1970: row[0]), model: model, tokens: TokenCounts(input: row[2], output: row[3], cacheRead: row[4], cacheWrite: row[5])))
         }
         return charges
     }

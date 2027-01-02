@@ -94,6 +94,8 @@ enum Operation: Hashable, Sendable {
     /// With the field that names each, when it isn't the row's own name.
     case bars(String, names: String?, level: Bool, done: Bool)
     case parts(String, names: String?)
+    /// Inputs: the rows, the tone, the times at both ends, and what the highest is when told.
+    case timeline(String?, of: Bool)
     /// Inputs: the title, then what it is about and what it asks for, when it has those.
     case button(press: String, about: Bool, asks: Bool)
     case request(String, arguments: [String])

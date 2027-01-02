@@ -76,3 +76,60 @@ struct MachineRunsTests {
         #expect(asked.withLock { $0 }.allSatisfy { $0.query()?.contains("changed") == false })
     }
 }
+
+struct MachineRequestsTests {
+    private let start = Date(timeIntervalSince1970: 1_796_472_000)
+
+    /// A machine that answers what was asked for with `answers`, one after the other.
+    private func machine(_ answers: [(Int, String)]) -> (client: MachineClient, asked: OSAllocatedUnfairLock<[String]>) {
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let client = MachineClient(baseURL: URL(string: "http://forge.test:9410")!) { request in
+            let place = asked.withLock { $0.append(request.url!.query()!); return $0.count - 1 }
+            let (status, body) = answers[min(place, answers.count - 1)]
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        return (client, asked)
+    }
+
+    private func told(_ requests: [String], last: Int, log: String = "1", more: Bool = false, complete: Bool = true) -> (Int, String) {
+        (200, "{\"log\": \"\(log)\", \"complete\": \(complete), \"last\": \(last), \"more\": \(more), \"models\": [\"claude-opus-5-6\", \"gpt-6-luna\"], \"threads\": [\"t\"], \"requests\": [\(requests.joined(separator: ","))]}")
+    }
+    private func request(_ id: Int, minutes: Double, output: Int, thread: String = "0") -> String { "[\(id), \(start.timeIntervalSince1970 + minutes * 60), 1, \(thread), 1, 3, \(output), 900, 20, 15, 0, 2]" }
+
+    @Test func `every part is asked for, then only what is new, and one told again takes the place of the first`() async throws {
+        let (client, asked) = machine([told([request(1, minutes: -5, output: 7)], last: 4, more: true), told([request(2, minutes: -9, output: 8, thread: "null")], last: 6), told([request(1, minutes: -5, output: 70)], last: 9)])
+        var requests = MachineRequests()
+        await requests.read(from: client, now: start)
+        let known = try #require(requests.known)
+        #expect(known.map(\.charge.tokens.output) == [8, 7])
+        #expect(known[1] == AgentRequest(charge: Charge(at: start - 300, model: "gpt-6-luna", tokens: TokenCounts(input: 3, output: 7, cacheRead: 900, cacheWrite: 20), hourWrites: 15, searches: 2), thread: "t", isHelper: true))
+        #expect(known[0].thread == nil)
+        await requests.read(from: client, now: start + 30)
+        await requests.read(from: client, now: start + 90)
+        #expect(requests.known?.map(\.charge.tokens.output) == [8, 70])
+        #expect(asked.withLock { $0 }.map { $0.split(separator: "after=").last } == ["0", "4", "6"])
+    }
+
+    @Test func `a machine that still reads, or is from before it could, tells nothing yet`() async {
+        let (client, _) = machine([(404, "{}"), told([request(1, minutes: -5, output: 7)], last: 1, complete: false), told([], last: 1), (500, "{}")])
+        var requests = MachineRequests()
+        for minute in 0 ... 1 {
+            await requests.read(from: client, now: start + Double(minute) * 90)
+            #expect(requests.known == nil)
+        }
+        await requests.read(from: client, now: start + 180)
+        #expect(requests.known?.count == 1)
+        // One that falls silent keeps what it told.
+        await requests.read(from: client, now: start + 270)
+        #expect(requests.known?.count == 1)
+    }
+
+    @Test func `a machine that started over is asked for everything again`() async {
+        let (client, asked) = machine([told([request(1, minutes: -5, output: 7)], last: 9), told([], last: 9, log: "2"), told([request(1, minutes: -3, output: 5)], last: 1, log: "2")])
+        var requests = MachineRequests()
+        await requests.read(from: client, now: start)
+        await requests.read(from: client, now: start + 90)
+        #expect(requests.known?.map(\.charge.tokens.output) == [5])
+        #expect(asked.withLock { $0 }.map { $0.split(separator: "after=").last } == ["0", "9", "0"])
+    }
+}

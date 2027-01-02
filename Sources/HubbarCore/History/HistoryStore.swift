@@ -194,7 +194,7 @@ public struct HistoryStore: Sendable {
         }
     }
 
-    /// What each request cost and nothing else about it. Weeks of them are read often, so those of
+    /// What each request used and nothing else about it. Weeks of them are read often, so those of
     /// the last read stay in memory.
     public func charges(from start: Date, to end: Date) throws -> [Charge] { try recent.read(db, from: start, to: end) }
 

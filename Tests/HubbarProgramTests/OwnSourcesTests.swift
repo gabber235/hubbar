@@ -36,6 +36,34 @@ struct OwnSourcesTests {
         #expect(told.sorted() == ["Faster start on forge", "Offline mode on forge"])
     }
 
+    @Test func `work tells what each thread took from the agents' own logs, and the pace of all together`() async throws {
+        // A million tokens of output is 20 dollars.
+        func request(_ thread: String?, _ tokens: Int, ago: Double, helper: Bool = false) -> AgentRequest {
+            AgentRequest(charge: Charge(at: now - ago, model: "claude-opus-5-6", tokens: TokenCounts(output: tokens)), thread: thread, isHelper: helper)
+        }
+        let requests = [request(nil, 500_000, ago: 86_400), request("a", 100_000, ago: 500), request("a", 50_000, ago: 400, helper: true), request("b", 200_000, ago: 300)]
+        let work = try await sources([MachineState(id: "1", name: "forge", snapshot: snapshot, runs: [run("a", "Offline mode"), run("b", "Faster start")], requests: requests)]).read("work")
+        guard case let .object(fields) = work, case let .object(providers)? = fields["providers"], case let .object(claude)? = providers["Claude"], case let .list(pieces)? = fields["pieces"] else { Issue.record("\(work)"); return }
+        func number(_ json: JSON?) -> Double? { if case let .number(number)? = json { (number * 1000).rounded() / 1000 } else { nil } }
+        #expect(number(claude["week"]) == 17)
+        // 7 dollars in the last quarter of an hour, which the longer looks back soften.
+        #expect(number(claude["pace"]) == 28)
+        #expect(number(claude["next_hour"]) == 12.367)
+        #expect(number(claude["elsewhere"]).map { $0.rounded() } == 59)
+        #expect(number(claude["divided"]) == 0)
+        #expect(claude["most"] == .list([
+            .object(["id": .text("b"), "title": .text("Faster start"), "machine": .text("forge"), "dollars": .number(4)]),
+            .object(["id": .text("a"), "title": .text("Offline mode"), "machine": .text("forge"), "dollars": .number(3)]),
+        ]))
+        let steps = pieces.compactMap { piece -> [JSON]? in
+            guard case let .object(fields) = piece, fields["id"] == .text("a"), case let .object(lately)? = fields["lately"], case let .list(steps)? = lately["Claude"] else { return nil }
+            return steps
+        }.joined()
+        func sum(_ name: String) -> Double? { number(.number(steps.reduce(0) { total, step in if case let .object(fields) = step, case let .number(number)? = fields[name] { total + number } else { total } })) }
+        #expect(sum("own") == 2)
+        #expect(sum("helpers") == 1)
+    }
+
     @Test func `a piece waits only when nothing works on it, and tells what its helper waits for`() async throws {
         func wait(_ thread: String, of piece: String, _ cause: WaitingThread.Cause, _ about: String? = nil) -> WaitingThread {
             WaitingThread(thread: thread, piece: piece, title: piece, provider: .claude, cause: cause, about: about, since: now - 60)

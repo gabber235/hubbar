@@ -57,6 +57,17 @@ public struct MachineClient: Sendable {
         } catch { throw HubError.malformed(error.localizedDescription) }
     }
 
+    /// The requests its agents made after `since` that are new or changed after the number `after`.
+    /// Throws for a `hubbar-node` from before it could tell.
+    func requests(since: Date, after: Int) async throws -> RequestsWire {
+        var request = request(path: "/v1/requests")
+        request.url?.append(queryItems: [URLQueryItem(name: "since", value: String(Int(since.timeIntervalSince1970))), URLQueryItem(name: "after", value: String(after))])
+        request.timeoutInterval = 30
+        let (data, response) = try await transport(request)
+        try checkHTTP(response)
+        do { return try JSONDecoder().decode(RequestsWire.self, from: data) } catch { throw HubError.malformed(error.localizedDescription) }
+    }
+
     public func decodeSnapshot(_ data: Data, response: HTTPURLResponse) throws -> MachineSnapshot {
         try checkHTTP(response)
         let decoder = Self.makeDecoder()
@@ -106,6 +117,40 @@ public struct MachineClient: Sendable {
         let runs: [AgentTurn]
         /// Missing from a `hubbar-node` of before 1.5.
         let waiting: [AgentWait]?
+    }
+
+    /// Each request is a list, since there are very many.
+    struct RequestsWire: Decodable {
+        let log: String
+        let isComplete: Bool, more: Bool
+        let last: Int
+        let requests: [(id: Int, request: AgentRequest)]
+
+        private enum CodingKeys: String, CodingKey { case log, isComplete = "complete", more, last, models, threads, requests }
+
+        init(from decoder: Decoder) throws {
+            let told = try decoder.container(keyedBy: CodingKeys.self)
+            log = try told.decode(String.self, forKey: .log)
+            isComplete = try told.decode(Bool.self, forKey: .isComplete)
+            more = try told.decode(Bool.self, forKey: .more)
+            last = try told.decode(Int.self, forKey: .last)
+            let models = try told.decode([String].self, forKey: .models), threads = try told.decode([String].self, forKey: .threads)
+            func name(_ place: Int, in names: [String], _ list: UnkeyedDecodingContainer) throws -> String {
+                guard names.indices.contains(place) else { throw DecodingError.dataCorruptedError(in: list, debugDescription: "no name at \(place)") }
+                return names[place]
+            }
+            var all = try told.nestedUnkeyedContainer(forKey: .requests), requests: [(Int, AgentRequest)] = []
+            requests.reserveCapacity(all.count ?? 0)
+            while !all.isAtEnd {
+                var one = try all.nestedUnkeyedContainer()
+                let id = try one.decode(Int.self), at = try one.decode(Double.self), model = try name(one.decode(Int.self), in: models, one)
+                let thread = try one.decodeIfPresent(Int.self).map { try name($0, in: threads, one) }, isHelper = try one.decode(Int.self) != 0
+                let tokens = try TokenCounts(input: one.decode(Int.self), output: one.decode(Int.self), cacheRead: one.decode(Int.self), cacheWrite: one.decode(Int.self))
+                let hourWrites = try one.decode(Int.self), isFast = try one.decode(Int.self) != 0, searches = try one.decode(Int.self)
+                requests.append((id, AgentRequest(charge: Charge(at: Date(timeIntervalSince1970: at), model: model, tokens: tokens, hourWrites: hourWrites, isFast: isFast, searches: searches), thread: thread, isHelper: isHelper)))
+            }
+            self.requests = requests
+        }
     }
 
     private struct HistoryWire: Decodable {

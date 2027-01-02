@@ -14,6 +14,8 @@ public indirect enum View: Hashable, Sendable {
     case bars([Part], tone: Tone, level: Double? = nil, done: Double? = nil)
     /// One bar made of all of them, each with its share.
     case parts([Part])
+    /// When something was so, or how much there was of it then.
+    case timeline([Block], tone: Tone)
     case button(Button)
     /// All of the view is the button.
     case pressable(View, Button)
@@ -74,6 +76,13 @@ public indirect enum View: Hashable, Sendable {
         public let value: Double
     }
 
+    /// From where to where on a line from 0 to 1, and how high of 1.
+    public struct Block: Hashable, Sendable {
+        public let start: Double
+        public let end: Double
+        public let height: Double
+    }
+
     /// Something to press. What it does is up to the program, in the moment the press arrives.
     public struct Button: Hashable, Sendable, Codable {
         public let title: String
@@ -106,7 +115,7 @@ public indirect enum View: Hashable, Sendable {
         case let .stack(_, parts, _, _), let .card(parts, _), let .grid(parts, _), let .over(parts), let .fits(parts, _): parts
         case let .sized(view, _, _), let .padded(view, _), let .pressable(view, _): [view]
         case let .hover(view, detail): [view, detail]
-        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .button, .shape, .divider, .spacer, .hidden, .trouble: []
+        case .label, .icon, .drawing, .meter, .chart, .bars, .parts, .timeline, .button, .shape, .divider, .spacer, .hidden, .trouble: []
         }
     }
 
@@ -122,7 +131,7 @@ public indirect enum View: Hashable, Sendable {
         case let .sized(view, _, _), let .padded(view, _), let .hover(view, _), let .pressable(view, _): view.spoken
         case let .fits(views, _): views.first?.spoken ?? ""
         case let .trouble(problem): problem
-        case .icon, .chart, .shape, .divider, .spacer, .hidden: ""
+        case .icon, .chart, .timeline, .shape, .divider, .spacer, .hidden: ""
         }
     }
 
@@ -160,6 +169,7 @@ extension View: CustomStringConvertible {
         case let .chart(values, tone): "chart of \(values.count)\(mark(tone))"
         case let .bars(parts, tone, level, _): "bars of \(parts.count)\(level.map { " against \(plain($0))" } ?? "")\(mark(tone))"
         case let .parts(parts): "parts(\(parts.map { "\($0.name) \(plain($0.value))" }.joined(separator: ", ")))"
+        case let .timeline(blocks, tone): "timeline of \(blocks.count)\(mark(tone))"
         case let .button(button): "<\(button.title)>"
         case let .pressable(view, _): "<\(view)>"
         case let .stack(axis, parts, gap, align): "\(axis.rawValue)\(gap.map { " \(plain($0)) apart" } ?? "")\(align.map { " by \($0.rawValue)" } ?? "")(\(all(parts)))"

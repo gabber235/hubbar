@@ -109,6 +109,7 @@ extension Graph {
         case let .chartRows(field): "chart(\(inputs[0]), \(quoted(field)))"
         case let .bars(field, _, _, _): "bars(\(inputs[0]), \(quoted(field)))"
         case let .parts(field, _): "parts(\(inputs[0]), \(quoted(field)))"
+        case let .timeline(field, _): "timeline(\(([inputs[0]] + (field.map { [quoted($0)] } ?? [])).joined(separator: ", ")))"
         case let .button(press, _, _): "button(\(all), press: \(quoted(press)))"
         case let .request(action, _): "request(\(([quoted(action)] + inputs).joined(separator: ", ")))"
         case let .shape(form): "shape(\(quoted(form.rawValue)))"
@@ -239,7 +240,7 @@ private struct Telling {
             let names = frame.keys(of: node.inputs[0], path)
             return columns(field, names.filter { winner == .text($0) } + names.filter { winner != .text($0) }, of: node.inputs[0], path)
         case let .reduce(_, field?), let .quantile(_, field): return columns(field, frame.keys(of: node.inputs[0], path), of: node.inputs[0], path)
-        case let .rowViews(field, _, _, _), let .chartRows(field), let .bars(field, _, _, _), let .parts(field, _):
+        case let .rowViews(field, _, _, _), let .chartRows(field), let .bars(field, _, _, _), let .parts(field, _), let .timeline(field?, _):
             let names = frame.keys(of: node.inputs[0], path)
             guard let first = names.first, let column = graph.column(field, first, of: node.inputs[0], path) else { return [reason(node.inputs[0], path)].compactMap(\.self) }
             return [note("one for each of: \(Self.few(names)). Ask for \(graph.names[column.id] ?? "n\(column.id)") with a name")]
