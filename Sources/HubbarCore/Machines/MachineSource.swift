@@ -25,6 +25,7 @@ public actor MachineSource: SourceAdapter {
     private let client: MachineClient?
     private var lastRead: Date?
     private var runs = MachineRuns()
+    private var requests = MachineRequests()
 
     public init(source: SourceConfig, secrets: [String: String], access: SourceAccess) {
         self.source = source
@@ -40,16 +41,18 @@ public actor MachineSource: SourceAdapter {
         if lastRead.map({ now.timeIntervalSince($0) > Self.gap }) ?? true {
             samples = (try? await client.history(hours: 6, maxPoints: 120)) ?? []
         }
-        var runs = runs
+        var runs = runs, requests = requests
         await runs.read(from: client, now: now)
+        await requests.read(from: client, now: now)
         try Task.checkCancellation()
         self.runs = runs
+        self.requests = requests
         lastRead = now
         if samples.isEmpty { samples = [MachineSample(reading)] }
         return SourceSnapshot(
             sourceID: source.id,
             observedAt: now,
-            machine: MachineState(id: source.id, name: source.name, snapshot: reading, history: samples, runs: runs.known(at: now), waiting: runs.waiting(at: now))
+            machine: MachineState(id: source.id, name: source.name, snapshot: reading, history: samples, runs: runs.known(at: now), waiting: runs.waiting(at: now), requests: requests.known)
         )
     }
 

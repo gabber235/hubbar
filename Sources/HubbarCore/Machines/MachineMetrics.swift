@@ -311,13 +311,16 @@ public struct MachineState: Equatable, Sendable, Identifiable {
     public var runs: [WorkRun]
     /// What its threads wait for.
     public var waiting: [WaitingThread]
+    /// Every request its agents made lately. Nil when it can't tell.
+    public var requests: [AgentRequest]?
 
-    public init(id: String, name: String? = nil, snapshot: MachineSnapshot, history: [MachineSample] = [], runs: [WorkRun] = [], waiting: [WaitingThread] = []) {
+    public init(id: String, name: String? = nil, snapshot: MachineSnapshot, history: [MachineSample] = [], runs: [WorkRun] = [], waiting: [WaitingThread] = [], requests: [AgentRequest]? = nil) {
         self.id = id
         self.name = name?.isEmpty == false ? name! : snapshot.hostname
         self.snapshot = snapshot
         self.history = history
         self.runs = runs
         self.waiting = waiting
+        self.requests = requests
     }
 }

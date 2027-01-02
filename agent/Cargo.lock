@@ -64,6 +64,7 @@ dependencies = [
 name = "hubbar-node"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "objc2-core-foundation",
  "objc2-io-kit",
  "rusqlite",

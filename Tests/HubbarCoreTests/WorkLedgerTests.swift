@@ -6,10 +6,15 @@ import Testing
 struct WorkLedgerTests {
     private let start = Date(timeIntervalSince1970: 1_766_743_200)
 
-    private func run(_ id: String, from: Double, to: Double?, in piece: String = "one", provider: Provider = .claude, reported: Double? = nil, complete: Bool = true) -> WorkRun {
-        WorkRun(id: id, thread: id == "helper" ? "helper" : piece, piece: piece, title: piece, provider: provider, start: start + from, end: to.map { start + $0 }, isComplete: complete, reported: reported)
+    private func run(_ id: String, from: Double, to: Double?, in piece: String = "one", provider: Provider = .claude, reported: Double? = nil, on machine: String? = nil) -> WorkRun {
+        WorkRun(id: id, thread: id == "helper" ? "helper" : piece, piece: piece, title: piece, provider: provider, start: start + from, end: to.map { start + $0 }, reported: reported, machine: machine)
     }
-    private func charge(_ at: Double, _ dollars: Double, _ provider: Provider = .claude) -> Charge { Charge(at: start + at, provider: provider, dollars: dollars) }
+    /// Only what came out, so the price of it is simple: $20 a million with Claude, $10 with Codex.
+    private func charge(_ at: Double, _ dollars: Double, _ provider: Provider = .claude) -> Charge {
+        Charge(at: start + at, model: provider == .claude ? "claude-opus-5-6" : "gpt-6.1-sol", tokens: TokenCounts(output: Int((dollars * (provider == .claude ? 50_000 : 100_000)).rounded())))
+    }
+    private func request(_ at: Double, _ dollars: Double, in thread: String?, helper: Bool = false) -> AgentRequest { AgentRequest(charge: charge(at, dollars), thread: thread, isHelper: helper) }
+    private func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 1e-6 } ?? false }
 
     @Test func `a charge goes to what ran then, by how fast each used tokens`() {
         let ledger = WorkLedger(
@@ -17,14 +22,15 @@ struct WorkLedgerTests {
             charges: [charge(50, 8), charge(60, 5, .codex)], now: start + 1000
         )
         let cost = Dictionary(uniqueKeysWithValues: ledger.pieces.map { ($0.title, $0.dollars.values.reduce(0, +)) })
-        #expect(abs(cost["slow"]! - 2) < 1e-6 && abs(cost["fast"]! - 6) < 1e-6 && cost["other"] == 5)
+        #expect(near(cost["slow"], 2) && near(cost["fast"], 6) && near(cost["other"], 5))
+        #expect(ledger.together.mapValues(\.divided) == [.claude: 1, .codex: 0])
     }
 
     @Test func `a charge while nothing ran here came from elsewhere`() {
         let ledger = WorkLedger(runs: [run("a", from: 0, to: 100)], charges: [charge(50, 3), charge(115, 1), charge(500, 1), charge(50, 2, .codex)], now: start + 1000)
         // One just after its end is still its own.
-        #expect(ledger.elsewhere == [.claude: 0.2, .codex: 1])
-        #expect(ledger.pieces.first?.dollars == [.claude: 4])
+        #expect(near(ledger.together[.claude]?.elsewhere, 0.2) && near(ledger.together[.codex]?.elsewhere, 1))
+        #expect(near(ledger.pieces.first?.dollars[.claude], 4))
     }
 
     @Test func `a helper's work is part of the piece it was started for`() throws {
@@ -35,31 +41,53 @@ struct WorkLedgerTests {
         #expect(!piece.isRunning)
     }
 
-    /// `count` runs of 100 seconds, each charged $1 after 10 seconds and its number in cents after 90.
-    private func past(_ count: Int) -> (runs: [WorkRun], charges: [Charge]) {
-        let begins = (0 ..< count).map { Double($0) * 200 }
-        return (begins.enumerated().map { run("p\($0.offset)", from: $0.element, to: $0.element + 100, in: "p\($0.offset)") }, begins.enumerated().flatMap { [charge($0.element + 10, 1), charge($0.element + 90, Double($0.offset + 1) / 100)] })
+    @Test func `a request its own agent tells of goes to its thread and is counted once`() throws {
+        let runs = [run("a", from: 0, to: 100, in: "one", on: "forge"), run("b", from: 0, to: 100, in: "two", on: "forge"), run("c", from: 0, to: 100, in: "three", on: "vault")]
+        // The hub has both of forge's, a moment later, and one that vault can't tell of.
+        let ledger = WorkLedger(
+            runs: runs, charges: [charge(51, 9), charge(61, 1), charge(70, 4)],
+            requests: ["forge": [request(50, 9, in: "one"), request(60, 1, in: "two"), request(65, 2, in: nil)]], now: start + 1000
+        )
+        let cost = Dictionary(uniqueKeysWithValues: ledger.pieces.map { ($0.title, $0.dollars[.claude] ?? 0) })
+        #expect(near(cost["one"], 9) && near(cost["two"], 1) && near(cost["three"], 4))
+        let claude = try #require(ledger.together[.claude])
+        #expect(near(claude.week.output, 16) && near(claude.elsewhere, 2.0 / 16) && claude.divided == 0)
     }
 
-    @Test func `what runs will still use follows from runs that lasted as long`() throws {
-        let (runs, charges) = past(100), now = 100.0 * 200 + 50
-        let ledger = WorkLedger(runs: runs + [run("now", from: now - 50, to: nil, in: "now")], charges: charges + [charge(now - 40, 7)], now: start + now)
-        let running = try #require(ledger.running.first), remaining = try #require(running.remaining)
-        #expect(running.spent == 7)
-        // Only the charge that came after 50 seconds counts: from 1 to 100 cents.
-        #expect(abs(remaining.expected - 0.5) < 0.011 && abs(remaining.careful - 0.8) < 0.011)
-        #expect(ledger.pieces.first?.isRunning == true)
-        let again = WorkLedger(runs: runs + [run("now", from: now - 50, to: nil, in: "now")], charges: charges + [charge(now - 40, 7)], now: start + now)
-        #expect(again.together == ledger.together)
+    @Test func `two requests alike need two charges`() {
+        let ledger = WorkLedger(runs: [run("a", from: 0, to: 100, on: "forge")], charges: [charge(50, 3), charge(52, 3), charge(5000, 3)], requests: ["forge": [request(50, 3, in: "one"), request(51, 3, in: "one")]], now: start + 9000)
+        // The third is the same size, but hours later.
+        #expect(near(ledger.pieces.first?.dollars[.claude], 6) && near(ledger.together[.claude]?.elsewhere, 1.0 / 3))
     }
 
-    @Test func `nothing is said without enough runs that lasted as long`() throws {
-        let (runs, charges) = past(100), now = 100.0 * 200 + 500
-        let long = WorkLedger(runs: runs + [run("now", from: now - 400, to: nil)], charges: charges, now: start + now)
-        #expect(try #require(long.running.first).remaining == nil)
-        #expect(long.together.isEmpty)
-        let few = past(29), soon = 29.0 * 200 + 50
-        #expect(try #require(WorkLedger(runs: few.runs + [run("now", from: soon - 50, to: nil)], charges: few.charges, now: start + soon).running.first).remaining == nil)
+    @Test func `what it took lately is told in steps, its helpers apart, and when it was worked on`() throws {
+        let now = 20_000.0, first = now - WorkLedger.step * Double(WorkLedger.steps)
+        let ledger = WorkLedger(
+            runs: [run("old", from: 0, to: 50, on: "forge"), run("a", from: first - 100, to: first + 200, on: "forge"), run("helper", from: first + 150, to: first + 400, on: "forge"), run("b", from: first + 1000, to: nil, on: "forge")],
+            charges: [],
+            requests: ["forge": [request(10, 8, in: "one"), request(first + 10, 1, in: "one"), request(first + 20, 2, in: "one", helper: true), request(first + 190, 4, in: "helper"), request(now - 5, 5, in: "one")]], now: start + now
+        )
+        let piece = try #require(ledger.pieces.first), steps = try #require(piece.steps[.claude])
+        #expect(steps.map { $0.start.timeIntervalSince(start) } == [first, first + 180, now - 180])
+        #expect(steps.map { $0.own.rounded() } == [1, 0, 5])
+        #expect(steps.map { $0.helpers.rounded() } == [2, 4, 0])
+        let times = piece.times.flatMap { [$0.lowerBound, $0.upperBound] }.map { $0.timeIntervalSince(start) }
+        #expect(times == [first, first + 400, first + 1000, now])
+        #expect(near(piece.dollars[.claude], 20) && piece.isRunning)
+        #expect(near(ledger.running.first?.spent, 5))
+    }
+
+    @Test func `the pace is that of the last quarter of an hour, and the coming hour looks back further`() throws {
+        let now = 8.0 * 86_400
+        let ledger = WorkLedger(
+            runs: [run("a", from: 0, to: nil, on: "forge")], charges: [],
+            requests: ["forge": [request(10, 100, in: "one"), request(now - 7200, 6, in: "one"), request(now - 1800, 8, in: "one"), request(now - 60, 2, in: "one")]], now: start + now
+        )
+        let claude = try #require(ledger.together[.claude])
+        #expect(near(claude.pace, 8))
+        #expect(near(claude.nextHour, 0.3 * 8 + 0.5 * 10 + 0.2 * 16 / 3))
+        // The first was more than a week before.
+        #expect(near(claude.week.total, 16) && near(ledger.pieces.first?.week[.claude], 16) && near(ledger.pieces.first?.dollars[.claude], 116))
     }
 }
 
@@ -99,7 +127,8 @@ struct T3ThreadsTests {
         #expect(runs.map(\.project) == ["Atlas", "Atlas"])
         #expect(runs.map(\.provider) == [.claude, .codex])
         #expect(runs[0].end?.timeIntervalSince(runs[0].start) == 600)
-        #expect(runs[0].reported == ListPrice.of(model: "claude-opus-5").dollars(TokenCounts(input: 0, output: 10, cacheRead: 900, cacheWrite: 100)))
+        // 10 out at $25 a million, 900 read at $0.50 and 100 written for an hour at $10.
+        #expect(try abs(#require(runs[0].reported) - 0.0017) < 1e-12)
         #expect(runs[1].end == nil)
     }
 

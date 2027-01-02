@@ -219,6 +219,10 @@ struct Evaluation {
         case let .bars(field, names, hasLevel, hasDone):
             guard case let .known(.rows(rows)) = inputs[0] else { return inputs[0] }
             return levels(inputs, [hasLevel, hasDone]) { tone, levels in parts(rows, field, names) { .known(.view(.bars($0, tone: tone, level: levels[0], done: levels[1]))) } }
+        case let .timeline(field, hasMost):
+            guard case let .known(.rows(rows)) = inputs[0] else { return inputs[0] }
+            if let problem = inputs[2 ... 3].first(where: { $0.value == nil }) { return problem }
+            return levels(inputs, [true, true, hasMost]) { tone, levels in blocks(rows, field, from: levels[0] ?? 0, to: levels[1] ?? 0, of: levels[2]) { .known(.view(.timeline($0, tone: tone))) } }
         case .card:
             guard case let .known(.flag(active)) = inputs[0] else { return inputs[0] }
             return .known(.view(.card(inputs.dropFirst().map(part), active: active)))
@@ -452,6 +456,26 @@ struct Evaluation {
             }
         }
         return view(parts)
+    }
+
+    /// The rows as blocks between two times. What is outside them, has no time or is nothing is left out.
+    private func blocks(_ rows: [Row], _ field: String?, from: Double, to: Double, of most: Double?, _ view: ([View.Block]) -> Reading) -> Reading {
+        guard to > from else { return .failed("a timeline needs to: to be after from:") }
+        var found: [(start: Double, end: Double, height: Double)] = []
+        for row in rows {
+            var numbers: [Double] = []
+            for name in ["start", "end"] + (field.map { [$0] } ?? []) {
+                switch row.fields[name] {
+                case let .known(.number(number))?: numbers.append(number)
+                case let .failed(problem)?: return .failed(problem)
+                default: break
+                }
+            }
+            guard numbers.count == (field == nil ? 2 : 3), numbers[1] > from, numbers[0] < to, numbers[1] >= numbers[0], field == nil || numbers[2] > 0 else { continue }
+            found.append((max(numbers[0], from), min(numbers[1], to), field == nil ? 1 : numbers[2]))
+        }
+        let highest = field == nil ? 1 : max(most ?? found.map(\.height).max() ?? 1, .leastNonzeroMagnitude)
+        return view(found.map { .init(start: ($0.start - from) / (to - from), end: ($0.end - from) / (to - from), height: min(1, $0.height / highest)) })
     }
 
     private func part(_ part: Operation.ClockPart, of time: Double) -> Double {

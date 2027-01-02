@@ -7,6 +7,7 @@ description = "Lightweight cross-platform machine telemetry & T3 Code thread res
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+memchr = "2"
 rusqlite = { version = "0.44", features = ["bundled"] }
 # From 0.38.3 on macOS counts more memory as used, which puts a step in every history and alert. Move
 # past it once hubbar takes that step on purpose.

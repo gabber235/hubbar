@@ -124,8 +124,8 @@ struct HubbarEngineTests {
         #expect(rig.engine.upsertSource(.machine("build", host: "new.test"), secrets: [:]) == nil)
         try await rig.until("the new machine answers") { rig.engine.readings.machines.first?.name == "new" }
         rig.web.letGo("old.test")
-        // A machine is asked for its reading, its history and its agents' runs.
-        try await rig.until("the old answer comes in") { rig.web.answered("old.test") == 3 }
+        // A machine is asked for its reading, its history, and its agents' runs and requests.
+        try await rig.until("the old answer comes in") { rig.web.answered("old.test") == 4 }
         try await Task.sleep(for: .milliseconds(50))
         #expect(rig.engine.readings.machines.map(\.name) == ["new"])
     }

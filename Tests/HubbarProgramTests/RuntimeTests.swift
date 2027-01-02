@@ -269,6 +269,30 @@ struct RuntimeTests {
             == ["row(bars of 1 ring 20% to 30%)"])
     }
 
+    @Test func `a timeline cuts its blocks to its times, and weighs them against one height`() throws {
+        let rows = """
+        let rows = table {
+          "before" give start: 0, end: 10, n: 9
+          "half in" give start: 50, end: 150, n: 2
+          "inside" give start: 150, end: 175, n: 4
+          "nothing" give start: 175, end: 180, n: 0
+          "after" give start: 200, end: 300, n: 9
+        }
+
+        """
+        func blocks(_ timeline: String) throws -> [View.Block] {
+            let view = try #require(simulate(rows + "show \"bar.x\" = \(timeline)", #"{"at": 0}"#).steps[0].frame["bar.x"])
+            guard case let .timeline(blocks, _) = view else { Issue.record("\(view)"); return [] }
+            return blocks
+        }
+        #expect(try blocks("timeline(rows, \"n\", from: 100, to: 200)") == [.init(start: 0, end: 0.5, height: 0.5), .init(start: 0.5, end: 0.75, height: 1)])
+        #expect(try blocks("timeline(rows, \"n\", from: 100, to: 200, of: 8)").map(\.height) == [0.25, 0.5])
+        // Without a field something that took nothing still was there.
+        #expect(try blocks("timeline(rows, from: 100, to: 200)").map(\.height) == [1, 1, 1])
+        #expect(problem("let rows = table { \"a\" give n: 1 }\nshow \"bar.x\" = timeline(rows, \"n\", from: 0, to: 1)")?.contains("rows that give start: and end:") == true)
+        #expect(problem(rows + "show \"bar.x\" = timeline(rows, \"n\")")?.contains("needs from: and to:") == true)
+    }
+
     @Test func `a drawing is said by its name, and takes a tone and height`() throws {
         let frame = try simulate(#"show "bar.x" = row([drawing("M4 18L12 6L20 18Z", says: "Up", tone: "warning"), drawing("m0 0h9", size: 9, height: 20)])"#, #"{"at": 0}"#).steps[0].frame
         let view = try #require(frame["bar.x"])

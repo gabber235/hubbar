@@ -34,22 +34,39 @@ public extension Sample {
             ("Fix a typo in the welcome mail", 4), ("Sort the settings", 9), ("Try a darker theme", 14), ("Dates in the reader's own zone", 26), ("Search that forgives typos", 38),
             ("Import from a spreadsheet", 52), ("Faster start", 71), ("A calendar for the team", 118), ("Move to the new payment page", 240),
         ]
-        func piece(_ title: String, _ dollars: Double, running: Bool, on machine: String = "atlas") -> JSON {
-            .object(["id": .text(title), "title": .text(title), "machine": .text(machine), "start": .number(at - 3 * day), "last": .number(at), "running": .flag(running), "runs": .number(4), "helpers": .number(1), "worked": .number(5400), "dollars": .object(["Claude": .number(dollars), "Codex": .number(dollars / 4)])])
+        /// `lately` is what it took in each 3 minutes of the last hour and a half, and `helped` what its helpers did.
+        func piece(_ title: String, _ dollars: Double, running: Bool, on machine: String = "atlas", lately: [Double] = [], helped: [Double] = [], times: [(Double, Double)] = []) -> JSON {
+            let steps = lately.indices.map { place -> JSON in
+                let start = at - 5400 + Double(place) * 180
+                return .object(["start": .number(start), "end": .number(start + 180), "own": .number(lately[place]), "helpers": .number(helped.indices.contains(place) ? helped[place] : 0)])
+            }
+            return .object([
+                "id": .text(title), "title": .text(title), "machine": .text(machine), "start": .number(at - 3 * day), "last": .number(at), "running": .flag(running), "runs": .number(4), "helpers": .number(1), "worked": .number(5400),
+                "dollars": .object(["Claude": .number(dollars), "Codex": .number(dollars / 4)]), "lately": .object(steps.isEmpty ? [:] : ["Claude": .list(steps)]),
+                "times": .list(times.map { .object(["start": .number(at - $0.0 * 60), "end": .number(at - $0.1 * 60)]) }),
+            ])
         }
-        func run(_ title: String, _ expected: Double?) -> JSON {
-            var fields: [String: JSON] = ["piece": .text(title), "title": .text(title), "provider": .text("Claude"), "since": .number(at - 1500), "spent": .number(12), "helper": .flag(false)]
-            fields["expected"] = expected.map(JSON.number)
-            return .object(fields)
+        func run(_ title: String) -> JSON {
+            .object(["piece": .text(title), "title": .text(title), "provider": .text("Claude"), "since": .number(at - 1500), "spent": .number(12), "helper": .flag(false)])
         }
+        func none(_ count: Int) -> [Double] { Array(repeating: 0, count: count) }
+        let most: [(String, Double)] = [("A calendar for the team", 118), ("Offline mode", 104), ("Faster start", 71), ("Rename everything", 60), ("Import from a spreadsheet", 52), ("New onboarding", 41), ("Search that forgives typos", 38)]
+        let kinds: [(String, Double)] = [("Cache writes", 240), ("Cache reads", 160), ("Output", 99), ("New input", 1), ("Web searches", 0)]
         let work = JSON.object([
-            "providers": .object(["Claude": .object(["running": .number(4), "untold": .number(1), "elsewhere": .number(12), "expected": .number(70), "careful": .number(110)])]),
+            "providers": .object(["Claude": .object([
+                "running": .number(4), "elsewhere": .number(12), "divided": .number(0), "pace": .number(64), "next_hour": .number(70), "week": .number(500),
+                "kinds": .list(kinds.map { .object(["name": .text($0.0), "dollars": .number($0.1)]) }), "most": .list(most.map { .object(["id": .text($0.0), "title": .text($0.0), "dollars": .number($0.1)]) }),
+            ])]),
             "waiting": .list([
                 .object(["piece": .text("w1"), "title": .text("Search in every language"), "machine": .text("forge"), "provider": .text("Claude"), "for": .text("checks"), "about": .text("atlas#48"), "since": .number(at - 900)]),
                 .object(["piece": .text("w2"), "title": .text("Tidy the archive"), "machine": .text("atlas"), "provider": .text("Claude"), "for": .text("task"), "since": .number(at - 2400)]),
             ]),
-            "running": .list([run("Offline mode", 30), run("Offline mode", 18), run("New onboarding", 22), run("Rename everything", nil)]),
-            "pieces": .list([piece("Offline mode", 160, running: true), piece("New onboarding", 60, running: true, on: "forge"), piece("Rename everything", 90, running: true)] + done.map { piece($0.0, $0.1, running: false) }),
+            "running": .list([run("Offline mode"), run("Offline mode"), run("New onboarding"), run("Rename everything")]),
+            "pieces": .list([
+                piece("Offline mode", 160, running: true, lately: none(6) + [1, 2.2, 1.4, 0.8, 0, 0, 0.6, 1.8, 2.4, 1.2, 0.9, 1.5, 2, 1.1, 0.7, 0.4, 1.3, 1.9, 2.1, 0.8, 1, 1.6, 2.2, 1.4], helped: none(16) + [0.8, 1.6, 2, 2.2, 1.4, 0.6], times: [(74, 58), (55, 0)]),
+                piece("New onboarding", 60, running: true, on: "forge", lately: none(20) + [3, 1.2, 0.5, 0.9, 1.4, 0.6, 1.1, 0.4, 0.8, 1], times: [(30, 0)]),
+                piece("Rename everything", 90, running: true, lately: [0.3, 0.5, 0.4, 0.2] + none(18) + [0.6, 0.9, 0.3, 0.2, 0, 0.5, 0.4, 0.7], times: [(90, 76), (25, 0)]),
+            ] + done.map { piece($0.0, $0.1, running: false) }),
             "rates": .object(["Claude": .object(["Weekly": .number(10), "5-hour": .number(3)]), "Codex": .object(["Weekly": .number(8)])]),
         ])
         let prepaid = JSON.object(["API": .object(["id": .text("api"), "provider": .text("Anthropic"), "left": .number(42.5), "month": .number(61), "today": .number(1.2), "days_left": .number(21)])])

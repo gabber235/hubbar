@@ -239,6 +239,12 @@ public struct Word: Sendable {
             let level = try call.optionNode("level", .number), done = try call.optionNode("done", .number)
             return try call.add(.bars(call.field(.number).name, names: call.naming(), level: level != nil, done: done != nil), [call.node(0), call.tone()] + [level, done].compactMap(\.self), .view, count: 2)
         },
+        Word("timeline", "timeline(rows, \"cost\", from: clock - 90m, to: clock, of: highest)", "A block for each row, from its time in the field start to that in end, across the time between from: and to:. Each is as high as its field says, against of: or else the highest. Without a field all are as high as the line, such as for when something ran. Two over each other, the larger first, show what part of it was something else. \(tones)", options: ["from", "to", "of", "tone"]) { call in
+            guard case let .rows(fields) = try call.graph.kind(call.node(0)), fields["start"] == .number, fields["end"] == .number else { throw ProgramError("timeline takes rows that give start: and end:, both a time", word: "timeline") }
+            guard let from = try call.optionNode("from", .number), let to = try call.optionNode("to", .number) else { throw ProgramError("timeline needs from: and to:, the times at both ends", word: "timeline") }
+            let field = call.arguments.count == 2 ? try call.field(.number).name : nil, of = try call.optionNode("of", .number)
+            return try call.add(.timeline(field, of: of != nil), [call.node(0), call.tone(), from, to] + [of].compactMap(\.self), .view, count: field == nil ? 1 : 2)
+        },
         Word("parts", "parts(rows, \"dollars\", names: \"model\")", "One bar made of all rows, each with its share and under it its name, or a text field, names:.", options: ["names"]) { call in try call.add(.parts(call.field(.number).name, names: call.naming()), [call.node(0)], .view, count: 2) },
         stack(.row, "Views beside each other."),
         stack(.column, "Views under each other. One that can't be worked out shows its trouble in place."),

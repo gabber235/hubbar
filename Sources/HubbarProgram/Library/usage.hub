@@ -1,5 +1,5 @@
-// How freely you can work: how many of your usual days a budget still has once the agents at work are
-// done, and what starting something would leave, told with work of your own that you know. It says
+// How freely you can work: how many of your usual days a budget still has after what agents take in the
+// coming hour, what they took and when, and what starting something would leave. It says
 // what follows and leaves the choice to you.
 use "std"
 use "blocks"
@@ -31,7 +31,7 @@ let all = for name, budget in budgets {
   let rate = fallback(number(pick(limit, rates), ""), number(budget, "spending.dollars_per_percent"))
   let left = 100 - number(budget, "limits.main.used")
   let coming = choose {
-    "its provider's work goes here" if takes: fallback(number(agents, "expected") / rate, 0)
+    "its provider's work goes here" if takes: fallback(number(agents, "next_hour") / rate, 0)
     else "work goes elsewhere first": 0
   }
   let free = most([0, left - coming])
@@ -58,7 +58,7 @@ let all = for name, budget in budgets {
 
   let short_left = 100 - number(budget, "limits.5-hour.used")
   let short_rate = number(rates, "5-hour")
-  let short_coming = choose { "work goes here" if takes: fallback(number(agents, "expected") / short_rate, 0) else "elsewhere first": 0 }
+  let short_coming = choose { "work goes here" if takes: fallback(number(agents, "next_hour") / short_rate, 0) else "elsewhere first": 0 }
   let held = text(budget, "held_by")
   let is_out = is_full(budget) or left <= 0
   let is_short = fallback(short_left - short_coming < 10, false)
@@ -76,7 +76,7 @@ let all = for name, budget in budgets {
     else "usual days fit": "room"
   }
   let credits = for account, entry in list(budget, "accounts") { give amount: fallback(number(entry, "credits"), 0), endless: fallback(flag(entry, "credits_unlimited"), false) }
-  give untold: choose { "work goes here" if takes: fallback(number(agents, "untold"), 0) else "elsewhere first": 0 }, provider: provider, takes: takes, rate: rate, left: left, coming: coming, free: free, resets: resets, days_left: days_left, ends: ends, usual_day: usual_day, enough: enough,
+  give provider: provider, takes: takes, rate: rate, left: left, coming: coming, free: free, resets: resets, days_left: days_left, ends: ends, usual_day: usual_day, enough: enough,
     short_left: short_left, short_free: most([0, short_left - short_coming]), short_rate: short_rate, back: back, state: state,
     credits: sum(credits, "amount"), endless: count(only(credits, "endless")) > 0, order: 0 - place, name: name, short: fallback(text(budget, "short"), name), limit: limit, until: number(budget, "limits.main.seconds"),
     tone: choose { "out" if state == "out": "critical" "the 5 hours, or less than a day" if state == "short" or fallback(state == "tight" and enough < 1, false): "warning" else "fine": "normal" }
@@ -199,34 +199,28 @@ func examples(one, work) {
   }
 }
 
-// What runs, a line for each piece of work with all its helpers.
-func at_work(one, work) {
+// What runs, each piece of work with its helpers: when it worked and what it took then.
+func at_work(one, work, clock) {
+  let agents = pick(one.provider, list(work, "providers"))
   let pieces = for place, piece in list(work, "pieces") {
-    let title = text(piece, "title")
-    let agents = for index, agent in list(work, "running") {
-      let mine = text(agent, "piece") == text(piece, "id") and text(agent, "provider") == one.provider
-      give mine: mine, more: choose { "of this one" if mine: fallback(number(agent, "expected"), 0) else "not": 0 }, told: mine and known(number(agent, "expected"))
-    }
-    let many = count(only(agents, "mine"))
-    let more = sum(agents, "more") / one.rate
-    give runs: flag(piece, "running") and many > 0, more: more, view: row([
-      label("{}", title, style: "small"), when_reported(text(piece, "machine"), note(words("on {}", text(piece, "machine")))), spacer(),
-      choose { "one agent" if many == 1: hidden("one") else "more": note(words("{} agents", many)) },
-      choose { "too few to compare with" if count(only(agents, "told")) == 0: note("too few like it to tell") else "known": label("{1}% to go", more, style: "small") }
-    ])
+    let of_it = for index, agent in list(work, "running") { give mine: text(agent, "piece") == text(piece, "id") and text(agent, "provider") == one.provider }
+    give runs: flag(piece, "running") and count(only(of_it, "mine")) > 0, peak: work_peak(piece, one.provider)
   }
-  let going = only(pieces, "runs")
-  let together = pick(one.provider, list(work, "providers"))
-  let total = number(together, "expected") / one.rate
-  let careful = number(together, "careful") / one.rate
+  let highest = most(only(pieces, "runs"), "peak")
+  let lines = for place, piece in list(work, "pieces") {
+    let took = fallback(number(pick(one.provider, list(piece, "dollars")), ""), 0)
+    give runs: pick(place, pieces, "runs"), took: took, view: column([
+      row([label("{}", text(piece, "title"), style: "small"), when_reported(text(piece, "machine"), note(words("on {}", text(piece, "machine")))), spacer(), label("{}", work_dollars(took), style: "small")]),
+      work_line(piece, one.provider, clock - 90m, clock, highest)
+    ], gap: 3)
+  }
+  let going = only(lines, "runs")
   choose {
     "nothing runs" if fallback(count(going), 0) == 0 or not one.takes: hidden("no agent is at work on this budget")
     else "some": card([
-      row([label("At work", style: "strong"), spacer(), when_reported(total, choose {
-        "all are told" if one.untold == 0: note(words("about {1}% to go, likely under {1}%", total, careful))
-        else "some are not": note(words("about {1}% to go, and {} that can't be told", total, one.untold))
-      })]),
-      views(top(sorted(going, "more"), 5), "view", gap: 5)
+      row([label("At work", style: "strong"), spacer(), note(words("{} an hour now", work_dollars(number(agents, "pace"))))]),
+      views(top(sorted(going, "took"), 5), "view", gap: 8),
+      work_legend(90m)
     ])
   }
 }
@@ -249,14 +243,14 @@ func threads_waiting(one, work) {
   }
 }
 
-func days(one, budget) {
+func days(one, budget, agents) {
   let past = for place, entry in list(budget, "spending.days") { give day: words("{weekday}", number(entry, "start")), used: number(entry, "amount") / number(budget, "spending.dollars_per_percent") }
   let told = for place, entry in list(budget, "forecast.days") { give day: words("{weekday}", number(entry, "start")), wanted: number(entry, "wanted"), counts: known(number(entry, "wanted")) }
   let ahead = only(told, "counts")
   choose {
     "none are known" if fallback(count(past), 0) == 0 or not known(one.usual_day): hidden("no days are known")
     else "both": views(table {
-      "past" give view: block("Past days", words("{0}% in all", sum(past, "used")), bars(past, "used", names: "day", level: one.usual_day))
+      "past" give view: hover(block("Past days", words("{0}% in all", sum(past, "used")), bars(past, "used", names: "day", level: one.usual_day)), sized(work_most(agents), width: 320))
       "ahead" give view: block("Usual days ahead", words("ask for {0}%", sum(ahead, "wanted")), bars(top(ahead, 8), "wanted", names: "day", done: number(budget, "forecast.used_today")))
     }, "view", as: "columns")
   }
@@ -288,7 +282,7 @@ let page = column([
   column([headline(shown), below(shown, clock)], gap: 2),
   when_reported(shown.limit, limit_line(shown.limit, shown.left, shown.free, shown.resets, shown.until, shown.tone, clock)),
   when_reported(shown.short_left, limit_line("5-hour", shown.short_left, shown.short_free, number(budget, "limits.5-hour.resets_at"), 5h, choose { "nearly full" if shown.short_free < 10: "warning" else "fine": "normal" }, clock)),
-  at_work(shown, work), threads_waiting(shown, work), examples(shown, work), days(shown, budget)
+  at_work(shown, work, clock), threads_waiting(shown, work), examples(shown, work), days(shown, budget, pick(shown.provider, list(work, "providers")))
 ], gap: 12)
 
 let lines = for name, one in all {
@@ -317,7 +311,7 @@ let balances = for name, credit in prepaid {
 let elsewhere = number(pick(shown.provider, list(work, "providers")), "elsewhere")
 let sources_note = choose {
   "can't be read" if failed(work): note(words("What agents cost is not known: {}", reason(work)))
-  "much comes from elsewhere" if fallback(elsewhere >= 5, false) and shown.takes: note(words("{0}% of {}'s use in the past weeks came from outside this Mac's threads", elsewhere, shown.provider))
+  "much comes from elsewhere" if fallback(elsewhere >= 5, false) and shown.takes: note(words("{0}% of {}'s use in the past weeks came from outside your threads", elsewhere, shown.provider))
   else "read": hidden("the agents' work is known")
 }
 

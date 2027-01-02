@@ -1,4 +1,5 @@
 pub mod gpu;
+pub mod requests;
 pub mod runs;
 
 use serde::{Deserialize, Serialize};

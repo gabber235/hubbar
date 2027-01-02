@@ -320,3 +320,65 @@ func bar_stat(symbol, percent, warn, critical) {
   let tone = alarm(percent, warn, critical)
   row([icon(symbol, tone: "quiet"), ring(percent, tone: tone), label("{0}%", percent, tone: tone)])
 }
+
+// ---- What agents work on, from the source "work" ----
+
+// The color of what helpers took, beside what the agent itself did.
+func helper_color() { "#7C88DB" }
+
+// What work took, in whole dollars once there are enough of them.
+func work_dollars(amount) { choose { "a few" if amount < 10: words("${2}", amount) else "many": words("${0}", amount) } }
+
+// The most a piece took of a provider in any few minutes of its last hour and a half.
+func work_peak(piece, provider) {
+  let steps = for place, step in list(pick(provider, list(piece, "lately")), "") { give all: number(step, "own") + number(step, "helpers") }
+  fallback(most(steps, "all"), 0)
+}
+
+// A piece of work between two times: as high as what it took in those minutes against `highest`, which
+// is the same for all so they compare, and under it a line for when it was worked on.
+func work_line(piece, provider, from, to, highest) {
+  let steps = for place, step in list(pick(provider, list(piece, "lately")), "") { give start: number(step, "start"), end: number(step, "end"), own: number(step, "own"), all: number(step, "own") + number(step, "helpers") }
+  let times = for place, time in list(piece, "times") { give start: number(time, "start"), end: number(time, "end") }
+  column([
+    choose {
+      "it took something" if fallback(count(steps) > 0, false): sized(over([timeline(steps, "all", from: from, to: to, of: highest, tone: helper_color()), timeline(steps, "own", from: from, to: to, of: highest)]), height: 20)
+      else "nothing": sized(spacer(), height: 20)
+    },
+    sized(over([shape("capsule", tone: "quiet"), timeline(times, from: from, to: to, tone: "quiet")]), height: 2)
+  ], gap: 2)
+}
+
+// What stands under those lines: the times at both ends, and what the colors mean.
+func color_key(color, name) { row([sized(shape("circle", tone: color), width: 6, height: 6), note(name)], gap: 4) }
+func work_legend(length) {
+  column([
+    row([note(words("{duration} ago", length)), spacer(), note("now")]),
+    row([color_key("accent", "agent"), color_key(helper_color(), "its helpers"), spacer(), note("the line is when it worked")])
+  ], gap: 4)
+}
+
+// A share that is there but rounds to nothing still shows as something.
+func small_share(percent) { choose { "hardly any" if percent < 0.5: "<1%" else "some": words("{0}%", percent) } }
+
+// What a provider's agents took in the past 7 days: what it was for, and the threads that took most.
+func work_most(agents) {
+  let week = number(agents, "week")
+  let kinds = for place, kind in list(agents, "kinds") { give name: text(kind, "name"), dollars: number(kind, "dollars"), counts: number(kind, "dollars") >= week * 0.01 }
+  let all = for place, piece in list(agents, "most") { give title: text(piece, "title"), dollars: number(piece, "dollars") }
+  let first = top(all, 6)
+  let highest = most([most(first, "dollars"), 0.01])
+  let lines = for place, piece in first { give view: column([
+    row([label("{}", piece.title, style: "small"), spacer(), note(work_dollars(piece.dollars)), sized(row([spacer(), label("{}", small_share(piece.dollars / week * 100), style: "small")]), width: 30)]),
+    gauge(piece.dollars / highest * 100)
+  ], gap: 3) }
+  let rest = week - sum(first, "dollars")
+  column([
+    row([label("What took most", style: "strong"), spacer(), note("past 7 days"), label("{}", work_dollars(week))]),
+    parts(only(kinds, "counts"), "dollars", names: "name"),
+    divider(),
+    views(lines, "view", gap: 9),
+    choose { "there is more" if rest >= week * 0.01: row([note("Everything else"), spacer(), note(work_dollars(rest)), sized(row([spacer(), label("{0}%", rest / week * 100, style: "small", tone: "quiet")]), width: 30)]) else "that is all": hidden("nothing else took anything") },
+    choose { "some is an estimate" if number(agents, "divided") >= 1: note(words("{0}% of it is divided by estimate", number(agents, "divided"))) else "all is exact": hidden("every request is known") }
+  ], gap: 9)
+}

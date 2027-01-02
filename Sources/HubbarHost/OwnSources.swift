@@ -24,7 +24,7 @@ public struct OwnSources: Sendable {
         (name: "budgets", about: "your budgets: used, resets, accounts, spending and forecast"),
         (name: "credits", about: "your prepaid balances: what is left, spent and burnt a day"),
         (name: "usage", about: "per account the last 8 weeks, each day with the percent of its limit used in each of 24 hours"),
-        (name: "work", about: "what your agents work on, on this Mac and your machines: what runs and will probably still use, and what each piece of the past two weeks cost"),
+        (name: "work", about: "what your agents work on, on this Mac and your machines: what runs, what each piece of the past two weeks cost and when, and how fast that goes now"),
         (name: "machine-history", about: "per machine the last 6 hours of cpu, memory and gpu, in steps of 5 minutes"),
     ]
 
@@ -218,6 +218,8 @@ public struct OwnSources: Sendable {
     /// How far back runs are looked at, to learn what they cost, and how long a piece of work is told.
     private static let learnedDays = 21.0, toldDays = 14.0
     private static let mostPieces = 80
+    /// How many of those that took most in a week are told of each provider.
+    private static let mostTold = 12
     /// Less than this is a question asked in passing, not a piece of work.
     private static let leastDollars = 0.05
 
@@ -242,25 +244,28 @@ public struct OwnSources: Sendable {
         runs += elsewhere.filter { seen.insert($0.id).inserted }
         // Without it only what waits goes missing.
         let waits = ((try? threads.waiting()) ?? []).map { ($0, here) } + now.readings.machines.flatMap { machine in machine.waiting.map { ($0, machine.name) } }
-        let ledger = try WorkLedger(runs: runs, charges: store.charges(from: since, to: now.at), now: now.at)
-        func dollars(_ remaining: WorkLedger.Remaining?) -> [String: JSON?] { ["expected": remaining.map { .number($0.expected) }, "careful": remaining.map { .number($0.careful) }] }
-        let providers = Set(ledger.elsewhere.keys).union(ledger.running.map(\.run.provider))
+        // A machine's own agents tell exactly what each of its threads took.
+        let requests = Dictionary(now.readings.machines.compactMap { machine in machine.requests.map { (machine.name, $0) } }, uniquingKeysWith: { first, _ in first })
+        let ledger = try WorkLedger(runs: runs, charges: store.charges(from: since, to: now.at), requests: requests, now: now.at)
         let told = ledger.pieces.filter { ($0.last >= now.at.addingTimeInterval(-Self.toldDays * 86_400) && $0.dollars.values.reduce(0, +) >= Self.leastDollars) || $0.isRunning }
         return try .object([
-            "providers": .object(Dictionary(providers.map { provider in
-                let mine = ledger.running.filter { $0.run.provider == provider }
-                return (provider.displayName, Self.object([
-                    "running": .number(Double(mine.count)),
-                    // So many of them went on for longer than hubbar can compare with.
-                    "untold": .number(Double(mine.count { $0.remaining == nil })),
-                    "elsewhere": ledger.elsewhere[provider].map { .number($0 * 100) },
-                ].merging(dollars(ledger.together[provider])) { first, _ in first }))
+            "providers": .object(Dictionary(Set(ledger.together.keys).union(ledger.running.map(\.run.provider)).map { provider in
+                let sum = ledger.together[provider] ?? WorkLedger.Together()
+                return (provider.displayName, .object([
+                    "running": .number(Double(ledger.running.count { $0.run.provider == provider })),
+                    "pace": .number(sum.pace), "next_hour": .number(sum.nextHour), "week": .number(sum.week.total),
+                    "most": .list(ledger.pieces.filter { $0.week[provider] ?? 0 >= Self.leastDollars }.sorted { ($0.week[provider] ?? 0, $0.id) > ($1.week[provider] ?? 0, $1.id) }.prefix(Self.mostTold).map { piece in
+                        Self.object(["id": .text(piece.id), "title": .text(piece.title), "project": piece.project.map(JSON.text), "machine": piece.machine.map(JSON.text), "dollars": piece.week[provider].map(JSON.number)])
+                    }),
+                    "elsewhere": .number(sum.elsewhere * 100), "divided": .number(sum.divided * 100),
+                    "kinds": .list([("Cache writes", sum.week.cacheWrite), ("Cache reads", sum.week.cacheRead), ("Output", sum.week.output), ("New input", sum.week.input), ("Web searches", sum.week.searches)].map { .object(["name": .text($0), "dollars": .number($1)]) }),
+                ]))
             }, uniquingKeysWith: { first, _ in first })),
             "running": .list(ledger.running.map { one in
                 Self.object([
                     "piece": .text(one.run.piece), "title": .text(one.run.title), "project": one.run.project.map(JSON.text), "machine": one.run.machine.map(JSON.text), "provider": .text(one.run.provider.displayName),
                     "since": Self.time(one.run.start), "spent": .number(one.spent), "helper": .flag(one.run.thread != one.run.piece),
-                ].merging(dollars(one.remaining)) { first, _ in first })
+                ])
             }),
             "waiting": .list(WaitingThread.perPiece(waits.map { wait, machine in
                 var wait = wait
@@ -276,7 +281,9 @@ public struct OwnSources: Sendable {
                 Self.object([
                     "id": .text(piece.id), "title": .text(piece.title), "project": piece.project.map(JSON.text), "machine": piece.machine.map(JSON.text), "start": Self.time(piece.start), "last": Self.time(piece.last),
                     "running": .flag(piece.isRunning), "runs": .number(Double(piece.runs)), "helpers": .number(Double(piece.helpers)), "worked": .number(piece.worked.rounded()),
-                    "dollars": .object(Dictionary(piece.dollars.map { ($0.key.displayName, .number($0.value)) }, uniquingKeysWith: { first, _ in first })),
+                    "dollars": Self.each(piece.dollars, JSON.number),
+                    "lately": Self.each(piece.steps) { .list($0.map { .object(["start": Self.time($0.start), "end": Self.time($0.start.addingTimeInterval(WorkLedger.step)), "own": .number($0.own), "helpers": .number($0.helpers)]) }) },
+                    "times": .list(piece.times.map { .object(["start": Self.time($0.lowerBound), "end": Self.time($0.upperBound)]) }),
                 ])
             }),
             "rates": .object(rates(now, store)),
@@ -316,6 +323,7 @@ public struct OwnSources: Sendable {
     /// What all of them have in common, if they do.
     private static func shared(_ all: [String?]) -> String? { Set(all).count == 1 ? all[0] : nil }
 
+    private static func each<Value>(_ all: [Provider: Value], _ written: (Value) -> JSON) -> JSON { .object(Dictionary(all.map { ($0.key.displayName, written($0.value)) }, uniquingKeysWith: { first, _ in first })) }
     private static func time(_ date: Date) -> JSON { .number(date.timeIntervalSince1970.rounded()) }
     private static func object(_ fields: [String: JSON?]) -> JSON { .object(fields.compactMapValues(\.self)) }
 }

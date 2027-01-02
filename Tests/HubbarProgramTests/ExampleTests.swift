@@ -9,15 +9,15 @@ struct ExampleTests {
     private func menu(_ frame: Frame, _ name: String) throws -> String { try #require(frame["menu.\(name)"]).spoken }
 
     @Test func `usage tells what is left after the agents at work, in days and in work of your own`() throws {
-        // 38% used, and 70 dollars at 10 a percent still to come.
+        // 38% used, and 70 dollars at 10 a percent in the coming hour.
         let frame = try usage(Sample.usageRecording())
         #expect(frame["bar.usage"]?.spoken == "Cl 55% 62→55% Co 76% 76%")
         let menu = try menu(frame, "usage")
         // 7, 15, 16 and 14 are 52 of the 55 left; the last 4 no longer fit.
         #expect(menu.contains("Enough for 3.9 usual days"))
-        #expect(menu.contains("At work about 7% to go, and 1 that can't be told"))
-        #expect(menu.contains("Offline mode on atlas 2 agents 4.8% to go"))
-        #expect(menu.contains("Rename everything on atlas too few like it to tell"))
+        #expect(menu.contains("At work $64 an hour now"))
+        #expect(menu.contains("Offline mode on atlas $160"))
+        #expect(menu.contains("Rename everything on atlas $90"))
         #expect(menu.contains("Usual Search that forgives typos −3.8%"))
         // Beside a size stands the other work that took about as much.
         #expect(menu.contains("2 threads wait and go on by themselves"))
@@ -26,6 +26,18 @@ struct ExampleTests {
         #expect(beside.contains("Waiting Search in every language for the checks of atlas#48 Tidy the archive for what it started"))
         #expect(menu.contains("1 saved reset"))
         #expect(menu.contains("12% of Claude's use"))
+    }
+
+    @Test func `usage tells beside the past days what took most, and what it was for`() throws {
+        let beside = try #require(usage(Sample.usageRecording())["menu.usage"]).details.map(\.spoken)
+        let most = try #require(beside.first { $0.hasPrefix("What took most") })
+        #expect(most.hasPrefix("What took most past 7 days $500"))
+        // New input is a dollar of the 500, too little to tell.
+        #expect(most.contains("Cache writes") && most.contains("Cache reads") && !most.contains("New input"))
+        #expect(most.contains("A calendar for the team $118 24%"))
+        // The six that took most are 446 of the 500. The seventh is part of the rest.
+        #expect(most.contains("Everything else $54 11%") && !most.contains("Search that forgives typos"))
+        #expect(!most.contains("estimate"))
     }
 
     @Test func `usage leads with the 5 hours when those are what holds you back`() throws {
