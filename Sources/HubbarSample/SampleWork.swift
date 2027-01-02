@@ -101,7 +101,8 @@ public extension Sample {
             let x = Double(step)
             let cpu: Double = 30 + 20 * sin(x / 6)
             let memory: Double = 55 + 8 * sin(x / 11)
-            return .object(["at": .number(at - (72 - x) * 300), "cpu": .number(cpu), "memory": .number(memory)])
+            let gpu: Double = 28 + 24 * sin(x / 8)
+            return .object(["at": .number(at - (72 - x) * 300), "cpu": .number(cpu), "memory": .number(memory), "gpu": .number(gpu)])
         }
         let readings = JSON.list((0 ..< 72).map(reading))
         let past = JSON.object(["atlas": readings, "forge": readings, "vault": readings])

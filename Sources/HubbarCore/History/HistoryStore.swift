@@ -143,6 +143,10 @@ public struct HistoryStore: Sendable {
                 END;
                 """)
         }
+        // Nothing for a machine that can't tell, and for every reading from before.
+        migrator.registerMigration("v5") { db in
+            try db.alter(table: "machineSample") { $0.add(column: "gpuPercent", .double) }
+        }
         return migrator
     }
 
@@ -392,8 +396,8 @@ public struct HistoryStore: Sendable {
     public func recordMachineSamples(_ samples: [MachineSample], machineID: String) throws {
         try db.write { db in
             let statement = try db.makeStatement(sql: """
-                INSERT OR REPLACE INTO machineSample (machineID, observedAt, cpuPercent, memoryUsedBytes, memoryTotalBytes, load1m)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR REPLACE INTO machineSample (machineID, observedAt, cpuPercent, memoryUsedBytes, memoryTotalBytes, load1m, gpuPercent)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """)
             for sample in samples {
                 try statement.execute(arguments: [
@@ -403,6 +407,7 @@ public struct HistoryStore: Sendable {
                     Int64(bitPattern: sample.memoryUsedBytes),
                     Int64(bitPattern: sample.memoryTotalBytes),
                     sample.load1m,
+                    sample.gpuPercent,
                 ])
             }
         }
@@ -420,7 +425,8 @@ public struct HistoryStore: Sendable {
                     cpuPercent: row["cpuPercent"],
                     memoryUsedBytes: UInt64(bitPattern: used),
                     memoryTotalBytes: UInt64(bitPattern: total),
-                    load1m: row["load1m"]
+                    load1m: row["load1m"],
+                    gpuPercent: row["gpuPercent"]
                 )
             }
         }

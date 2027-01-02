@@ -10,20 +10,21 @@ public extension Sample {
     static let machinesRecording = Recording(moments: (0 ... 120).map { step in
         let wave = Double(step)
         var machines: [String: JSON] = [
-            "atlas": machine(cpu: 34 + 22 * sin(wave / 5), memory: 52 + 6 * sin(wave / 9), disk: 61),
-            "forge": machine(cpu: 58 + 30 * sin(wave / 3), memory: min(93, 40 + wave / 2), disk: 78),
+            "atlas": machine(cpu: 34 + 22 * sin(wave / 5), memory: 52 + 6 * sin(wave / 9), disk: 61, gpu: 30 + 24 * sin(wave / 7)),
+            "forge": machine(cpu: 58 + 30 * sin(wave / 3), memory: min(93, 40 + wave / 2), disk: 78, gpu: 12),
             "vault": machine(cpu: 7 + 3 * sin(wave / 4), memory: 31, disk: 88),
         ]
         if (60 ..< 70).contains(step) { machines["atlas"] = .object(["$failed": .text("timed out")]) }
         return Moment(at: now.timeIntervalSince1970 - 1200 + wave * 10, replies: ["machines": .object(machines)])
     })
 
-    private static func machine(cpu: Double, memory: Double, disk: Double) -> JSON {
+    private static func machine(cpu: Double, memory: Double, disk: Double, gpu: Double? = nil) -> JSON {
         .object([
             "cpu_percent": .number(cpu.rounded()),
             "memory_used_bytes": .number(memory.rounded()),
             "memory_total_bytes": .number(100),
             "disks": .list([.object(["mount_point": .text("/"), "total_bytes": .number(100), "available_bytes": .number(100 - disk)])]),
+            "gpus": .list(gpu.map { [.object(["name": .text("Studio graphics"), "percent": .number($0.rounded())])] } ?? []),
         ])
     }
 

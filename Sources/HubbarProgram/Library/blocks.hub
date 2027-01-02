@@ -191,6 +191,13 @@ func processor(machine, drawing) {
   block("CPU", words("{0}%", percent), drawing, tone: alarm(percent, 80, 95))
 }
 
+// The busiest graphics processor. Nothing at all for a machine that can't tell.
+func graphics(machine, drawing) {
+  let rows = for index, gpu in list(machine, "gpus") { give percent: number(gpu, "percent") }
+  let percent = most(rows, "percent")
+  when_reported(percent, block("GPU", words("{0}%", percent), drawing))
+}
+
 func memory_share(machine) { share(number(machine, "memory_used_bytes"), number(machine, "memory_total_bytes")) }
 
 func memory_line(machine, drawing) {

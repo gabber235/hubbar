@@ -198,7 +198,7 @@ func freshness(feed, clock) {
 }
 
 let cards = for name, one in machines {
-  let trail = for index, step in list(pick(name, past), "") { give cpu: number(step, "cpu"), memory: number(step, "memory") }
+  let trail = for index, step in list(pick(name, past), "") { give cpu: number(step, "cpu"), gpu: number(step, "gpu"), memory: number(step, "memory") }
   let busiest = processes(one)
   give card: card([
     row([label("{}", name, style: "strong"), spacer(), choose {
@@ -209,6 +209,7 @@ let cards = for name, one in machines {
       "can't be read" if failed(number(one, "cpu_percent")): label("{}", reason(number(one, "cpu_percent")), style: "small", tone: "warning")
       else "read": column([
         hover(processor(one, chart(trail, "cpu")), busiest),
+        graphics(one, chart(trail, "gpu")),
         memory_line(one, chart(trail, "memory")),
         disks(one), network(one), choose { "none at work" if fallback(count(list(one, "t3_threads")), 0) == 0: hidden("no threads are at work") else "some": threads(one) }
       ], gap: 12)

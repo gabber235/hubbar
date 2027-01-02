@@ -83,6 +83,8 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
     public var disks: [DiskUsage]
     /// How fast the machine sends and receives; nil from an agent older than network.
     public var network: NetworkRate?
+    /// The graphics processors that tell how busy they are; empty from an agent older than this.
+    public var gpus: [GPUUsage]
 
     /// The disk closest to full, which says how much room the machine has left.
     public var fullestDisk: DiskUsage? {
@@ -92,6 +94,9 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
     public var memoryPercent: Double {
         memoryTotalBytes > 0 ? Double(memoryUsedBytes) / Double(memoryTotalBytes) * 100.0 : 0
     }
+
+    /// How busy the busiest graphics processor is; nil when none tells, which is not the same as idle.
+    public var gpuPercent: Double? { gpus.map(\.percent).max() }
 
     public init(
         hostname: String,
@@ -112,7 +117,8 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         topMemoryProcesses: [ProcessMetric] = [],
         t3Threads: [ThreadResourceUsage] = [],
         disks: [DiskUsage] = [],
-        network: NetworkRate? = nil
+        network: NetworkRate? = nil,
+        gpus: [GPUUsage] = []
     ) {
         self.hostname = hostname
         self.os = os
@@ -133,6 +139,7 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         self.t3Threads = t3Threads
         self.disks = disks
         self.network = network
+        self.gpus = gpus
     }
 
     public init(from decoder: any Decoder) throws {
@@ -156,10 +163,11 @@ public struct MachineSnapshot: Codable, Hashable, Sendable {
         t3Threads = try container.decode([ThreadResourceUsage].self, forKey: .t3Threads)
         disks = try container.decodeIfPresent([DiskUsage].self, forKey: .disks) ?? []
         network = try container.decodeIfPresent(NetworkRate.self, forKey: .network)
+        gpus = try container.decodeIfPresent([GPUUsage].self, forKey: .gpus) ?? []
     }
 
     enum CodingKeys: String, CodingKey {
-        case hostname, os, arch, disks, network
+        case hostname, os, arch, disks, network, gpus
         case observedAt = "observed_at"
         case uptimeSeconds = "uptime_seconds"
         case cpuPercent = "cpu_percent"
@@ -209,6 +217,28 @@ public struct DiskUsage: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// How busy one graphics processor of a machine is.
+public struct GPUUsage: Codable, Hashable, Sendable {
+    public var name: String
+    public var percent: Double
+    /// Its own memory; nil when it shares that of the machine.
+    public var memoryUsedBytes: UInt64?
+    public var memoryTotalBytes: UInt64?
+
+    public init(name: String, percent: Double, memoryUsedBytes: UInt64? = nil, memoryTotalBytes: UInt64? = nil) {
+        self.name = name
+        self.percent = percent
+        self.memoryUsedBytes = memoryUsedBytes
+        self.memoryTotalBytes = memoryTotalBytes
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, percent
+        case memoryUsedBytes = "memory_used_bytes"
+        case memoryTotalBytes = "memory_total_bytes"
+    }
+}
+
 /// How fast one machine sends and receives over its real network interfaces, in bytes a second.
 public struct NetworkRate: Codable, Hashable, Sendable {
     public var receivedBytesPerSecond: Double
@@ -245,17 +275,20 @@ public struct MachineSample: Codable, Hashable, Sendable {
     public var memoryUsedBytes: UInt64
     public var memoryTotalBytes: UInt64
     public var load1m: Double
+    /// The busiest graphics processor; nil when none told.
+    public var gpuPercent: Double?
 
     public var memoryPercent: Double {
         memoryTotalBytes > 0 ? Double(memoryUsedBytes) / Double(memoryTotalBytes) * 100.0 : 0
     }
 
-    public init(observedAt: Date, cpuPercent: Double, memoryUsedBytes: UInt64, memoryTotalBytes: UInt64, load1m: Double = 0) {
+    public init(observedAt: Date, cpuPercent: Double, memoryUsedBytes: UInt64, memoryTotalBytes: UInt64, load1m: Double = 0, gpuPercent: Double? = nil) {
         self.observedAt = observedAt
         self.cpuPercent = cpuPercent
         self.memoryUsedBytes = memoryUsedBytes
         self.memoryTotalBytes = memoryTotalBytes
         self.load1m = load1m
+        self.gpuPercent = gpuPercent
     }
 
     enum CodingKeys: String, CodingKey {
@@ -264,6 +297,7 @@ public struct MachineSample: Codable, Hashable, Sendable {
         case memoryUsedBytes = "memory_used_bytes"
         case memoryTotalBytes = "memory_total_bytes"
         case load1m = "load_1m"
+        case gpuPercent = "gpu_percent"
     }
 }
 

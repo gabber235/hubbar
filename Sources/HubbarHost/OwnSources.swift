@@ -25,7 +25,7 @@ public struct OwnSources: Sendable {
         (name: "credits", about: "your prepaid balances: what is left, spent and burnt a day"),
         (name: "usage", about: "per account the last 8 weeks, each day with the percent of its limit used in each of 24 hours"),
         (name: "work", about: "what your agents work on, on this Mac and your machines: what runs and will probably still use, and what each piece of the past two weeks cost"),
-        (name: "machine-history", about: "per machine the last 6 hours of cpu and memory, in steps of 5 minutes"),
+        (name: "machine-history", about: "per machine the last 6 hours of cpu, memory and gpu, in steps of 5 minutes"),
     ]
 
     /// How far back `usage` goes.
@@ -180,8 +180,13 @@ public struct OwnSources: Sendable {
     private static func steps(of samples: [MachineSample]) -> [JSON] {
         let step = 300.0
         let found = Dictionary(grouping: samples) { ($0.observedAt.timeIntervalSince1970 / step).rounded(.down) * step }
-        func average(_ samples: [MachineSample], _ value: (MachineSample) -> Double) -> JSON { .number((samples.reduce(0) { $0 + value($1) } / Double(samples.count) * 10).rounded() / 10) }
-        return found.sorted { $0.key < $1.key }.map { .object(["at": .number($0.key), "cpu": average($0.value, \.cpuPercent), "memory": average($0.value, \.memoryPercent)]) }
+        func average(_ samples: [MachineSample], _ value: (MachineSample) -> Double?) -> JSON? {
+            let told = samples.compactMap(value)
+            return told.isEmpty ? nil : .number((told.reduce(0, +) / Double(told.count) * 10).rounded() / 10)
+        }
+        return found.sorted { $0.key < $1.key }.map { at, samples in
+            object(["at": .number(at), "cpu": average(samples, \.cpuPercent), "memory": average(samples, \.memoryPercent), "gpu": average(samples, \.gpuPercent)])
+        }
     }
 
     private func usage(_ now: Now, _ store: HistoryStore) throws -> JSON {
