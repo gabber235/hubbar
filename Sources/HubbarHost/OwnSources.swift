@@ -32,14 +32,20 @@ public struct OwnSources: Sendable {
     private static let days = 56
 
     private let now: @MainActor @Sendable () -> Now?
+    private let machinesAnswered: @MainActor @Sendable () async -> Void
     private let history: @MainActor @Sendable () -> HistoryStore?
     private let threads: T3Threads
     private let calendar: Calendar
 
-    public init(calendar: Calendar = .autoupdatingCurrent, threads: T3Threads = T3Threads(), now: @escaping @MainActor @Sendable () -> Now?, history: @escaping @MainActor @Sendable () -> HistoryStore?) {
+    /// `machinesAnswered` comes back once each machine was heard, or can't be.
+    public init(
+        calendar: Calendar = .autoupdatingCurrent, threads: T3Threads = T3Threads(), now: @escaping @MainActor @Sendable () -> Now?,
+        machinesAnswered: @escaping @MainActor @Sendable () async -> Void = {}, history: @escaping @MainActor @Sendable () -> HistoryStore?
+    ) {
         self.calendar = calendar
         self.threads = threads
         self.now = now
+        self.machinesAnswered = machinesAnswered
         self.history = history
     }
 
@@ -47,11 +53,14 @@ public struct OwnSources: Sendable {
     @MainActor public init(_ engine: HubbarEngine) {
         self.init(
             now: { [weak engine] in engine.map { .init(at: Date(), readings: $0.readings, outlooks: $0.outlooks, stats: $0.stats) } },
+            machinesAnswered: { [weak engine] in await engine?.machinesAnswered() },
             history: { [weak engine] in engine?.history }
         )
     }
 
     func read(_ name: String) async throws -> JSON {
+        // A program that asks every few minutes would go without a machine for that long.
+        if name == "work" || name == "machine-history" { await machinesAnswered() }
         guard let now = await now() else { throw ConnectionProblem("hubbar has not read anything yet") }
         switch name {
         case "budgets": return Self.budgets(now)
