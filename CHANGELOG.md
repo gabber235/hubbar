@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/gabber235/hubbar/compare/v1.6.0...v1.7.0) (2027-01-02)
+
+
+### Features
+
+* usage tells when agents worked and exactly what each thread took ([#93](https://github.com/gabber235/hubbar/issues/93)) ([2fb3ed1](https://github.com/gabber235/hubbar/commit/2fb3ed1f86782c85300aa431b7ca499581b2a6cd))
+
 ## [1.6.0](https://github.com/gabber235/hubbar/compare/v1.5.1...v1.6.0) (2027-01-02)
 
 
