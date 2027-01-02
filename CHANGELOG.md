@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/gabber235/hubbar/compare/v1.5.1...v1.6.0) (2027-01-02)
+
+
+### Features
+
+* machines tell how busy their GPU is ([#91](https://github.com/gabber235/hubbar/issues/91)) ([f3e9ec5](https://github.com/gabber235/hubbar/commit/f3e9ec57a75fd272ef8319cd7466d3e7053121ff))
+
 ## [1.5.1](https://github.com/gabber235/hubbar/compare/v1.5.0...v1.5.1) (2027-01-01)
 
 
